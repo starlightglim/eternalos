@@ -30,7 +30,7 @@
     "acorn": "8.16.0",
     "agents": "^0.8.5",
     "ai": "^6.0.138",
-    "file-type": "^21.3.4",
+    "file-type": "^22.3.0",
     "mimetext": "^3.0.28",
     "nanoid": "^3.3.11",
     "workers-ai-provider": "^3.1.2",
