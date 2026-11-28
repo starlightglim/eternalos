@@ -63,17 +63,19 @@ async function incrementKey(
 
 /**
  * Whether the owner opted in to analytics. Reads the KV copy of the public
- * snapshot (`public:{uid}`, which carries the full profile and which
+ * snapshot (`public:{uid}`, which carries a top-level analyticsEnabled and which
  * handleVisit has just refreshed on a cache miss), so a visit doesn't wake the
  * owner's Durable Object a second time; the DO is asked only when that copy
  * is missing.
  */
 async function isAnalyticsEnabled(env: Env, uid: string): Promise<boolean> {
-  const snapshot = await env.DESKTOP_KV.get<{ profile?: { analyticsEnabled?: boolean } | null }>(
+  // The visitor-safe `profile` in the snapshot has no analyticsEnabled; the
+  // DO writes it beside it at the top level (UserDesktop.syncPublicSnapshot).
+  const snapshot = await env.DESKTOP_KV.get<{ analyticsEnabled?: boolean }>(
     `public:${uid}`,
     'json'
   );
-  if (snapshot) return snapshot.profile?.analyticsEnabled === true;
+  if (snapshot && typeof snapshot.analyticsEnabled === 'boolean') return snapshot.analyticsEnabled;
 
   const stub = env.USER_DESKTOP.get(env.USER_DESKTOP.idFromName(uid));
   const profileRes = await stub.fetch(new Request('http://internal/profile'));

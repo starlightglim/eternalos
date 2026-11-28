@@ -278,12 +278,16 @@ export class UserDesktop {
     if (!this.profile?.uid) return;
 
     const data = this.getVisitorData();
+    // `analyticsEnabled` rides along at the top level for trackVisitAnalytics
+    // (so a visit doesn't wake this DO again). It is never sent to visitors:
+    // handleVisit builds its response field by field from `profile`.
+    const snapshot = { ...data, analyticsEnabled: this.profile.analyticsEnabled === true };
     // SECURITY: Use a short TTL (60s) to minimize the window where a
     // newly-private item might still appear in the cached public snapshot.
     // The snapshot is also eagerly refreshed on every mutation (see saveItems).
     await this.env.DESKTOP_KV.put(
       `public:${this.profile.uid}`,
-      JSON.stringify(data),
+      JSON.stringify(snapshot),
       { expirationTtl: 60 }
     );
   }

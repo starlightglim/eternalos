@@ -36,8 +36,13 @@ function createTestIdentity() {
   };
 }
 
+// Each token gets its own client IP unless a test sets one: the whole suite
+// otherwise shares one per-IP API bucket (300/min) and later tests hit 429s.
+const tokenIps = new Map();
 function authHeaders(token, headers = {}) {
+  if (!tokenIps.has(token)) tokenIps.set(token, `user-${tokenIps.size}-${Math.random().toString(36).slice(2)}`);
   return {
+    'CF-Connecting-IP': tokenIps.get(token),
     ...headers,
     Authorization: `Bearer ${token}`,
   };
