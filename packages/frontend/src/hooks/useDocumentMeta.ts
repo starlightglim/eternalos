@@ -94,6 +94,53 @@ export function applyMetaTags(
 }
 
 /**
+ * The canonical form of a page URL: no query string or fragment, and
+ * usernames lowercased (they're case-insensitive), so `/@Alice?ref=x#top`
+ * and `/@alice` are one page to search engines and link unfurlers.
+ */
+export function canonicalUrlFor(href: string): string {
+  const url = new URL(href);
+  url.search = '';
+  url.hash = '';
+  if (url.pathname.startsWith('/@')) url.pathname = url.pathname.toLowerCase();
+  return url.toString();
+}
+
+/**
+ * Point the canonical link and og:url at `href`. Returns a function that
+ * puts back what was there before (removing them if they didn't exist), so
+ * routes that don't use this hook don't inherit the last page's URL.
+ */
+function setPageUrl(href: string): () => void {
+  let link = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+  const previousLink = link?.getAttribute('href') ?? null;
+  if (!link) {
+    link = document.createElement('link');
+    link.rel = 'canonical';
+    document.head.appendChild(link);
+  }
+  link.href = href;
+
+  let meta = document.querySelector('meta[property="og:url"]') as HTMLMetaElement | null;
+  const previousMeta = meta?.getAttribute('content') ?? null;
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.setAttribute('property', 'og:url');
+    document.head.appendChild(meta);
+  }
+  meta.content = href;
+
+  const ownLink = link;
+  const ownMeta = meta;
+  return () => {
+    if (previousLink === null) ownLink.remove();
+    else ownLink.setAttribute('href', previousLink);
+    if (previousMeta === null) ownMeta.remove();
+    else ownMeta.setAttribute('content', previousMeta);
+  };
+}
+
+/**
  * Hook to set document title and meta tags.
  * On unmount or config change it restores the title and every meta tag it
  * touched, so one page's share tags don't linger on the next.
@@ -103,14 +150,19 @@ export function useDocumentMeta(config: MetaConfig): void {
   useEffect(() => {
     const originalTitle = document.title;
     document.title = title;
+    // Canonical link + og:url always name this page. They're not in
+    // index.html: a static one there would claim every route is "/".
+    const restorePageUrl = setPageUrl(canonicalUrlFor(ogUrl || window.location.href));
+    // og:url is owned by setPageUrl (canonicalized), so it's left out here.
     const restoreMeta = applyMetaTags(
       document.head as unknown as MetaHead,
       () => document.createElement('meta'),
-      { title, description, ogTitle, ogDescription, ogType, ogUrl, ogImage, twitterCard },
+      { title, description, ogTitle, ogDescription, ogType, ogImage, twitterCard },
     );
     return () => {
       restoreMeta();
       document.title = originalTitle;
+      restorePageUrl();
     };
   }, [title, description, ogTitle, ogDescription, ogType, ogUrl, ogImage, twitterCard]);
 }
