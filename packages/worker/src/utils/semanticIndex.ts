@@ -346,6 +346,44 @@ export interface SearchDeps {
   waitUntil: (promise: Promise<unknown>) => void;
 }
 
+/**
+ * Index on change: a save schedules one DO alarm this far out (later saves
+ * don't push it back), so items are usually indexed before anyone searches
+ * (Vectorize also needs ~1 minute before new vectors are queryable).
+ */
+export const BACKGROUND_DELAY_MS = 2 * 60 * 1000;
+/** Batches per alarm run; leftovers schedule another alarm. */
+export const ALARM_BATCHES = 10;
+/**
+ * Alarm runs that embed, per user per UTC day. Background indexing has its
+ * own allowance instead of spending the chat's AI budget (embeddings cost a
+ * tiny fraction of a chat turn); searches still charge the chat budget.
+ */
+export const BACKGROUND_RUNS_PER_DAY = 48;
+
+export interface BackgroundAllowance {
+  day: string;
+  runs: number;
+}
+
+/** Take one background run from today's allowance. Pure. */
+export function takeBackgroundRun(
+  record: BackgroundAllowance | undefined,
+  now: number,
+  limit = BACKGROUND_RUNS_PER_DAY,
+): { allowed: boolean; record: BackgroundAllowance } {
+  const day = new Date(now).toISOString().slice(0, 10);
+  const runs = record?.day === day ? record.runs : 0;
+  if (runs >= limit) return { allowed: false, record: { day, runs } };
+  return { allowed: true, record: { day, runs: runs + 1 } };
+}
+
+export function msUntilNextUtcDay(now: number): number {
+  const next = new Date(now);
+  next.setUTCHours(24, 0, 0, 0);
+  return next.getTime() - now;
+}
+
 /** Background batches per search once the answer is out. */
 export const BACKGROUND_BATCHES = 20;
 

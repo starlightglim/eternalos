@@ -387,9 +387,17 @@ tests); the UserDesktop DO wires it to `POST /semantic/search` (internal).
   ranking by reciprocal rank fusion. Meaning hits get `matchedIn: 'meaning'`
   and, for text passages, `excerpt` (the passage). Results say
   `searchMode` and note items still being indexed.
-- Vectorize is eventually consistent: new vectors take ~1 minute to become
-  queryable (measured Dec 2026), so a just-edited item matches by keyword
-  first and by meaning a minute later.
+- Index on change: `saveItems` schedules a DO alarm 2 min out (one per
+  window, never pushed back); `alarm()` syncs up to 10 batches and
+  reschedules if more is pending. Background runs use the DO's own allowance
+  (`semantic-background`, 48 embedding runs per UTC day; when spent the alarm
+  sleeps until the next day) instead of the chat AI budget. Purge deletes the
+  alarm. It's the only alarm UserDesktop sets — share `alarm()` if you add one.
+- Vectorize is eventually consistent: new vectors took ~1–4 minutes to become
+  visible (measured Dec 2026). Index-on-change hides most of that; a
+  just-edited item still matches by keyword first.
+- `wrangler vectorize list-vectors eternalos-desktop` shows ids; `get-vectors`
+  by id didn't find namespaced vectors.
 - No `VECTORIZE`/`AI` binding → `available: false`, keyword-only, unchanged.
 - Setup per account: `npx wrangler vectorize create eternalos-desktop
   --dimensions=1024 --metric=cosine` before the first deploy with the binding.

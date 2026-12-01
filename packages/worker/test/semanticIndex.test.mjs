@@ -21,6 +21,9 @@ const {
   vectorId,
   syncIndex,
   searchIndex,
+  takeBackgroundRun,
+  msUntilNextUtcDay,
+  BACKGROUND_RUNS_PER_DAY,
 } = await import('../src/utils/semanticIndex.ts');
 
 const note = (id, name, textContent, extra = {}) => ({
@@ -368,5 +371,28 @@ describe('semantic sync and search', () => {
     assert.equal(answer.available, false);
     assert.deepEqual(answer.matches, []);
     assert.deepEqual(await down.search('   '), { available: true, matches: [], pending: 0 });
+  });
+});
+
+describe('background indexing allowance', () => {
+  const noon = Date.UTC(2026, 11, 1, 12, 0, 0);
+  it('counts runs per UTC day and refuses past the limit', () => {
+    let record;
+    for (let i = 0; i < BACKGROUND_RUNS_PER_DAY; i++) {
+      const taken = takeBackgroundRun(record, noon);
+      assert.equal(taken.allowed, true);
+      record = taken.record;
+    }
+    assert.deepEqual(record, { day: '2026-12-01', runs: BACKGROUND_RUNS_PER_DAY });
+    assert.equal(takeBackgroundRun(record, noon).allowed, false);
+    // A new day starts fresh.
+    const tomorrow = takeBackgroundRun(record, noon + 24 * 3600 * 1000);
+    assert.deepEqual(tomorrow, { allowed: true, record: { day: '2026-12-02', runs: 1 } });
+    assert.equal(takeBackgroundRun(undefined, noon, 0).allowed, false);
+  });
+
+  it('knows how long until the next UTC day', () => {
+    assert.equal(msUntilNextUtcDay(noon), 12 * 3600 * 1000);
+    assert.equal(msUntilNextUtcDay(Date.UTC(2026, 11, 31, 23, 59, 0)), 60 * 1000);
   });
 });

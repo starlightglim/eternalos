@@ -23,9 +23,14 @@ import { sanitizeText, isFirstPartyAssetUrl } from '../utils/sanitize';
 import { HttpError } from '../utils/httpError';
 import { acquireAiRequest } from '../middleware/aiUsage';
 import {
+  ALARM_BATCHES,
+  BACKGROUND_DELAY_MS,
   allVectorIds,
   deleteVectors,
+  msUntilNextUtcDay,
   searchIndex,
+  takeBackgroundRun,
+  type BackgroundAllowance,
   semanticIndexAvailable,
   syncIndex,
   type IndexState,
@@ -1618,6 +1623,39 @@ export class UserDesktop {
     const itemsArray = Array.from(this.items.values());
     await this.state.storage.put('items', itemsArray);
     await this.syncPublicSnapshot();
+    await this.scheduleSemanticIndexing();
+  }
+
+  /** Index on change: one alarm per BACKGROUND_DELAY_MS window (never pushed back). */
+  private async scheduleSemanticIndexing(delayMs = BACKGROUND_DELAY_MS): Promise<void> {
+    if (!semanticIndexAvailable(this.env) || !this.profile?.uid) return;
+    try {
+      if ((await this.state.storage.getAlarm()) === null) {
+        await this.state.storage.setAlarm(Date.now() + delayMs);
+      }
+    } catch (error) {
+      // Indexing then happens at the next search instead.
+      console.error('Could not schedule semantic indexing:', error);
+    }
+  }
+
+  /** DO alarm: background semantic indexing (the only alarm this DO sets). */
+  async alarm(): Promise<void> {
+    await this.initialize();
+    try {
+      const pending = await this.syncSemanticIndex(ALARM_BATCHES, 'background');
+      if (pending > 0) {
+        const allowance = await this.state.storage.get<BackgroundAllowance>('semantic-background');
+        const spent = !takeBackgroundRun(allowance, Date.now()).allowed;
+        // Allowance spent: sleep until the next UTC day instead of waking every
+        // few minutes to do nothing (searches still index meanwhile).
+        await this.scheduleSemanticIndexing(spent ? msUntilNextUtcDay(Date.now()) + 60_000 : BACKGROUND_DELAY_MS);
+      }
+    } catch (error) {
+      // Don't throw: the runtime would retry right away. The next save or
+      // search picks the work up.
+      console.error('Background semantic indexing failed:', error);
+    }
   }
 
   /**
@@ -1739,6 +1777,7 @@ export class UserDesktop {
       await deleteVectors(this.env.VECTORIZE, allVectorIds(indexState));
     }
 
+    await this.state.storage.deleteAlarm();
     await this.state.storage.deleteAll();
 
     this.items.clear();
@@ -1763,7 +1802,7 @@ export class UserDesktop {
   // -------------------------------------------------------------------------
 
   /** Run (or join) one sync of the user's Vectorize namespace. Returns items still pending. */
-  private syncSemanticIndex(maxBatches: number): Promise<number> {
+  private syncSemanticIndex(maxBatches: number, mode: 'search' | 'background' = 'search'): Promise<number> {
     if (this.semanticSyncRun) return this.semanticSyncRun;
     const env = this.env;
     const uid = this.profile?.uid;
@@ -1776,8 +1815,20 @@ export class UserDesktop {
       loadState: async () => (await this.state.storage.get<IndexState>('semantic-index')) ?? {},
       saveState: (state) => this.state.storage.put('semantic-index', state),
       isCurrent: () => generation === this.semanticGeneration,
-      // One AI request per sync run (embeddings are cheap next to a chat turn).
-      chargeBudget: async () => (await acquireAiRequest(env, uid, { slot: false })).allowed,
+      // Searches: one chat-budget AI request per sync run that embeds.
+      // Background: the DO's own daily allowance (see BACKGROUND_RUNS_PER_DAY).
+      chargeBudget: mode === 'search'
+        ? async () => (await acquireAiRequest(env, uid, { slot: false })).allowed
+        : async () => {
+          const taken = takeBackgroundRun(
+            await this.state.storage.get<BackgroundAllowance>('semantic-background'),
+            Date.now(),
+          );
+          if (taken.allowed && generation === this.semanticGeneration) {
+            await this.state.storage.put('semantic-background', taken.record);
+          }
+          return taken.allowed;
+        },
     }, maxBatches).finally(() => {
       this.semanticSyncRun = null;
     });
