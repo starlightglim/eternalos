@@ -90,6 +90,15 @@ bucket_name = "eternalos-files"
 binding = "AI"
 remote = true
 
+# Vectorize: semantic (RAG) desktop search. Create the index once before
+# deploying (bge-m3 → 1024 dimensions, cosine):
+#   npx wrangler vectorize create eternalos-desktop --dimensions=1024 --metric=cosine
+# Without the binding, search falls back to keywords only.
+[[vectorize]]
+binding = "VECTORIZE"
+index_name = "eternalos-desktop"
+remote = true
+
 # Optional local overrides in .dev.vars:
 # IMAGE_ANALYSIS_MODEL=@cf/meta/llama-3.2-11b-vision-instruct
 # APP_BUILDER_MODEL=@cf/zai-org/glm-4.7-flash

@@ -21,6 +21,16 @@ import type {
 import type { CSSAssetMeta } from '../routes/upload';
 import { sanitizeText, isFirstPartyAssetUrl } from '../utils/sanitize';
 import { HttpError } from '../utils/httpError';
+import { acquireAiRequest } from '../middleware/aiUsage';
+import {
+  allVectorIds,
+  deleteVectors,
+  searchIndex,
+  semanticIndexAvailable,
+  syncIndex,
+  type IndexState,
+  type SemanticSearchResult,
+} from '../utils/semanticIndex';
 
 // Default storage quota: 100MB per user
 export const DEFAULT_QUOTA_BYTES = 100 * 1024 * 1024;
@@ -199,6 +209,10 @@ export class UserDesktop {
   private soundAssets: SoundAssetMeta[] = [];
   private cursorAssets: CursorAssetMeta[] = [];
   private initialized = false;
+  // Semantic (RAG) index sync: one run at a time; bumped by purge so a run
+  // that was in flight never writes its bookkeeping back afterwards.
+  private semanticSyncRun: Promise<number> | null = null;
+  private semanticGeneration = 0;
   // Track bytes reserved by in-flight uploads (not yet committed as items)
   // to prevent quota bypass via concurrent uploads.
   private pendingUploadBytes = 0;
@@ -434,6 +448,15 @@ export class UserDesktop {
       if (path === '/purge' && method === 'POST') {
         const result = await this.purgeAll();
         return Response.json(result);
+      }
+
+      // POST /semantic/search - Nearest passages for a query (RAG). Syncs
+      // the user's Vectorize namespace first (bounded). Internal only: the
+      // agent's searchDesktop tool calls it.
+      if (path === '/semantic/search' && method === 'POST') {
+        const body = await request.json().catch(() => null) as { query?: unknown } | null;
+        const query = typeof body?.query === 'string' ? body.query : '';
+        return Response.json(await this.semanticSearch(query));
       }
 
       // GET /quota - Get storage quota usage
@@ -1702,6 +1725,17 @@ export class UserDesktop {
   private async purgeAll(): Promise<{ purged: true; items: number }> {
     const itemCount = this.items.size;
 
+    // Vectors live outside this DO: delete every one the bookkeeping names.
+    this.semanticGeneration++;
+    if (semanticIndexAvailable(this.env)) {
+      try {
+        const indexState = await this.state.storage.get<IndexState>('semantic-index');
+        if (indexState) await deleteVectors(this.env.VECTORIZE, allVectorIds(indexState));
+      } catch (error) {
+        console.error('Semantic index purge failed:', error);
+      }
+    }
+
     await this.state.storage.deleteAll();
 
     this.items.clear();
@@ -1719,6 +1753,48 @@ export class UserDesktop {
     this.initialized = true;
 
     return { purged: true, items: itemCount };
+  }
+
+  // -------------------------------------------------------------------------
+  // Semantic (RAG) index — see utils/semanticIndex.ts
+  // -------------------------------------------------------------------------
+
+  /** Run (or join) one sync of the user's Vectorize namespace. Returns items still pending. */
+  private syncSemanticIndex(maxBatches: number): Promise<number> {
+    if (this.semanticSyncRun) return this.semanticSyncRun;
+    const env = this.env;
+    const uid = this.profile?.uid;
+    if (!semanticIndexAvailable(env) || !uid) return Promise.resolve(0);
+    const generation = this.semanticGeneration;
+    const run = syncIndex({
+      env,
+      uid,
+      items: Array.from(this.items.values()),
+      loadState: async () => (await this.state.storage.get<IndexState>('semantic-index')) ?? {},
+      saveState: (state) => this.state.storage.put('semantic-index', state),
+      isCurrent: () => generation === this.semanticGeneration,
+      // One AI request per sync run (embeddings are cheap next to a chat turn).
+      chargeBudget: async () => (await acquireAiRequest(env, uid, { slot: false })).allowed,
+    }, maxBatches).finally(() => {
+      this.semanticSyncRun = null;
+    });
+    this.semanticSyncRun = run;
+    return run;
+  }
+
+  private async semanticSearch(query: string): Promise<SemanticSearchResult> {
+    const env = this.env;
+    const uid = this.profile?.uid;
+    if (!semanticIndexAvailable(env) || !uid) {
+      return { available: false, matches: [], pending: 0, reason: 'Semantic search is not configured.' };
+    }
+    return searchIndex({
+      env,
+      uid,
+      items: this.items,
+      sync: (maxBatches) => this.syncSemanticIndex(maxBatches),
+      waitUntil: (promise) => this.state.waitUntil(promise),
+    }, query);
   }
 
   private async cleanupOldTrash(): Promise<{ deleted: number; r2Keys: string[] }> {
