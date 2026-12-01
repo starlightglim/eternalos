@@ -383,10 +383,13 @@ tests); the UserDesktop DO wires it to `POST /semantic/search` (internal).
   every vector the record names. It fails closed: a refused delete throws
   before storage is wiped, `purgeAccount` throws after the R2 sweep, and the
   cron retries (the pending-deletion marker stays).
-- Ranking: best passage per item above cosine 0.4, fused with the keyword
+- Ranking: best passage per item above cosine 0.5, fused with the keyword
   ranking by reciprocal rank fusion. Meaning hits get `matchedIn: 'meaning'`
   and, for text passages, `excerpt` (the passage). Results say
   `searchMode` and note items still being indexed.
+- Vectorize is eventually consistent: new vectors take ~1 minute to become
+  queryable (measured Dec 2026), so a just-edited item matches by keyword
+  first and by meaning a minute later.
 - No `VECTORIZE`/`AI` binding → `available: false`, keyword-only, unchanged.
 - Setup per account: `npx wrangler vectorize create eternalos-desktop
   --dimensions=1024 --metric=cosine` before the first deploy with the binding.

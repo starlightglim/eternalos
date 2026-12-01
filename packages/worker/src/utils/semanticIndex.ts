@@ -37,8 +37,8 @@ export const EMBED_BATCH = 48;
 export const MAX_BATCHES_PER_SEARCH = 2;
 /** Nearest passages asked from Vectorize (topK ≤ 50 without values). */
 export const QUERY_TOP_K = 30;
-/** Cosine similarity below which a passage isn't considered related. */
-export const MIN_SEMANTIC_SCORE = 0.4;
+/** Cosine similarity below which a passage isn't related (bge-m3, measured: related 0.53–0.66, unrelated 0.39–0.47). */
+export const MIN_SEMANTIC_SCORE = 0.5;
 
 export interface IndexEntry {
   hash: string;
