@@ -11,7 +11,9 @@
  * bookkeeping (`semantic-index` in its storage: itemId → content hash + chunk
  * count). Every search diffs the live items against it, embeds what changed
  * (bounded per call, the rest continues in the background) and deletes the
- * vectors of removed or trashed items. Purge deletes every vector it knows.
+ * vectors of removed or trashed items. Ids are recorded before each upsert,
+ * and purge waits for a run in flight, so purge deletes every vector written;
+ * if that delete fails the purge fails (and the cron retries it).
  *
  * Without the VECTORIZE or AI binding (local dev without Cloudflare
  * credentials, tests) everything reports `available: false` and search stays
@@ -312,6 +314,15 @@ export async function syncIndex(deps: SyncDeps, maxBatches: number): Promise<num
     }
     const passages = batch.flatMap((entry) => entry.passages);
     const vectors = await embedTexts(env.AI, passages.map((p) => p.text));
+    if (!deps.isCurrent()) return 0;
+    // Record the ids BEFORE they exist in Vectorize (hash '' = not confirmed,
+    // so a failed upsert is retried), so a purge always sees every vector
+    // this run may have written.
+    for (const entry of batch) {
+      const previous = state[entry.itemId]?.chunks ?? 0;
+      state[entry.itemId] = { hash: '', chunks: Math.max(previous, entry.passages.length) };
+    }
+    await save();
     if (!deps.isCurrent()) return 0;
     await env.VECTORIZE.upsert(passages.map((p, i) => ({
       id: vectorId(p.itemId, p.chunk),

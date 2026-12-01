@@ -378,8 +378,11 @@ tests); the UserDesktop DO wires it to `POST /semantic/search` (internal).
   record (itemId → hash + chunk count), deletes stale vectors, embeds changes
   newest first — 2 batches of ≤48 passages before answering, up to 20 more in
   `waitUntil`. One AI-budget request per sync run that embeds; budget spent →
-  search what's indexed. Purge deletes every vector the record names (a run in
-  flight checks a generation counter and writes nothing back).
+  search what's indexed. Ids are recorded (hash '') BEFORE each upsert;
+  purge bumps a generation counter, waits for a run in flight, then deletes
+  every vector the record names. It fails closed: a refused delete throws
+  before storage is wiped, `purgeAccount` throws after the R2 sweep, and the
+  cron retries (the pending-deletion marker stays).
 - Ranking: best passage per item above cosine 0.4, fused with the keyword
   ranking by reciprocal rank fusion. Meaning hits get `matchedIn: 'meaning'`
   and, for text passages, `excerpt` (the passage). Results say

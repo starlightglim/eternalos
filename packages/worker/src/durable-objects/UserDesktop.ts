@@ -1726,14 +1726,17 @@ export class UserDesktop {
     const itemCount = this.items.size;
 
     // Vectors live outside this DO: delete every one the bookkeeping names.
+    // Stop new sync writes, let a run in flight finish (it records ids before
+    // upserting), then delete. Fail closed: if Vectorize refuses, throw before
+    // wiping storage so the bookkeeping survives and the purge is retried.
     this.semanticGeneration++;
-    if (semanticIndexAvailable(this.env)) {
-      try {
-        const indexState = await this.state.storage.get<IndexState>('semantic-index');
-        if (indexState) await deleteVectors(this.env.VECTORIZE, allVectorIds(indexState));
-      } catch (error) {
-        console.error('Semantic index purge failed:', error);
+    if (this.semanticSyncRun) await this.semanticSyncRun.catch(() => undefined);
+    const indexState = await this.state.storage.get<IndexState>('semantic-index');
+    if (indexState && Object.keys(indexState).length > 0) {
+      if (!semanticIndexAvailable(this.env)) {
+        throw new Error('Semantic index purge needs the VECTORIZE binding');
       }
+      await deleteVectors(this.env.VECTORIZE, allVectorIds(indexState));
     }
 
     await this.state.storage.deleteAll();

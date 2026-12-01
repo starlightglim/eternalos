@@ -306,19 +306,25 @@ export async function purgeAccount(env: Env, pending: PendingDeletion): Promise<
 
   // 6. UserDesktop DO: wipe all desktop state (items, profile, trash, assets,
   //    css history, guestbook).
+  //    A failed DO purge (e.g. Vectorize refused to delete the user's search
+  //    vectors) fails the whole purge AFTER the R2 sweep below, so the
+  //    anchors + pending-deletion marker stay and the cron retries it.
+  let desktopPurgeError: unknown = null;
   try {
     const doId = env.USER_DESKTOP.idFromName(uid);
     const stub = env.USER_DESKTOP.get(doId);
-    await stub.fetch(new Request('http://internal/purge', { method: 'POST' }));
-  } catch {
-    // If the DO fetch fails the R2 sweep below still removes the bytes; the DO
-    // record is uid-named and unreachable without an account.
+    const response = await stub.fetch(new Request('http://internal/purge', { method: 'POST' }));
+    if (!response.ok) desktopPurgeError = new Error(`UserDesktop purge returned ${response.status}`);
+  } catch (error) {
+    desktopPurgeError = error;
   }
 
   // 7. R2: every uid-scoped prefix.
   r2Deleted += await deleteR2Prefix(env, `${uid}/`);
   r2Deleted += await deleteR2Prefix(env, `apps/${uid}/`);
   r2Deleted += await deleteR2Prefix(env, `app-previews/${uid}/`);
+
+  if (desktopPurgeError) throw desktopPurgeError;
 
   // 8. AUTH_KV anchors — LAST, so a crash before this point is re-purged next run.
   if (record) {

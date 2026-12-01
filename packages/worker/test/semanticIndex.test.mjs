@@ -226,7 +226,9 @@ function makeDesktop(items, bindings, { budget = true, uid = 'user-1' } = {}) {
     charges: () => charges,
     search: (query) => searchIndex({ env: bindings.env, uid, items: live, sync, waitUntil: (p) => background.push(p) }, query),
     purge: async () => {
+      // Mirrors UserDesktop.purgeAll: stop writes, wait for a run in flight.
       generation++;
+      if (run) await run.catch(() => undefined);
       const state = storage.get('semantic-index') ?? {};
       await bindings.env.VECTORIZE.deleteByIds(allVectorIds(state));
       storage.clear();
@@ -290,12 +292,47 @@ describe('semantic sync and search', () => {
     bindings.env.AI.run = async (...args) => { await new Promise((r) => { release = r; }); return realRun(...args); };
     const pending = desktop.search('invoice');
     await new Promise((r) => setTimeout(r, 0));
-    await desktop.purge();
+    const purging = desktop.purge(); // waits for the run in flight
     bindings.env.AI.run = realRun;
     release();
-    await pending;
+    await Promise.all([pending, purging]);
     assert.equal(desktop.storage.size, 0);
     assert.equal(bindings.vectors.size, 0);
+  });
+
+  it('purge during an upsert in flight still deletes that upsert\u2019s vectors', async () => {
+    const bindings = fakeBindings();
+    const desktop = makeDesktop([note('88888888-8888-4888-8888-888888888888', 'Invoice', 'cost')], bindings);
+    const realUpsert = bindings.env.VECTORIZE.upsert;
+    let release;
+    let started;
+    const upserting = new Promise((r) => { started = r; });
+    bindings.env.VECTORIZE.upsert = async (list) => {
+      started();
+      await new Promise((r) => { release = r; });
+      return realUpsert(list);
+    };
+    const searching = desktop.search('invoice');
+    await upserting;
+    const purging = desktop.purge();
+    release();
+    await Promise.all([searching, purging]);
+    assert.equal(bindings.vectors.size, 0, 'no orphaned vectors');
+    assert.equal(desktop.storage.size, 0);
+  });
+
+  it('a failed upsert stays recorded and is retried on the next search', async () => {
+    const bindings = fakeBindings();
+    const id = '99999999-9999-4999-8999-999999999999';
+    const desktop = makeDesktop([note(id, 'Invoice', 'cost')], bindings);
+    const realUpsert = bindings.env.VECTORIZE.upsert;
+    bindings.env.VECTORIZE.upsert = async () => { throw new Error('vectorize down'); };
+    await desktop.search('invoice');
+    assert.deepEqual(desktop.storage.get('semantic-index')[id], { hash: '', chunks: 2 });
+    bindings.env.VECTORIZE.upsert = realUpsert;
+    const retry = await desktop.search('invoice');
+    assert.equal(retry.matches[0].itemId, id);
+    assert.notEqual(desktop.storage.get('semantic-index')[id].hash, '');
   });
 
   it('indexes big desktops in bounded steps and keeps going in the background', async () => {
