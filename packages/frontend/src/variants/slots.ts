@@ -6,6 +6,7 @@
  */
 
 import type React from 'react';
+import type { WindowStyleOverride } from '../types';
 
 // ---------------------------------------------------------------------------
 // Window Slots
@@ -30,6 +31,8 @@ export interface WindowChromeSlotProps {
   onPointerDown: (e: React.PointerEvent) => void;
   /** A skin made this window frameless (no frame, no shadow, overflow visible). */
   frameless?: boolean;
+  /** Optional per-window collage styling override (frame, sticker, tilt). */
+  styleOverride?: WindowStyleOverride;
   children: React.ReactNode;
 }
 

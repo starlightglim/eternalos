@@ -19,9 +19,6 @@
  *   Foundations / R2.
  *
  * Documented residuals (not purged here):
- * - Session / refresh tokens are keyed by token with no per-uid index. They are
- *   already invalidated at soft-delete (passwordChangedAt bump) and expire via
- *   their KV TTLs.
  * - Per-game saves `gamesave:{gameId}:{uid}` are keyed by a uid *suffix*;
  *   finding them needs a full keyspace scan. They are orphaned (small, tied to
  *   a uid that no longer resolves to an account).
@@ -32,6 +29,7 @@ import type { UserRecord } from '../types';
 import { getAgentByName } from 'agents';
 import { buildThreadAgentName } from '../agents/threadRegistry';
 import type { OrchestratorAgent } from '../agents/OrchestratorAgent';
+import { removeAuthorFromBazaarCatalog } from '../routes/bazaar';
 
 const PENDING_DELETION_PREFIX = 'pending-deletion:';
 
@@ -121,6 +119,62 @@ async function listR2Keys(env: Env, prefix: string): Promise<string[]> {
   return keys;
 }
 
+async function deleteKvPrefix(kv: KVNamespace, prefix: string): Promise<number> {
+  let deleted = 0;
+  let cursor: string | undefined;
+  do {
+    const res = await kv.list({ prefix, cursor });
+    for (const key of res.keys) {
+      await kv.delete(key.name).catch(() => {});
+      deleted++;
+    }
+    cursor = res.list_complete ? undefined : (res.cursor ?? undefined);
+  } while (cursor);
+  return deleted;
+}
+
+/**
+ * Delete all `session:` or `refresh:` entries in AUTH_KV belonging to `uid`.
+ * Uses KV `metadata.uid` when present (avoiding extra reads for other users'
+ * tokens) and falls back to reading and parsing the value for legacy tokens
+ * issued before metadata tagging.
+ */
+async function deleteAuthTokensForUid(
+  kv: KVNamespace,
+  prefix: 'session:' | 'refresh:',
+  uid: string,
+): Promise<number> {
+  let deleted = 0;
+  let cursor: string | undefined;
+  do {
+    const res = await kv.list<{ uid?: unknown }>({ prefix, cursor });
+    for (const key of res.keys) {
+      const metaUid =
+        key.metadata && typeof key.metadata === 'object' ? key.metadata.uid : undefined;
+      let matches = false;
+      if (typeof metaUid === 'string') {
+        matches = metaUid === uid;
+      } else {
+        const raw = await kv.get(key.name).catch(() => null);
+        if (raw) {
+          try {
+            const parsed = JSON.parse(raw) as { uid?: unknown };
+            matches = parsed.uid === uid;
+          } catch {
+            matches = false;
+          }
+        }
+      }
+      if (matches) {
+        await kv.delete(key.name).catch(() => {});
+        deleted++;
+      }
+    }
+    cursor = res.list_complete ? undefined : (res.cursor ?? undefined);
+  } while (cursor);
+  return deleted;
+}
+
 /**
  * Hard-delete every store an account occupies. Safe to call repeatedly.
  *
@@ -156,35 +210,45 @@ export async function purgeAccount(env: Env, pending: PendingDeletion): Promise<
     await env.APP_RUNNER.getByName(`app:${appId}`).purge().catch(() => {});
   }
 
-  // 3. Authored bazaar packs — delete the pack, remove it from its type index,
-  //    drop its game-registry mirror, and delete its R2 assets. (Policy: delete
-  //    published content.)
+  // 3. Authored bazaar packs — remove from BazaarCoordinator catalog (which
+  //    tombstones every authored pack) and merge with any legacy KV author
+  //    index, then delete pack KV entries, game mirrors, and R2 assets.
   const authorKey = `bazaar:author:${uid}`;
+  const packIdSet = new Set<string>();
+  if (env.BAZAAR_COORDINATOR) {
+    try {
+      const catalogPackIds = await removeAuthorFromBazaarCatalog(env, uid);
+      for (const id of catalogPackIds) packIdSet.add(id);
+    } catch { /* best-effort; fall through to KV cleanup */ }
+  }
   const authorStr = await env.DESKTOP_KV.get(authorKey);
   if (authorStr) {
-    let packIds: string[] = [];
-    try { packIds = JSON.parse(authorStr) as string[]; } catch { packIds = []; }
-    for (const packId of packIds) {
-      const packStr = await env.DESKTOP_KV.get(`bazaar:pack:${packId}`);
-      if (packStr) {
-        let packType: string | undefined;
-        try { packType = (JSON.parse(packStr) as { type?: string }).type; } catch { /* ignore */ }
-        if (packType) {
-          const typeKey = `bazaar:type:${packType}`;
-          const typeStr = await env.DESKTOP_KV.get(typeKey);
-          if (typeStr) {
-            try {
-              const ids = (JSON.parse(typeStr) as string[]).filter((id) => id !== packId);
-              await env.DESKTOP_KV.put(typeKey, JSON.stringify(ids));
-            } catch { /* ignore */ }
-          }
+    try {
+      for (const id of JSON.parse(authorStr) as string[]) packIdSet.add(id);
+    } catch { /* ignore */ }
+  }
+  for (const packId of packIdSet) {
+    const packStr = await env.DESKTOP_KV.get(`bazaar:pack:${packId}`);
+    if (packStr) {
+      let packType: string | undefined;
+      try { packType = (JSON.parse(packStr) as { type?: string }).type; } catch { /* ignore */ }
+      if (packType) {
+        const typeKey = `bazaar:type:${packType}`;
+        const typeStr = await env.DESKTOP_KV.get(typeKey);
+        if (typeStr) {
+          try {
+            const ids = (JSON.parse(typeStr) as string[]).filter((id) => id !== packId);
+            await env.DESKTOP_KV.put(typeKey, JSON.stringify(ids));
+          } catch { /* ignore */ }
         }
       }
-      await env.DESKTOP_KV.delete(`bazaar:pack:${packId}`).catch(() => {});
-      await env.DESKTOP_KV.delete(`game:${packId}`).catch(() => {});
-      r2Deleted += await deleteR2Prefix(env, `bazaar/${packId}/`);
-      packsDeleted++;
     }
+    await env.DESKTOP_KV.delete(`bazaar:pack:${packId}`).catch(() => {});
+    await env.DESKTOP_KV.delete(`game:${packId}`).catch(() => {});
+    r2Deleted += await deleteR2Prefix(env, `bazaar/${packId}/`);
+    packsDeleted++;
+  }
+  if (authorStr) {
     await env.DESKTOP_KV.delete(authorKey).catch(() => {});
     kvDeleted++;
   }
@@ -212,20 +276,13 @@ export async function purgeAccount(env: Env, pending: PendingDeletion): Promise<
     kvDeleted++;
   }
 
-  // 5. Uid-scoped DESKTOP_KV: public snapshot + app storage namespace.
+  // 5. Uid-scoped DESKTOP_KV: public snapshot, app storage namespace, and
+  //    visit analytics (`views:{uid}:*`, `viewlog:{uid}:*`).
   await env.DESKTOP_KV.delete(`public:${uid}`).catch(() => {});
   kvDeleted++;
-  {
-    let cursor: string | undefined;
-    do {
-      const res = await env.DESKTOP_KV.list({ prefix: `app-storage:${uid}:`, cursor });
-      for (const key of res.keys) {
-        await env.DESKTOP_KV.delete(key.name).catch(() => {});
-        kvDeleted++;
-      }
-      cursor = res.list_complete ? undefined : (res.cursor ?? undefined);
-    } while (cursor);
-  }
+  kvDeleted += await deleteKvPrefix(env.DESKTOP_KV, `app-storage:${uid}:`);
+  kvDeleted += await deleteKvPrefix(env.DESKTOP_KV, `views:${uid}:`);
+  kvDeleted += await deleteKvPrefix(env.DESKTOP_KV, `viewlog:${uid}:`);
 
   // 6. UserDesktop DO: wipe all desktop state (items, profile, trash, assets,
   //    css history, guestbook).
@@ -243,7 +300,25 @@ export async function purgeAccount(env: Env, pending: PendingDeletion): Promise<
   r2Deleted += await deleteR2Prefix(env, `apps/${uid}/`);
   r2Deleted += await deleteR2Prefix(env, `app-previews/${uid}/`);
 
-  // 8. AUTH_KV anchors — LAST, so a crash before this point is re-purged next run.
+  // 8. Non-anchor AUTH_KV entries: active sessions, refresh tokens, guestbook
+  //    rate-limit entries (`guestbook:{uid}:*`), and per-email rate-limit keys.
+  kvDeleted += await deleteAuthTokensForUid(env.AUTH_KV, 'session:', uid);
+  kvDeleted += await deleteAuthTokensForUid(env.AUTH_KV, 'refresh:', uid);
+  kvDeleted += await deleteKvPrefix(env.AUTH_KV, `guestbook:${uid}:`);
+
+  const normalizedEmail = email.toLowerCase().trim();
+  const emailRateLimitKeys = new Set<string>([
+    `email-ratelimit:${normalizedEmail}`,
+    `email-ratelimit:verify:${normalizedEmail}`,
+    `email-ratelimit:${email}`,
+    `email-ratelimit:verify:${email}`,
+  ]);
+  for (const key of emailRateLimitKeys) {
+    await env.AUTH_KV.delete(key).catch(() => {});
+    kvDeleted++;
+  }
+
+  // 9. AUTH_KV anchors — LAST, so a crash before this point is re-purged next run.
   if (record) {
     if (record.username) {
       await env.AUTH_KV.delete(`username:${record.username.toLowerCase()}`).catch(() => {});

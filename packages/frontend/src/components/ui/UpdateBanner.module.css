@@ -1,0 +1,55 @@
+.banner {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483640;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: #ffffff;
+  color: #000000;
+  border: 2px solid #000000;
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
+  font-family: Chicago, Geneva, system-ui, sans-serif;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.message {
+  display: block;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.primaryButton,
+.secondaryButton {
+  font-family: inherit;
+  font-size: 12px;
+  padding: 4px 12px;
+  border: 1.5px solid #000000;
+  cursor: pointer;
+}
+
+.primaryButton {
+  background: #000080;
+  color: #ffffff;
+}
+
+.primaryButton:hover {
+  background: #0000a8;
+}
+
+.secondaryButton {
+  background: #e6e6e6;
+  color: #000000;
+}
+
+.secondaryButton:hover {
+  background: #d4d4d4;
+}

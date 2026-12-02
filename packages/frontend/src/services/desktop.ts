@@ -3,7 +3,7 @@
  * state, file upload, and storage quota.
  */
 
-import type { DesktopItem, UserProfile } from '../types';
+import type { DesktopItem, UserProfile, WindowStyleOverride } from '../types';
 import { API_URL, apiRequest, getAuthToken } from './transport';
 
 // ============ Window State ============
@@ -20,6 +20,7 @@ export interface SavedWindowState {
   collapsed?: boolean;
   contentType: string;
   contentId?: string;
+  styleOverride?: WindowStyleOverride;
 }
 
 // ============ Desktop API ============

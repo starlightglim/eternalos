@@ -6,18 +6,20 @@
  *
  * Storage:
  *   R2: bazaar/{packId}/{filename}  — asset files + preview image
- *   KV: bazaar:pack:{packId}        — pack metadata (JSON)
- *       bazaar:type:{type}          — array of packIds sorted by installs
- *       bazaar:author:{uid}         — array of packIds by author
+ *   KV: bazaar:pack:{packId}        — full pack record (JSON)
+ *   BazaarCoordinator ("catalog")   — summary rows, type/author listings,
+ *                                     per-user install counts, tombstones.
+ *       (Legacy KV `bazaar:type:*` / `bazaar:author:*` indexes are read only
+ *       for one-time migration / lazy backfill.)
  *
  * Routes:
- *   POST   /api/bazaar/publish               — Publish a pack
- *   GET    /api/bazaar/browse?type=&q=        — Browse/search packs
- *   GET    /api/bazaar/pack/:packId           — Get pack details
- *   POST   /api/bazaar/install/:packId        — Install (increment counter + return config)
- *   DELETE /api/bazaar/pack/:packId           — Unpublish (author only)
- *   GET    /api/bazaar/assets/:packId/:file   — Serve pack asset (public)
- *   GET    /api/bazaar/my-packs               — List your published packs
+ *   POST   /api/bazaar/publish                              — Publish a pack
+ *   GET    /api/bazaar/browse?type=&q=&page=&limit=&cursor= — Browse/search packs
+ *   GET    /api/bazaar/pack/:packId                         — Get pack details
+ *   POST   /api/bazaar/install/:packId                      — Install (deduped per user)
+ *   DELETE /api/bazaar/pack/:packId                         — Unpublish (author only)
+ *   GET    /api/bazaar/assets/:packId/:file                 — Serve pack asset (public)
+ *   GET    /api/bazaar/my-packs?page=&limit=&cursor=        — List your published packs
  */
 
 import type { Env } from '../index';
@@ -28,6 +30,12 @@ import { validateCartridge } from '../utils/cartridge';
 import { setDraftPublishedPack } from './games';
 import { validateManifestAgainstFiles, validateManifest, formatValidationErrors } from '../utils/estheme';
 import type { EsthemeManifest } from '../utils/estheme';
+import {
+  BAZAAR_CATALOG_NAME,
+  BROWSE_DEFAULT_LIMIT,
+  BROWSE_MAX_LIMIT,
+  type BazaarPackSummary,
+} from '../durable-objects/BazaarCoordinator';
 
 // Path within the zip — forward slashes, no `..`, no leading slash. Mirrors
 // `bundlePathRegex` in utils/estheme so this file doesn't need a new export.
@@ -36,6 +44,7 @@ const BUNDLE_PATH_REGEX = /^(?!\.\.\/)(?!\/)(?!.*\/\.\.\/)[A-Za-z0-9._\-/]+$/;
 // otherwise a form-field payload would overwrite the server-authoritative
 // manifest and our install flow would serve unvalidated metadata.
 const RESERVED_ESTHEME_PATHS = new Set(['manifest.json']);
+const DISALLOWED_CONFIG_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 // Constraints
 const MAX_PACK_ASSETS = 20;
@@ -60,14 +69,70 @@ const ALLOWED_ASSET_TYPES: Record<string, boolean> = {
 };
 
 async function deleteR2Keys(env: Env, keys: string[]): Promise<void> {
+  if (keys.length === 0) return;
   await Promise.allSettled(keys.map((key) => env.ETERNALOS_FILES.delete(key)));
 }
 
-async function removePackFromIndex(env: Env, key: string, packId: string): Promise<void> {
-  const indexStr = await env.DESKTOP_KV.get(key);
-  if (!indexStr) return;
-  const index = JSON.parse(indexStr) as string[];
-  await env.DESKTOP_KV.put(key, JSON.stringify(index.filter((id) => id !== packId)));
+async function deleteR2Prefix(env: Env, prefix: string): Promise<void> {
+  let cursor: string | undefined;
+  do {
+    const listed = await env.ETERNALOS_FILES.list({ prefix, cursor });
+    if (listed.objects.length > 0) {
+      await deleteR2Keys(env, listed.objects.map((o) => o.key));
+    }
+    cursor = listed.truncated ? listed.cursor : undefined;
+  } while (cursor);
+}
+
+// ---------------------------------------------------------------------------
+// Catalogue (BazaarCoordinator) access
+// ---------------------------------------------------------------------------
+
+interface CatalogResult<T> {
+  ok: boolean;
+  status: number;
+  data: T;
+}
+
+async function catalogCall<T>(
+  env: Env, path: string, body?: Record<string, unknown>,
+): Promise<CatalogResult<T>> {
+  const stub = env.BAZAAR_COORDINATOR.get(env.BAZAAR_COORDINATOR.idFromName(BAZAAR_CATALOG_NAME));
+  const response = await stub.fetch(`https://bazaar-catalog${path}`, body === undefined
+    ? { method: 'GET' }
+    : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  let data: T;
+  try {
+    data = await response.json() as T;
+  } catch {
+    data = {} as T;
+  }
+  return { ok: response.ok, status: response.status, data };
+}
+
+async function catalogAuthorCount(env: Env, uid: string): Promise<number> {
+  const result = await catalogCall<{ count?: number }>(env, `/count?uid=${encodeURIComponent(uid)}`);
+  if (!result.ok) throw new Error(`Bazaar catalogue count failed (${result.status})`);
+  return result.data.count ?? 0;
+}
+
+/**
+ * Write the pack record and list it in the catalogue. The per-author limit is
+ * re-checked atomically by the catalogue; returns a 400 response (after
+ * undoing the KV write) when it's hit, or null on success.
+ */
+async function storeAndListPack(env: Env, pack: BazaarPack): Promise<Response | null> {
+  await env.DESKTOP_KV.put(`bazaar:pack:${pack.packId}`, JSON.stringify(pack));
+  const listed = await catalogCall<{ error?: string; code?: string }>(env, '/add', {
+    summary: pack,
+    maxPerAuthor: MAX_PACKS_PER_USER,
+  });
+  if (listed.ok) return null;
+  if (listed.data.code === 'pack_limit') {
+    await env.DESKTOP_KV.delete(`bazaar:pack:${pack.packId}`).catch(() => {});
+    return Response.json({ error: `Max ${MAX_PACKS_PER_USER} packs per user` }, { status: 400 });
+  }
+  throw new Error(`Bazaar catalogue add failed (${listed.status})`);
 }
 
 async function cleanupPublishedPack(
@@ -79,9 +144,46 @@ async function cleanupPublishedPack(
   await Promise.allSettled([
     env.DESKTOP_KV.delete(`bazaar:pack:${packId}`),
     type === 'game' ? env.DESKTOP_KV.delete(`game:${packId}`) : Promise.resolve(),
-    removePackFromIndex(env, `bazaar:type:${type}`, packId),
-    removePackFromIndex(env, `bazaar:author:${authorUid}`, packId),
+    catalogCall(env, '/remove', { packId, authorUid }),
   ]);
+}
+
+/**
+ * Account purge helper: unlist every pack the author has in the catalogue and
+ * return their ids (the caller deletes KV records and R2 assets).
+ */
+export async function removeAuthorFromBazaarCatalog(env: Env, uid: string): Promise<string[]> {
+  const result = await catalogCall<{ packIds?: string[] }>(env, '/remove-author', { uid });
+  if (!result.ok) throw new Error(`Bazaar catalogue purge failed (${result.status})`);
+  return result.data.packIds ?? [];
+}
+
+/**
+ * Pick an R2 filename within a pack that no other file in this publish uses,
+ * so two assets that sanitize to the same name (or to the preview's name)
+ * can't silently overwrite each other. Adds "-2", "-3", ... before the extension.
+ */
+export function uniqueFilename(name: string, used: Set<string>): string {
+  const dot = name.lastIndexOf('.');
+  const base = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : '';
+  let candidate = name;
+  for (let n = 2; used.has(candidate); n++) {
+    candidate = `${base}-${n}${ext}`;
+  }
+  used.add(candidate);
+  return candidate;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parsePositiveInt(raw: string | null, fallback: number, max?: number): number {
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < 1) return fallback;
+  return max !== undefined ? Math.min(parsed, max) : parsed;
 }
 
 // ---------------------------------------------------------------------------
@@ -106,30 +208,49 @@ export async function handleBazaarPublish(
       return Response.json({ error: 'Missing preview image' }, { status: 400 });
     }
 
-    let manifest: {
-      type: PackType; name: string; description: string;
-      tags: string[]; config: Record<string, string | number | boolean>;
-    };
+    let parsedManifest: unknown;
     try {
-      manifest = JSON.parse(manifestStr);
+      parsedManifest = JSON.parse(manifestStr);
     } catch {
       return Response.json({ error: 'Invalid manifest JSON' }, { status: 400 });
     }
+    if (!isPlainObject(parsedManifest)) {
+      return Response.json({ error: 'Manifest must be a JSON object' }, { status: 400 });
+    }
+    const manifest = parsedManifest as {
+      type?: unknown; name?: unknown; description?: unknown;
+      tags?: unknown; config?: unknown;
+    };
 
-    // Validate manifest
-    if (!VALID_PACK_TYPES.includes(manifest.type)) {
+    // Validate manifest. Every field is client-supplied JSON, so check types
+    // before calling string/array methods (a non-string name used to 500).
+    if (typeof manifest.type !== 'string' || !VALID_PACK_TYPES.includes(manifest.type as PackType)) {
       return Response.json({ error: `Invalid type. Must be: ${VALID_PACK_TYPES.join(', ')}` }, { status: 400 });
     }
-    publishedType = manifest.type;
-    if (!manifest.name || manifest.name.length > MAX_NAME_LENGTH) {
+    const packType = manifest.type as PackType;
+    publishedType = packType;
+    if (typeof manifest.name !== 'string' || !manifest.name.trim() || manifest.name.length > MAX_NAME_LENGTH) {
       return Response.json({ error: `Name required, max ${MAX_NAME_LENGTH} chars` }, { status: 400 });
     }
-    if (manifest.description && manifest.description.length > MAX_DESCRIPTION_LENGTH) {
+    const name = manifest.name.trim();
+    if (manifest.description !== undefined && manifest.description !== null && typeof manifest.description !== 'string') {
+      return Response.json({ error: 'Description must be a string' }, { status: 400 });
+    }
+    const description = typeof manifest.description === 'string' ? manifest.description : '';
+    if (description.length > MAX_DESCRIPTION_LENGTH) {
       return Response.json({ error: `Description max ${MAX_DESCRIPTION_LENGTH} chars` }, { status: 400 });
     }
+    if (manifest.tags !== undefined && manifest.tags !== null) {
+      if (!Array.isArray(manifest.tags) || manifest.tags.some((t) => typeof t !== 'string')) {
+        return Response.json({ error: 'Tags must be an array of strings' }, { status: 400 });
+      }
+    }
+    if (manifest.config !== undefined && manifest.config !== null && !isPlainObject(manifest.config)) {
+      return Response.json({ error: 'Config must be an object' }, { status: 400 });
+    }
 
-    const tags = (manifest.tags || []).slice(0, MAX_TAGS).map(t =>
-      String(t).trim().toLowerCase().slice(0, 32)
+    const tags = ((manifest.tags as string[] | null | undefined) || []).slice(0, MAX_TAGS).map((t) =>
+      t.trim().toLowerCase().slice(0, 32)
     ).filter(Boolean);
 
     // Validate preview
@@ -138,10 +259,8 @@ export async function handleBazaarPublish(
       return Response.json({ error: 'Preview too large (max 1MB)' }, { status: 400 });
     }
 
-    // Check user's pack count
-    const authorPacksStr = await env.DESKTOP_KV.get(`bazaar:author:${auth.uid}`);
-    const authorPacks: string[] = authorPacksStr ? JSON.parse(authorPacksStr) : [];
-    if (authorPacks.length >= MAX_PACKS_PER_USER) {
+    // Check user's pack count (fail fast; the catalogue re-checks atomically)
+    if (await catalogAuthorCount(env, auth.uid) >= MAX_PACKS_PER_USER) {
       return Response.json({ error: `Max ${MAX_PACKS_PER_USER} packs per user` }, { status: 400 });
     }
 
@@ -168,8 +287,10 @@ export async function handleBazaarPublish(
     const packId = crypto.randomUUID();
     publishedPackId = packId;
 
-    // Upload preview to R2
-    const previewName = sanitizeFilename(previewBlob.name || 'preview.png');
+    // Upload preview to R2. Every file in the pack gets a distinct name so
+    // colliding sanitized names can't overwrite each other.
+    const usedNames = new Set<string>();
+    const previewName = uniqueFilename(sanitizeFilename(previewBlob.name || 'preview.png'), usedNames);
     const previewR2Key = `bazaar/${packId}/${previewName}`;
     await env.ETERNALOS_FILES.put(previewR2Key, await previewBlob.arrayBuffer(), {
       httpMetadata: { contentType: previewBlob.type },
@@ -181,7 +302,7 @@ export async function handleBazaarPublish(
     // Upload assets to R2
     const assets: Record<string, string> = {};
     for (const entry of assetEntries) {
-      const filename = sanitizeFilename(entry.file.name || `${entry.key}.png`);
+      const filename = uniqueFilename(sanitizeFilename(entry.file.name || `${entry.key}.png`), usedNames);
       const r2Key = `bazaar/${packId}/${filename}`;
       await env.ETERNALOS_FILES.put(r2Key, await entry.file.arrayBuffer(), {
         httpMetadata: { contentType: entry.file.type },
@@ -192,13 +313,14 @@ export async function handleBazaarPublish(
     }
 
     // Rewrite config URLs — replace placeholder asset keys with real URLs
-    const config = { ...manifest.config };
+    const config = { ...(manifest.config as Record<string, string | number | boolean> | null | undefined) };
     for (const [configKey, configVal] of Object.entries(config)) {
       if (typeof configVal === 'string') {
-        // Replace {asset:KEY} placeholders with actual URLs
+        let rewritten = configVal;
         for (const [assetKey, assetUrl] of Object.entries(assets)) {
-          config[configKey] = (config[configKey] as string).replace(`{asset:${assetKey}}`, assetUrl);
+          rewritten = rewritten.replaceAll(`{asset:${assetKey}}`, assetUrl);
         }
+        config[configKey] = rewritten;
       }
     }
 
@@ -211,17 +333,21 @@ export async function handleBazaarPublish(
     //     rule-terminators would enable CSS breakout) and no URLs outside
     //     first-party asset paths / the API's own origin
     for (const [cKey, cVal] of Object.entries(config)) {
-      if (!/^[a-zA-Z][a-zA-Z0-9.\-]*$/.test(cKey) || cKey.length > 100) {
+      if (DISALLOWED_CONFIG_KEYS.has(cKey) || !/^[a-zA-Z][a-zA-Z0-9.\-]*$/.test(cKey) || cKey.length > 100) {
+        await deleteR2Keys(env, uploadedR2Keys);
         return Response.json({ error: `Invalid config key: ${cKey}` }, { status: 400 });
       }
       if (typeof cVal !== 'string' && typeof cVal !== 'number' && typeof cVal !== 'boolean') {
+        await deleteR2Keys(env, uploadedR2Keys);
         return Response.json({ error: `Invalid config value type for ${cKey}` }, { status: 400 });
       }
       if (typeof cVal === 'string') {
         if (cVal.length > 500) {
+          await deleteR2Keys(env, uploadedR2Keys);
           return Response.json({ error: `config value too long for ${cKey}` }, { status: 400 });
         }
         if (/[{};]/.test(cVal)) {
+          await deleteR2Keys(env, uploadedR2Keys);
           return Response.json({ error: `config value contains disallowed CSS punctuation for ${cKey}` }, { status: 400 });
         }
         if (cKey.startsWith('cursor.image.') && cVal.trim().length > 0) {
@@ -230,6 +356,7 @@ export async function handleBazaarPublish(
           // isFirstPartyAssetUrl in utils/sanitize.ts.
           const bareUrl = cVal.split('|')[0].trim();
           if (!isFirstPartyAssetUrl(bareUrl, new URL(request.url).origin)) {
+            await deleteR2Keys(env, uploadedR2Keys);
             return Response.json({ error: `config ${cKey}: URL must reference first-party assets` }, { status: 400 });
           }
         }
@@ -237,37 +364,32 @@ export async function handleBazaarPublish(
     }
 
     const authorUsername = auth.username;
+    const now = Date.now();
 
     // Build pack
     const pack: BazaarPack = {
       packId,
-      type: manifest.type,
-      name: manifest.name.trim().slice(0, MAX_NAME_LENGTH),
-      description: (manifest.description || '').trim().slice(0, MAX_DESCRIPTION_LENGTH),
+      type: packType,
+      name: name.slice(0, MAX_NAME_LENGTH),
+      description: description.trim().slice(0, MAX_DESCRIPTION_LENGTH),
       authorUid: auth.uid,
       authorUsername,
       version: '1.0.0',
       previewUrl,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
+      createdAt: now,
+      updatedAt: now,
       installs: 0,
       tags,
       assets,
       config,
     };
 
-    // Store in KV
-    await env.DESKTOP_KV.put(`bazaar:pack:${packId}`, JSON.stringify(pack));
-
-    // Update type index
-    const typeIndexStr = await env.DESKTOP_KV.get(`bazaar:type:${manifest.type}`);
-    const typeIndex: string[] = typeIndexStr ? JSON.parse(typeIndexStr) : [];
-    typeIndex.unshift(packId);
-    await env.DESKTOP_KV.put(`bazaar:type:${manifest.type}`, JSON.stringify(typeIndex));
-
-    // Update author index
-    authorPacks.unshift(packId);
-    await env.DESKTOP_KV.put(`bazaar:author:${auth.uid}`, JSON.stringify(authorPacks));
+    // Store in KV + list in the catalogue (serialized type/author indexes)
+    const limitError = await storeAndListPack(env, pack);
+    if (limitError) {
+      await deleteR2Keys(env, uploadedR2Keys);
+      return limitError;
+    }
 
     return Response.json({ success: true, pack });
   } catch (error) {
@@ -338,11 +460,25 @@ export async function handleBazaarPublishGame(
     // ----- republish path -----
     if (existingPackId && typeof existingPackId === 'string') {
       publishedPackId = existingPackId;
-      const packStr = await env.DESKTOP_KV.get(`bazaar:pack:${existingPackId}`);
-      if (!packStr) return Response.json({ error: 'Pack not found' }, { status: 404 });
+      const [state, packStr] = await Promise.all([
+        catalogCall<{ listed: boolean; deleted: boolean; installs?: number }>(
+          env, `/state?packId=${encodeURIComponent(existingPackId)}`,
+        ),
+        env.DESKTOP_KV.get(`bazaar:pack:${existingPackId}`),
+      ]);
+      if ((state.ok && state.data.deleted) || !packStr) {
+        return Response.json({ error: 'Pack not found' }, { status: 404 });
+      }
       const pack = JSON.parse(packStr) as BazaarPack;
       if (pack.authorUid !== auth.uid || pack.type !== 'game') {
         return Response.json({ error: 'Not authorized' }, { status: 403 });
+      }
+
+      if (preview && typeof preview !== 'string') {
+        const previewBlob = preview as File;
+        if (previewBlob.size > MAX_PREVIEW_SIZE) {
+          return Response.json({ error: 'Preview too large (max 1MB)' }, { status: 400 });
+        }
       }
 
       const gameMeta = await env.DESKTOP_KV.get<{ uid: string; version: number; r2Key: string }>(
@@ -361,9 +497,6 @@ export async function handleBazaarPublishGame(
 
       if (preview && typeof preview !== 'string') {
         const previewBlob = preview as File;
-        if (previewBlob.size > MAX_PREVIEW_SIZE) {
-          return Response.json({ error: 'Preview too large (max 1MB)' }, { status: 400 });
-        }
         const previewName = `${crypto.randomUUID()}-${sanitizeFilename(previewBlob.name || 'cover.png')}`;
         const previewR2Key = `bazaar/${existingPackId}/${previewName}`;
         await env.ETERNALOS_FILES.put(previewR2Key, await previewBlob.arrayBuffer(), {
@@ -378,6 +511,23 @@ export async function handleBazaarPublishGame(
       pack.description = cartridge.meta.description ?? '';
       pack.version = cartridge.meta.version;
       pack.updatedAt = Date.now();
+
+      // Update the serialized catalogue BEFORE writing KV so a concurrent
+      // delete rejects the republish (404) and we receive the authoritative
+      // install count without clobbering concurrent installs.
+      const updated = await catalogCall<{ ok?: boolean; installs?: number; error?: string }>(
+        env, '/update', { summary: pack },
+      );
+      if (updated.status === 404 || updated.status === 403) {
+        await deleteR2Keys(env, uploadedR2Keys);
+        return Response.json({ error: updated.data.error || 'Pack not found' }, { status: updated.status });
+      }
+      if (!updated.ok) {
+        throw new Error(`Bazaar catalogue update failed (${updated.status})`);
+      }
+      if (typeof updated.data.installs === 'number') {
+        pack.installs = updated.data.installs;
+      }
 
       await env.DESKTOP_KV.put(`bazaar:pack:${existingPackId}`, JSON.stringify(pack));
       await env.DESKTOP_KV.put(`game:${existingPackId}`, JSON.stringify({
@@ -400,9 +550,8 @@ export async function handleBazaarPublishGame(
       return Response.json({ error: 'Preview too large (max 1MB)' }, { status: 400 });
     }
 
-    const authorPacksStr = await env.DESKTOP_KV.get(`bazaar:author:${auth.uid}`);
-    const authorPacks: string[] = authorPacksStr ? JSON.parse(authorPacksStr) : [];
-    if (authorPacks.length >= MAX_PACKS_PER_USER) {
+    // Fail-fast author pack limit check (re-checked atomically by catalogue)
+    if (await catalogAuthorCount(env, auth.uid) >= MAX_PACKS_PER_USER) {
       return Response.json({ error: `Max ${MAX_PACKS_PER_USER} packs per user` }, { status: 400 });
     }
 
@@ -416,13 +565,16 @@ export async function handleBazaarPublishGame(
     });
     uploadedR2Keys.push(r2Key);
 
-    const previewName = sanitizeFilename(previewBlob.name || 'cover.png');
-    await env.ETERNALOS_FILES.put(`bazaar/${packId}/${previewName}`, await previewBlob.arrayBuffer(), {
+    const usedNames = new Set<string>(['cartridge.json']);
+    const previewName = uniqueFilename(sanitizeFilename(previewBlob.name || 'cover.png'), usedNames);
+    const previewR2Key = `bazaar/${packId}/${previewName}`;
+    await env.ETERNALOS_FILES.put(previewR2Key, await previewBlob.arrayBuffer(), {
       httpMetadata: { contentType: previewBlob.type },
       customMetadata: { type: 'bazaar-preview', packId },
     });
-    uploadedR2Keys.push(`bazaar/${packId}/${previewName}`);
+    uploadedR2Keys.push(previewR2Key);
 
+    const now = Date.now();
     const pack: BazaarPack = {
       packId,
       type: 'game',
@@ -432,24 +584,20 @@ export async function handleBazaarPublishGame(
       authorUsername: auth.username,
       version: cartridge.meta.version,
       previewUrl: `/api/bazaar/assets/${packId}/${previewName}`,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
+      createdAt: now,
+      updatedAt: now,
       installs: 0,
       tags,
       assets: { cartridge: `/api/games/play/${packId}/cartridge.json` },
       config: {},
     };
 
-    await env.DESKTOP_KV.put(`bazaar:pack:${packId}`, JSON.stringify(pack));
+    const limitError = await storeAndListPack(env, pack);
+    if (limitError) {
+      await deleteR2Keys(env, uploadedR2Keys);
+      return limitError;
+    }
     await env.DESKTOP_KV.put(`game:${packId}`, JSON.stringify({ uid: auth.uid, version: 1, r2Key }));
-
-    const typeIndexStr = await env.DESKTOP_KV.get('bazaar:type:game');
-    const typeIndex: string[] = typeIndexStr ? JSON.parse(typeIndexStr) : [];
-    typeIndex.unshift(packId);
-    await env.DESKTOP_KV.put('bazaar:type:game', JSON.stringify(typeIndex));
-
-    authorPacks.unshift(packId);
-    await env.DESKTOP_KV.put(`bazaar:author:${auth.uid}`, JSON.stringify(authorPacks));
 
     if (draftId && typeof draftId === 'string') {
       await setDraftPublishedPack(env, auth.uid, draftId, packId);
@@ -461,6 +609,11 @@ export async function handleBazaarPublishGame(
     await deleteR2Keys(env, uploadedR2Keys);
     if (publishedPackId && republishPackJson) {
       await env.DESKTOP_KV.put(`bazaar:pack:${publishedPackId}`, republishPackJson).catch(() => {});
+      try {
+        await catalogCall(env, '/update', { summary: JSON.parse(republishPackJson) });
+      } catch {
+        // Best-effort rollback
+      }
       if (republishGameMeta) {
         await env.DESKTOP_KV.put(`game:${publishedPackId}`, JSON.stringify(republishGameMeta)).catch(() => {});
       } else {
@@ -482,51 +635,50 @@ export async function handleBazaarBrowse(
 ): Promise<Response> {
   try {
     const url = new URL(request.url);
-    const type = url.searchParams.get('type') as PackType | null;
-    const query = url.searchParams.get('q')?.toLowerCase();
-    const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
-    const pageSize = 20;
+    const rawType = url.searchParams.get('type') as PackType | null;
+    const type = rawType && BROWSE_PACK_TYPES.includes(rawType) ? rawType : null;
+    const query = url.searchParams.get('q')?.trim() || '';
+    const page = parsePositiveInt(url.searchParams.get('page'), 1);
+    const pageSize = parsePositiveInt(url.searchParams.get('limit'), BROWSE_DEFAULT_LIMIT, BROWSE_MAX_LIMIT);
+    const cursor = url.searchParams.get('cursor')?.trim() || '';
 
-    let packIds: string[] = [];
-
-    if (type && BROWSE_PACK_TYPES.includes(type)) {
-      const indexStr = await env.DESKTOP_KV.get(`bazaar:type:${type}`);
-      packIds = indexStr ? JSON.parse(indexStr) : [];
+    const params = new URLSearchParams();
+    params.set('limit', String(pageSize));
+    if (cursor) {
+      params.set('cursor', cursor);
     } else {
-      // All types — merge all type indexes
-      for (const t of BROWSE_PACK_TYPES) {
-        const indexStr = await env.DESKTOP_KV.get(`bazaar:type:${t}`);
-        if (indexStr) packIds.push(...JSON.parse(indexStr));
-      }
+      params.set('offset', String((page - 1) * pageSize));
+    }
+    if (type) params.set('type', type);
+    if (query) params.set('q', query);
+
+    const result = await catalogCall<{
+      packs?: BazaarPackSummary[];
+      total?: number;
+      nextCursor?: string;
+    }>(env, `/browse?${params.toString()}`);
+
+    if (!result.ok) {
+      return Response.json({ error: 'Failed to browse' }, { status: 500 });
     }
 
-    // Fetch pack details
-    const packs: BazaarPack[] = [];
-    for (const id of packIds) {
-      const packStr = await env.DESKTOP_KV.get(`bazaar:pack:${id}`);
-      if (packStr) packs.push(JSON.parse(packStr));
+    const payload: {
+      packs: BazaarPackSummary[];
+      total: number;
+      page: number;
+      pageSize: number;
+      nextCursor?: string;
+    } = {
+      packs: result.data.packs ?? [],
+      total: result.data.total ?? 0,
+      page,
+      pageSize,
+    };
+    if (result.data.nextCursor) {
+      payload.nextCursor = result.data.nextCursor;
     }
 
-    // Sort by installs descending
-    packs.sort((a, b) => b.installs - a.installs);
-
-    // Search filter
-    let filtered = packs;
-    if (query) {
-      filtered = packs.filter(p =>
-        p.name.toLowerCase().includes(query) ||
-        p.description.toLowerCase().includes(query) ||
-        p.tags.some(t => t.includes(query)) ||
-        p.authorUsername.toLowerCase().includes(query)
-      );
-    }
-
-    // Paginate
-    const total = filtered.length;
-    const start = (page - 1) * pageSize;
-    const results = filtered.slice(start, start + pageSize);
-
-    return Response.json({ packs: results, total, page, pageSize });
+    return Response.json(payload);
   } catch (error) {
     console.error('Bazaar browse error:', error);
     return Response.json({ error: 'Failed to browse' }, { status: 500 });
@@ -540,9 +692,21 @@ export async function handleBazaarBrowse(
 export async function handleBazaarGetPack(
   request: Request, env: Env, packId: string
 ): Promise<Response> {
-  const packStr = await env.DESKTOP_KV.get(`bazaar:pack:${packId}`);
+  const [state, packStr] = await Promise.all([
+    catalogCall<{ listed: boolean; deleted: boolean; installs?: number }>(
+      env, `/state?packId=${encodeURIComponent(packId)}`,
+    ),
+    env.DESKTOP_KV.get(`bazaar:pack:${packId}`),
+  ]);
+  if (state.ok && state.data.deleted) {
+    return Response.json({ error: 'Pack not found' }, { status: 404 });
+  }
   if (!packStr) return Response.json({ error: 'Pack not found' }, { status: 404 });
   const pack = JSON.parse(packStr) as BazaarPack & { manifestVersion?: number };
+
+  if (state.ok && state.data.listed && typeof state.data.installs === 'number') {
+    pack.installs = state.data.installs;
+  }
 
   // If this is a .estheme pack (manifestVersion set at publish), also return
   // the manifest so the client can apply it without a second round trip.
@@ -575,18 +739,38 @@ export async function handleBazaarGetPack(
 export async function handleBazaarInstall(
   request: Request, env: Env, auth: AuthContext, packId: string
 ): Promise<Response> {
-  const coordinatorId = env.BAZAAR_COORDINATOR.idFromName(`pack:${packId}`);
-  const coordinator = env.BAZAAR_COORDINATOR.get(coordinatorId);
-  const response = await coordinator.fetch('https://bazaar-coordinator/increment-install', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ packId }),
+  const installed = await catalogCall<{ installs?: number; counted?: boolean; error?: string }>(
+    env, '/install', { packId, uid: auth.uid },
+  );
+  if (!installed.ok) {
+    return Response.json(
+      { error: installed.data.error || 'Pack not found' },
+      { status: installed.status },
+    );
+  }
+
+  const packStr = await env.DESKTOP_KV.get(`bazaar:pack:${packId}`);
+  if (!packStr) {
+    return Response.json({ error: 'Pack not found' }, { status: 404 });
+  }
+
+  let pack: BazaarPack;
+  try {
+    pack = JSON.parse(packStr) as BazaarPack;
+  } catch {
+    return Response.json({ error: 'Pack metadata is invalid' }, { status: 500 });
+  }
+
+  if (typeof installed.data.installs === 'number') {
+    pack.installs = installed.data.installs;
+  }
+
+  return Response.json({
+    success: true,
+    config: pack.config,
+    pack,
+    alreadyInstalled: installed.data.counted === false,
   });
-
-  if (!response.ok) return response;
-
-  const result = await response.json() as { pack: BazaarPack };
-  return Response.json({ success: true, config: result.pack.config, pack: result.pack });
 }
 
 // ---------------------------------------------------------------------------
@@ -604,35 +788,27 @@ export async function handleBazaarDelete(
     return Response.json({ error: 'Not authorized' }, { status: 403 });
   }
 
-  // Delete assets from R2
-  const r2List = await env.ETERNALOS_FILES.list({ prefix: `bazaar/${packId}/` });
-  for (const obj of r2List.objects) {
-    await env.ETERNALOS_FILES.delete(obj.key);
+  // Unlist and tombstone in the serialized catalogue FIRST so concurrent
+  // installs or republishes immediately observe 404 and can never resurrect
+  // the pack.
+  const removed = await catalogCall<{ removed?: boolean; error?: string }>(
+    env, '/remove', { packId, authorUid: auth.uid },
+  );
+  if (removed.status === 403) {
+    return Response.json({ error: 'Not authorized' }, { status: 403 });
+  }
+  if (!removed.ok) {
+    return Response.json({ error: 'Failed to delete pack' }, { status: 500 });
   }
 
-  // Remove from KV
+  // Remove pack record (and game pointer if applicable) from KV
   await env.DESKTOP_KV.delete(`bazaar:pack:${packId}`);
-
-  // Remove from type index
-  const typeIndexStr = await env.DESKTOP_KV.get(`bazaar:type:${pack.type}`);
-  if (typeIndexStr) {
-    const typeIndex: string[] = JSON.parse(typeIndexStr);
-    const updated = typeIndex.filter(id => id !== packId);
-    await env.DESKTOP_KV.put(`bazaar:type:${pack.type}`, JSON.stringify(updated));
-  }
-
-  // Remove from author index
-  const authorIndexStr = await env.DESKTOP_KV.get(`bazaar:author:${auth.uid}`);
-  if (authorIndexStr) {
-    const authorIndex: string[] = JSON.parse(authorIndexStr);
-    const updated = authorIndex.filter(id => id !== packId);
-    await env.DESKTOP_KV.put(`bazaar:author:${auth.uid}`, JSON.stringify(updated));
-  }
-
-  // Game packs also have a play-route pointer
   if (pack.type === 'game') {
     await env.DESKTOP_KV.delete(`game:${packId}`);
   }
+
+  // Delete all assets from R2
+  await deleteR2Prefix(env, `bazaar/${packId}/`);
 
   return Response.json({ success: true });
 }
@@ -686,16 +862,52 @@ export async function handleBazaarServeAsset(
 export async function handleBazaarMyPacks(
   request: Request, env: Env, auth: AuthContext
 ): Promise<Response> {
-  const authorIndexStr = await env.DESKTOP_KV.get(`bazaar:author:${auth.uid}`);
-  const packIds: string[] = authorIndexStr ? JSON.parse(authorIndexStr) : [];
+  try {
+    const url = new URL(request.url);
+    const page = parsePositiveInt(url.searchParams.get('page'), 1);
+    const pageSize = parsePositiveInt(url.searchParams.get('limit'), BROWSE_MAX_LIMIT, BROWSE_MAX_LIMIT);
+    const cursor = url.searchParams.get('cursor')?.trim() || '';
 
-  const packs: BazaarPack[] = [];
-  for (const id of packIds) {
-    const packStr = await env.DESKTOP_KV.get(`bazaar:pack:${id}`);
-    if (packStr) packs.push(JSON.parse(packStr));
+    const params = new URLSearchParams();
+    params.set('uid', auth.uid);
+    params.set('limit', String(pageSize));
+    if (cursor) {
+      params.set('cursor', cursor);
+    } else {
+      params.set('offset', String((page - 1) * pageSize));
+    }
+
+    const result = await catalogCall<{
+      packs?: BazaarPackSummary[];
+      total?: number;
+      nextCursor?: string;
+    }>(env, `/author?${params.toString()}`);
+
+    if (!result.ok) {
+      return Response.json({ error: 'Failed to load packs' }, { status: 500 });
+    }
+
+    const payload: {
+      packs: BazaarPackSummary[];
+      total: number;
+      page: number;
+      pageSize: number;
+      nextCursor?: string;
+    } = {
+      packs: result.data.packs ?? [],
+      total: result.data.total ?? 0,
+      page,
+      pageSize,
+    };
+    if (result.data.nextCursor) {
+      payload.nextCursor = result.data.nextCursor;
+    }
+
+    return Response.json(payload);
+  } catch (error) {
+    console.error('Bazaar my-packs error:', error);
+    return Response.json({ error: 'Failed to load packs' }, { status: 500 });
   }
-
-  return Response.json({ packs });
 }
 
 // ---------------------------------------------------------------------------
@@ -718,7 +930,7 @@ export async function handleBazaarMyPacks(
  *   2. Verifies author matches authenticated user.
  *   3. Enforces size / count constraints.
  *   4. Uploads manifest.json + assets to R2 at bazaar/{packId}/.
- *   5. Creates a BazaarPack row in KV.
+ *   5. Creates a BazaarPack row in KV and lists it in BazaarCoordinator.
  */
 export async function handleBazaarPublishEstheme(
   request: Request, env: Env, auth: AuthContext
@@ -742,6 +954,7 @@ export async function handleBazaarPublishEstheme(
 
     // 2. Collect file fields — anything named "file_*"
     const assetFields: { path: string; file: File }[] = [];
+    const seenAssetPaths = new Set<string>();
     for (const [key, value] of formData.entries()) {
       if (!key.startsWith('file_')) continue;
       if (typeof value === 'string') continue;
@@ -765,6 +978,13 @@ export async function handleBazaarPublishEstheme(
           { status: 400 }
         );
       }
+      if (seenAssetPaths.has(path)) {
+        return Response.json(
+          { error: `Duplicate asset path: ${path}` },
+          { status: 400 }
+        );
+      }
+      seenAssetPaths.add(path);
       if (file.size > MAX_ASSET_SIZE) {
         return Response.json(
           { error: `Asset "${path}" too large (max ${MAX_ASSET_SIZE / 1024}KB)` },
@@ -828,10 +1048,8 @@ export async function handleBazaarPublishEstheme(
       );
     }
 
-    // 6. Pack count limit per author
-    const authorPacksStr = await env.DESKTOP_KV.get(`bazaar:author:${auth.uid}`);
-    const authorPacks: string[] = authorPacksStr ? JSON.parse(authorPacksStr) : [];
-    if (authorPacks.length >= MAX_PACKS_PER_USER) {
+    // 6. Pack count limit per author (fail fast; re-checked atomically by catalogue)
+    if (await catalogAuthorCount(env, auth.uid) >= MAX_PACKS_PER_USER) {
       return Response.json(
         { error: `Max ${MAX_PACKS_PER_USER} packs per user` },
         { status: 400 }
@@ -843,7 +1061,9 @@ export async function handleBazaarPublishEstheme(
     publishedPackId = packId;
     const r2Prefix = `bazaar/${packId}`;
 
-    const previewFilename = sanitizeFilename(preview.name || 'preview.png');
+    // Ensure preview cannot collide with manifest.json or any declared asset path.
+    const usedNames = new Set<string>(['manifest.json', ...assetFields.map((a) => a.path)]);
+    const previewFilename = uniqueFilename(sanitizeFilename(preview.name || 'preview.png'), usedNames);
     const previewR2Key = `${r2Prefix}/${previewFilename}`;
     await env.ETERNALOS_FILES.put(previewR2Key, await preview.arrayBuffer(), {
       httpMetadata: { contentType: preview.type },
@@ -875,6 +1095,7 @@ export async function handleBazaarPublishEstheme(
 
     // 8. Build pack record
     const previewUrl = `/api/bazaar/assets/${packId}/${previewFilename}`;
+    const now = Date.now();
     const pack: BazaarPack & { manifestVersion: 1; parentPackId?: string } = {
       packId,
       type: 'skin', // Reuse 'skin' type for back-compat with browse/install UI
@@ -884,8 +1105,8 @@ export async function handleBazaarPublishEstheme(
       authorUsername: auth.username,
       version: manifest.version,
       previewUrl,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
+      createdAt: now,
+      updatedAt: now,
       installs: 0,
       tags: manifest.tags ?? [],
       // Legacy fields — estheme packs don't use them, but keep shape compatible
@@ -896,16 +1117,12 @@ export async function handleBazaarPublishEstheme(
       parentPackId: manifest.extends,
     };
 
-    // 9. Persist indexes
-    await env.DESKTOP_KV.put(`bazaar:pack:${packId}`, JSON.stringify(pack));
-
-    const typeIndexStr = await env.DESKTOP_KV.get(`bazaar:type:skin`);
-    const typeIndex: string[] = typeIndexStr ? JSON.parse(typeIndexStr) : [];
-    typeIndex.unshift(packId);
-    await env.DESKTOP_KV.put(`bazaar:type:skin`, JSON.stringify(typeIndex));
-
-    authorPacks.unshift(packId);
-    await env.DESKTOP_KV.put(`bazaar:author:${auth.uid}`, JSON.stringify(authorPacks));
+    // 9. Persist pack record + serialized catalogue listing
+    const limitError = await storeAndListPack(env, pack);
+    if (limitError) {
+      await deleteR2Keys(env, uploadedR2Keys);
+      return limitError;
+    }
 
     return Response.json({ success: true, pack, manifest });
   } catch (error) {

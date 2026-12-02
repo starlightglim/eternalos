@@ -10,8 +10,10 @@
  *   - `turnstileToken` JSON field (body already parsed upstream → pass token directly)
  *   - `CF-Turnstile-Response` header
  *
- * If `env.TURNSTILE_SECRET` is unset the verifier returns true, so dev/local
- * work continues without Turnstile until the secret is configured in prod.
+ * If `env.TURNSTILE_SECRET` is unset, the verifier returns true ONLY when
+ * `env.ENVIRONMENT === 'development'`. In production (or when `ENVIRONMENT` is
+ * unset) a missing secret fails closed so CAPTCHA protection cannot be silently
+ * disabled by misconfiguration.
  */
 
 interface TurnstileSiteVerifyResponse {
@@ -53,18 +55,19 @@ export async function extractTurnstileToken(request: Request): Promise<string | 
 }
 
 /**
- * Verify a Turnstile token. Returns true if verification succeeds OR if
- * TURNSTILE_SECRET is unset (dev mode). Returns false on any verification error.
+ * Verify a Turnstile token. Returns true if verification succeeds, or if
+ * TURNSTILE_SECRET is unset AND ENVIRONMENT === 'development'. Fails closed
+ * when TURNSTILE_SECRET is missing outside development or on any verification error.
  */
 export async function verifyTurnstile(
   request: Request,
-  env: { TURNSTILE_SECRET?: string },
+  env: { TURNSTILE_SECRET?: string; ENVIRONMENT?: string },
   options: VerifyOptions = {}
 ): Promise<boolean> {
   const secret = env.TURNSTILE_SECRET;
   if (!secret) {
-    // Dev mode / secret not configured — allow.
-    return true;
+    // Only allow bypass in explicit development mode. Fail closed otherwise.
+    return env.ENVIRONMENT === 'development';
   }
 
   const token = options.token ?? (await extractTurnstileToken(request));

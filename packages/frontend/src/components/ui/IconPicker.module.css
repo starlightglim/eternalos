@@ -130,12 +130,16 @@
 }
 
 .iconPreview {
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   display: flex;
   align-items: center;
   justify-content: center;
   margin-bottom: 4px;
+}
+
+.iconPreview svg {
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.18));
 }
 
 .iconLabel {

@@ -9,6 +9,9 @@ import { DesktopIcon } from '../components/icons';
 import { Sticker } from '../components/desktop/Sticker';
 import { MobileBrowser } from '../components/desktop/MobileBrowser';
 import { VisitorMenuBar } from '../components/menubar/VisitorMenuBar';
+import { EffectsOverlay } from '../effects/EffectsOverlay';
+import { ConkyLayer } from '../components/desktop/ConkyLayer';
+import { DesktopDock } from '../components/desktop/DesktopDock';
 import { useWindowStore, setVisitorWindowMode } from '../stores/windowStore';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { useIsMobile } from '../hooks/useIsMobile';
@@ -189,8 +192,11 @@ export function VisitorPage() {
     loadVisitorData();
   }, [username]);
 
-  // Restore owner's saved windows once items are loaded
+  // Restore owner's saved windows once items are loaded (desktop only —
+  // mobile visitors start cleanly on MobileBrowser without desktop windows
+  // covering the touch grid).
   useEffect(() => {
+    if (isMobile) return;
     if (hasRestoredWindows.current) return;
     if (loadingState !== 'loaded') return;
     if (!savedWindows || savedWindows.length === 0) return;
@@ -198,11 +204,14 @@ export function VisitorPage() {
     const validItemIds = new Set(items.map((i) => i.id));
     loadVisitorWindows(savedWindows, validItemIds);
     hasRestoredWindows.current = true;
-  }, [loadingState, items, savedWindows, loadVisitorWindows]);
+  }, [isMobile, loadingState, items, savedWindows, loadVisitorWindows]);
 
-  // Set visitor mode to prevent window saves to localStorage/server
+  // Set visitor mode to prevent window saves to localStorage/server, and clear
+  // any in-memory owner windows (such as Appearance or Bazaar) immediately so
+  // they never leak into the visitor view.
   useEffect(() => {
     setVisitorWindowMode(true);
+    useWindowStore.setState({ windows: [], nextZIndex: 1 });
     return () => {
       setVisitorWindowMode(false);
       // Clear visitor windows so they don't leak into the owner's desktop
@@ -226,11 +235,12 @@ export function VisitorPage() {
 
   const handleLiveWindows = useCallback((newWindows: SavedWindowState[]) => {
     setSavedWindows(newWindows);
-    // Always apply live window updates to the window store
+    if (isMobile) return;
+    // Always apply live window updates to the window store on desktop
     const validItemIds = new Set(itemsRef.current.map((i) => i.id));
     loadVisitorWindows(newWindows, validItemIds);
     hasRestoredWindows.current = true;
-  }, [loadVisitorWindows]);
+  }, [isMobile, loadVisitorWindows]);
 
   const handleLiveProfile = useCallback((newProfile: UserProfile) => {
     setProfile((prev) => prev ? { ...prev, ...newProfile } : newProfile);
@@ -409,10 +419,16 @@ export function VisitorPage() {
   const wallpaperStyle = isCustomWallpaper
     ? (() => {
         const mode = profile?.wallpaperMode || 'cover';
+        const tileSize = Number(profile?.designTokens?.['desktop.wallpaper.tileSize']) || 0;
         const base = { backgroundImage: `url(${getWallpaperUrl(wallpaperValue!)})` };
         switch (mode) {
           case 'tile':
-            return { ...base, backgroundSize: 'auto', backgroundRepeat: 'repeat', backgroundPosition: 'top left' };
+            return {
+              ...base,
+              backgroundSize: tileSize > 0 ? `${tileSize}px` : 'auto',
+              backgroundRepeat: 'repeat',
+              backgroundPosition: 'top left',
+            };
           case 'center':
             return { ...base, backgroundSize: 'auto', backgroundRepeat: 'no-repeat', backgroundPosition: 'center' };
           case 'cover':
@@ -429,7 +445,7 @@ export function VisitorPage() {
   if (loadingState === 'empty') {
     return (
       <div className={styles.container}>
-        <VisitorMenuBar username={username || ''} />
+        <VisitorMenuBar username={username || ''} visitorItems={items} />
         <div
           className={`${styles.desktop} user-desktop ${wallpaperClass}`}
           eos-name="desktop"
@@ -459,6 +475,8 @@ export function VisitorPage() {
       <MobileBrowser
         isVisitorMode={true}
         visitorItems={items}
+        visitorSavedWindows={savedWindows}
+        visitorProfile={profile ?? undefined}
         username={username}
         ownerUid={profile?.uid}
       />
@@ -468,20 +486,34 @@ export function VisitorPage() {
   // Desktop view
   return (
     <div className={styles.container}>
-      <VisitorMenuBar username={username || ''} />
+      <div
+        aria-hidden="true"
+        className={wallpaperClass}
+        style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex: 0,
+          pointerEvents: 'none',
+          backgroundColor: 'var(--custom-desktop-color, var(--platinum))',
+          ...wallpaperStyle,
+        }}
+      />
+      <VisitorMenuBar username={username || ''} visitorItems={items} />
       <div
         className={`${styles.desktop} user-desktop ${wallpaperClass}`}
         eos-name="desktop"
         style={wallpaperStyle}
         onClick={handleDesktopClick}
       >
+        <ConkyLayer />
+
         {/* Desktop Icons - Read-only, no dragging */}
         {rootItems.map((item) => (
           <DesktopIcon
             key={item.id}
             item={item}
             isSelected={selectedIds.has(item.id)}
-            gridCellSize={GRID_CELL_SIZE}
+            gridCellSize={Math.max(GRID_CELL_SIZE, (Number(profile?.designTokens?.['icon.size']) || 40) + 40)}
             onSelect={handleIconSelect}
             onDoubleClick={handleIconDoubleClick}
             // No drag handlers - visitor mode is read-only
@@ -503,6 +535,11 @@ export function VisitorPage() {
 
         {/* Window Manager - windows can still be moved/resized for browsing */}
         <WindowManager isVisitorMode={true} visitorItems={items} ownerUid={profile?.uid} />
+
+        <DesktopDock isVisitorMode={true} />
+
+        {/* Desktop visual effects (scanlines, particles, trails) */}
+        <EffectsOverlay />
       </div>
       <div className={styles.bottomBar}>
         {profile && profileHasAppearance(profile as unknown as Record<string, unknown>) && (
@@ -565,9 +602,13 @@ function StealThemeButton({ profile }: { profile: UserProfile }) {
         <button className={styles.stealThemeButton} onClick={() => void tryIt()} disabled={Boolean(busy)} title="Preview this whole look on your own desktop — keep it or revert">
           {busy === 'try' ? 'Packing…' : 'Try this rice'}
         </button>
-      ) : !viewer ? (
+      ) : viewer === profile.username ? (
+        <button className={styles.stealThemeButton} type="button" disabled title="Other signed-in visitors click this button to preview your desktop look">
+          Try this rice
+        </button>
+      ) : (
         <Link className={styles.stealThemeButton} to="/" title="Make an EternalOS desktop to try this look on">Sign up to try this rice</Link>
-      ) : null}
+      )}
       <button className={styles.stealThemeButton} onClick={() => void download()} disabled={Boolean(busy)} title="Download this look as an .estheme file">
         {busy === 'download' ? 'Packing…' : 'Download .estheme'}
       </button>

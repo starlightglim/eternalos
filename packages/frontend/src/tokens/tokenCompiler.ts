@@ -5,7 +5,13 @@
  * The compiler is PURE — no DOM access. applyCompiledTokens handles DOM mutation.
  */
 
-import { adjustColor, getContrastingTextColor, getSecondaryTextColor } from '../utils/colorUtils';
+import { adjustColor, getContrastingTextColor, getLuminance, getSecondaryTextColor } from '../utils/colorUtils';
+import {
+  buildTitleBarMotifImage,
+  buildWindowFrameBorderImage,
+  type TitleBarMotif,
+  type WindowFramePattern,
+} from '../utils/decorativeFrames';
 import { resolveFontFamily } from '../utils/fontCatalog';
 import { TOKEN_REGISTRY, getAllCSSVars, getConditionalTokens, type DerivedTransform, type TokenDefinition } from './tokenSchema';
 
@@ -174,8 +180,11 @@ function applyDerivedTransform(transform: DerivedTransform, value: string): stri
 
   switch (transform) {
     case 'contrastText':
-    case 'selectionText':
       return getContrastingTextColor(value);
+    case 'selectionText':
+      // Pick dark ink vs crisp white using WCAG luminance midpoint (0.179) so bright
+      // accents like Tokyo Night's #7AA2F7 stay high-contrast on selected pills.
+      return getLuminance(value) > 0.24 ? '#0F172A' : '#FFFFFF';
     case 'secondaryText':
       return getSecondaryTextColor(value);
     case 'darken18':
@@ -210,6 +219,8 @@ export function compileTokensToCSS(
 
   // Track title bar stripes
   let hasTitleBarBgOverride = false;
+  const backdropBlurPx = Math.max(0, Math.min(32, Math.round(Number(tokens['window.backdropBlur'] ?? 0) || 0)));
+  const opacityPct = tokens['window.opacity'] !== undefined ? Number(tokens['window.opacity']) : 100;
 
   // Conditional tokens (registered by variants — the sprite/skin system) join
   // the static registry here so they flow through the same pipeline. A token
@@ -224,7 +235,7 @@ export function compileTokensToCSS(
     }
 
     const value = tokens[token.path];
-    if (value === undefined) continue;
+    if (value === undefined || (typeof value === 'string' && value.trim() === '')) continue;
 
     const strValue = String(value);
 
@@ -234,6 +245,9 @@ export function compileTokensToCSS(
         if (token.valueType === 'font') {
           // Font tokens need to resolve the catalog ID to a CSS font-family
           cssVars.set(cssVar, resolveFontFamily(strValue, String(token.defaultValue)));
+        } else if (token.valueType === 'number' && token.numberConstraints?.unit) {
+          const unit = token.numberConstraints.unit;
+          cssVars.set(cssVar, strValue.endsWith(unit) ? strValue : `${strValue}${unit}`);
         } else {
           cssVars.set(cssVar, strValue);
         }
@@ -269,7 +283,7 @@ export function compileTokensToCSS(
     }
     if (token.path === 'window.border.radius') {
       windowRadius = Math.max(0, Math.min(Number(value), 24));
-      windowDeclarations.push(`border-radius: ${windowRadius}px; overflow: hidden;`);
+      windowDeclarations.push(`border-radius: ${windowRadius}px;`);
       hasWindowOverrides = true;
     }
     if (token.path === 'window.shadow') {
@@ -279,12 +293,45 @@ export function compileTokensToCSS(
       hasWindowOverrides = true;
     }
 
-    // --- Window opacity (special) ---
-    if (token.path === 'window.opacity' && Number(value) < 100) {
+    // --- Window opacity (when glass blur is off; with glass blur, opacity modulates glass alpha below) ---
+    if (token.path === 'window.opacity' && Number(value) < 100 && backdropBlurPx === 0) {
       const opacity = Math.max(0.3, Math.min(1, Number(value) / 100));
       rules.push(`.user-desktop .window { background: transparent; }`);
       rules.push(`.user-desktop .windowInner { opacity: ${opacity}; }`);
       rules.push(`.user-desktop .window:hover .windowInner, .user-desktop .window:focus-within .windowInner { opacity: 1; }`);
+    }
+
+    // --- Frosted Glass Blur (composes cleanly with opacity & custom viewer surfaces) ---
+    if (token.path === 'window.backdropBlur' && backdropBlurPx > 0) {
+      const rawWinBg =
+        (typeof tokens['surface.content'] === 'string' && tokens['surface.content'].trim()) ||
+        (typeof tokens['color.windowBg'] === 'string' && tokens['color.windowBg'].trim()) ||
+        '#FFFFFF';
+      const rawChromeBg =
+        (typeof tokens['surface.toolbar'] === 'string' && tokens['surface.toolbar'].trim()) ||
+        (typeof tokens['window.titleBar.background'] === 'string' && tokens['window.titleBar.background'].trim()) ||
+        '#D9D9D9';
+      const clampedOpacity = Math.max(30, Math.min(100, opacityPct));
+      const glassAlphaPct = clampedOpacity < 100 ? Math.max(18, Math.round((clampedOpacity / 100) * 64)) : 64;
+      const chromeAlphaPct = Math.min(82, glassAlphaPct + 10);
+      const glassSurface = /gradient\(|rgba?\(/i.test(rawWinBg)
+        ? rawWinBg
+        : `color-mix(in srgb, ${rawWinBg} ${glassAlphaPct}%, transparent)`;
+      const glassChrome = /gradient\(|rgba?\(/i.test(rawChromeBg)
+        ? rawChromeBg
+        : `color-mix(in srgb, ${rawChromeBg} ${chromeAlphaPct}%, transparent)`;
+      cssVars.set('--eos-window-blur', `${backdropBlurPx}px`);
+      rules.push(
+        `.user-desktop .window { backdrop-filter: blur(${backdropBlurPx}px) saturate(155%); -webkit-backdrop-filter: blur(${backdropBlurPx}px) saturate(155%); background: ${glassSurface}; --surface: ${glassSurface}; --surface-raised: ${glassSurface}; --window-bg: ${glassSurface}; --surface-chrome: ${glassChrome}; --platinum: ${glassChrome}; }`
+      );
+      rules.push(`.user-desktop .windowInner { background: transparent; }`);
+      rules.push(`.user-desktop .windowContent { background: ${glassSurface}; }`);
+    }
+
+    // --- Desktop Motion speed ---
+    if (token.path === 'desktop.motion') {
+      const ms = value === 'instant' ? '0ms' : value === 'snappy' ? '90ms' : '180ms';
+      cssVars.set('--eos-motion-ms', ms);
     }
 
     // --- Title bar (track for stripes opacity) ---
@@ -324,46 +371,117 @@ export function compileTokensToCSS(
   }
   if (tokens['window.border.radius'] !== undefined) {
     const r = Math.max(0, windowRadius - 1);
+    cssVars.set('--eos-window-inner-radius', `${r}px`);
     rules.push(`.user-desktop .windowInner { border-radius: ${r}px; overflow: hidden; }`);
     rules.push(`.user-desktop .titleBar { border-top-left-radius: ${r}px; border-top-right-radius: ${r}px; }`);
   }
 
   // --- Emit title bar rules ---
+  const activeTitleBarVariant = activeVariants?.['window.titleBar'] ?? 'classic';
+  const rawTitleBg =
+    typeof tokens['window.titleBar.background'] === 'string' ? tokens['window.titleBar.background'].trim() : '';
+  const titleBgIsGradient = /gradient\(/i.test(rawTitleBg);
   const titleBarDecls: string[] = [];
-  if (tokens['window.titleBar.background'] !== undefined) {
-    titleBarDecls.push(`background: ${tokens['window.titleBar.background']};`);
+  if (
+    rawTitleBg &&
+    activeTitleBarVariant !== 'gradient' &&
+    activeTitleBarVariant !== 'sprite'
+  ) {
+    titleBarDecls.push(`background: ${rawTitleBg};`);
   }
-  if (tokens['window.titleBar.textColor'] !== undefined) {
+  if (tokens['window.titleBar.textColor'] !== undefined && String(tokens['window.titleBar.textColor']).trim()) {
     titleBarDecls.push(`color: ${tokens['window.titleBar.textColor']};`);
   }
   if (titleBarDecls.length > 0) {
     rules.push(`.user-desktop [eos-part="titlebar"] { ${titleBarDecls.join(' ')} }`);
   }
-  if (tokens['window.titleBar.textColor'] !== undefined) {
+  if (tokens['window.titleBar.textColor'] !== undefined && String(tokens['window.titleBar.textColor']).trim()) {
     rules.push(`.user-desktop [eos-part="title"] { color: ${tokens['window.titleBar.textColor']}; }`);
   }
-  // Title bar stripes: hide if explicitly disabled, dim if bg override
+  if (typeof tokens['window.titleBar.textShadow'] === 'string' && tokens['window.titleBar.textShadow'].trim()) {
+    rules.push(`.user-desktop [eos-part="title"] { text-shadow: ${tokens['window.titleBar.textShadow'].trim()}; }`);
+  }
+  // Title bar stripes: hide if explicitly disabled, keep visible when enabled.
+  // Avoid painting a rectangular solid/gradient box over gradient title bars.
   if (tokens['window.titleBar.stripes'] === false) {
     rules.push(`.user-desktop .titleBarStripes { display: none; }`);
+    rules.push(`.user-desktop .titleText { background: transparent; }`);
+  } else if (tokens['window.titleBar.stripes'] === true) {
+    rules.push(`.user-desktop .titleBarStripes { display: block; opacity: 0.45; }`);
+    if (titleBgIsGradient || activeTitleBarVariant === 'gradient' || activeTitleBarVariant === 'sprite') {
+      rules.push(`.user-desktop .titleText { background: transparent; }`);
+    }
   } else if (hasTitleBarBgOverride) {
     rules.push(`.user-desktop .titleBarStripes { opacity: 0.35; }`);
+    if (titleBgIsGradient) {
+      rules.push(`.user-desktop .titleText { background: transparent; }`);
+    }
+  }
+
+  // --- Decorative Window Frame (9-slice SVG border-image) ---
+  const framePattern = String(tokens['window.frame.pattern'] ?? 'none') as WindowFramePattern;
+  if (framePattern && framePattern !== 'none' && activeVariants?.['window.chrome'] !== 'sprite') {
+    const borderImg = buildWindowFrameBorderImage(framePattern, {
+      accent: tokens['color.accent'],
+      border: tokens['window.border.color'],
+      bg: tokens['window.titleBar.background'] ?? tokens['color.windowBg'],
+    });
+    if (borderImg) {
+      const frameWidth = Math.max(8, Math.min(22, Number(tokens['window.frame.width'] ?? 13) || 13));
+      const stickerOffset = -(13 + Math.round(frameWidth * 0.72));
+      rules.push(
+        `.user-desktop .window:not([data-frameless]) { border-style: solid !important; border-width: ${frameWidth}px !important; border-image-source: ${borderImg} !important; border-image-slice: 16 !important; border-image-repeat: round !important; border-radius: 0 !important; overflow: visible !important; --eos-sticker-offset: ${stickerOffset}px; }`
+      );
+      rules.push(
+        `.user-desktop .window:not([data-frameless]) .windowInner, .user-desktop .window:not([data-frameless]) .titleBar { border-radius: 0 !important; }`
+      );
+    }
+  }
+
+  // --- Decorative Title Bar Motif (layered via ::before so gradients, glass & sprites stay intact!) ---
+  const titleBarMotif = String(tokens['window.titleBar.motif'] ?? 'none') as TitleBarMotif;
+  if (titleBarMotif && titleBarMotif !== 'none') {
+    const motifImg = buildTitleBarMotifImage(titleBarMotif, {
+      accent: tokens['color.accent'],
+      border: tokens['window.border.color'],
+    });
+    if (motifImg) {
+      rules.push(
+        `.user-desktop [eos-part="titlebar"]::before { content: ''; position: absolute; inset: 0; background-image: ${motifImg}; background-repeat: repeat-x; background-position: center; pointer-events: none; z-index: 0; }`
+      );
+      const gradStart =
+        typeof tokens['window.titleBar.gradientStart'] === 'string' && tokens['window.titleBar.gradientStart'].trim()
+          ? tokens['window.titleBar.gradientStart'].trim()
+          : '';
+      const pillBg =
+        activeTitleBarVariant === 'gradient' && gradStart
+          ? `color-mix(in srgb, ${gradStart} 76%, transparent)`
+          : rawTitleBg && !titleBgIsGradient && activeTitleBarVariant !== 'sprite'
+            ? `color-mix(in srgb, ${rawTitleBg} 88%, transparent)`
+            : `color-mix(in srgb, var(--window-bg, #ffffff) 36%, transparent); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px)`;
+      rules.push(
+        `.user-desktop [eos-part="title"] { background: ${pillBg}; padding: 1px 8px; border-radius: 999px; }`
+      );
+    }
   }
 
   // --- Emit label rule ---
-  if (tokens['color.label'] !== undefined) {
-    rules.push(`.user-desktop [eos-part="label"] { color: ${tokens['color.label']}; }`);
+  if (tokens['color.label'] !== undefined && String(tokens['color.label']).trim()) {
+    rules.push(`.user-desktop [eos-part="label"]:not([data-selected="true"]) { color: ${tokens['color.label']}; }`);
   }
 
   // --- Emit grouped control rules ---
+  const buttonShape = tokens['window.closeButton.shape'];
   if (hasControlOverrides) {
     const notImmune = ':not([data-theme-immune] *)';
     const joined = controlDeclarations.join(' ');
     rules.push(`.user-desktop button${notImmune}, .user-desktop input${notImmune}, .user-desktop select${notImmune}, .user-desktop textarea${notImmune} { ${joined} }`);
-    // Window control buttons: only apply border/radius, NOT background/color
-    // (background comes from their own token or defaults to white)
-    const windowButtonDecls = controlDeclarations.filter(
-      (d) => !d.startsWith('background:') && !d.startsWith('color:')
-    );
+    // Window control buttons: only apply border/radius when no explicit button shape is set
+    const windowButtonDecls = controlDeclarations.filter((d) => {
+      if (d.startsWith('background:') || d.startsWith('color:')) return false;
+      if (buttonShape && d.startsWith('border-radius:')) return false;
+      return true;
+    });
     if (windowButtonDecls.length > 0) {
       rules.push(`.user-desktop [eos-part="close"], .user-desktop [eos-part="zoom"], .user-desktop [eos-part="collapse"] { ${windowButtonDecls.join(' ')} }`);
     }
@@ -374,46 +492,75 @@ export function compileTokensToCSS(
     rules.push(`.user-desktop .windowInner { border-color: transparent; }`);
   }
 
-  // --- Structural: border style ---
-  if (tokens['window.border.style'] && tokens['window.border.style'] !== 'solid') {
-    rules.push(`.user-desktop .window { border-style: ${tokens['window.border.style']}; }`);
+  // --- Structural: border style (works on Classic, Minimal AND Floating windows) ---
+  const borderStyleVal = typeof tokens['window.border.style'] === 'string' ? tokens['window.border.style'].trim() : '';
+  if (borderStyleVal === 'none') {
+    rules.push(`.user-desktop .window { border-style: none; border-width: 0; }`);
+  } else if (borderStyleVal && (borderStyleVal !== 'solid' || activeVariants?.['window.chrome'] === 'floating')) {
+    rules.push(
+      `.user-desktop .window { border-style: ${borderStyleVal}; border-width: var(--eos-window-border-width, 2px); border-color: var(--border, var(--black)); }`
+    );
   }
 
-  // --- Structural: per-corner radius ---
+  // --- Structural: per-corner radius (clip on .windowInner so corner stickers never clip) ---
   const topRadius = tokens['window.border.topRadius'];
   const bottomRadius = tokens['window.border.bottomRadius'];
   if (typeof topRadius === 'number' && topRadius >= 0 && typeof bottomRadius === 'number' && bottomRadius >= 0) {
-    rules.push(`.user-desktop .window { border-radius: ${topRadius}px ${topRadius}px ${bottomRadius}px ${bottomRadius}px; overflow: hidden; }`);
-    rules.push(`.user-desktop .windowInner { border-radius: ${Math.max(0, topRadius - 1)}px ${Math.max(0, topRadius - 1)}px ${Math.max(0, bottomRadius - 1)}px ${Math.max(0, bottomRadius - 1)}px; overflow: hidden; }`);
-    rules.push(`.user-desktop .titleBar { border-top-left-radius: ${Math.max(0, topRadius - 1)}px; border-top-right-radius: ${Math.max(0, topRadius - 1)}px; }`);
+    const innerTop = Math.max(0, topRadius - 1);
+    const innerBottom = Math.max(0, bottomRadius - 1);
+    cssVars.set('--eos-window-inner-radius', `${innerTop}px ${innerTop}px ${innerBottom}px ${innerBottom}px`);
+    rules.push(`.user-desktop .window { border-radius: ${topRadius}px ${topRadius}px ${bottomRadius}px ${bottomRadius}px; }`);
+    rules.push(`.user-desktop .windowInner { border-radius: ${innerTop}px ${innerTop}px ${innerBottom}px ${innerBottom}px; overflow: hidden; }`);
+    rules.push(`.user-desktop .titleBar { border-top-left-radius: ${innerTop}px; border-top-right-radius: ${innerTop}px; }`);
   } else if (typeof topRadius === 'number' && topRadius >= 0) {
-    rules.push(`.user-desktop .window { border-radius: ${topRadius}px ${topRadius}px ${windowRadius}px ${windowRadius}px; overflow: hidden; }`);
-    rules.push(`.user-desktop .titleBar { border-top-left-radius: ${Math.max(0, topRadius - 1)}px; border-top-right-radius: ${Math.max(0, topRadius - 1)}px; }`);
+    const innerTop = Math.max(0, topRadius - 1);
+    const innerBottom = Math.max(0, windowRadius - 1);
+    cssVars.set('--eos-window-inner-radius', `${innerTop}px ${innerTop}px ${innerBottom}px ${innerBottom}px`);
+    rules.push(`.user-desktop .window { border-radius: ${topRadius}px ${topRadius}px ${windowRadius}px ${windowRadius}px; }`);
+    rules.push(`.user-desktop .windowInner { border-radius: ${innerTop}px ${innerTop}px ${innerBottom}px ${innerBottom}px; overflow: hidden; }`);
+    rules.push(`.user-desktop .titleBar { border-top-left-radius: ${innerTop}px; border-top-right-radius: ${innerTop}px; }`);
   } else if (typeof bottomRadius === 'number' && bottomRadius >= 0) {
-    rules.push(`.user-desktop .window { border-radius: ${windowRadius}px ${windowRadius}px ${bottomRadius}px ${bottomRadius}px; overflow: hidden; }`);
+    const innerTop = Math.max(0, windowRadius - 1);
+    const innerBottom = Math.max(0, bottomRadius - 1);
+    cssVars.set('--eos-window-inner-radius', `${innerTop}px ${innerTop}px ${innerBottom}px ${innerBottom}px`);
+    rules.push(`.user-desktop .window { border-radius: ${windowRadius}px ${windowRadius}px ${bottomRadius}px ${bottomRadius}px; }`);
+    rules.push(`.user-desktop .windowInner { border-radius: ${innerTop}px ${innerTop}px ${innerBottom}px ${innerBottom}px; overflow: hidden; }`);
   }
 
-  // --- Structural: close button shape ---
-  const buttonShape = tokens['window.closeButton.shape'];
+  // Always let floating corner stickers overhang rounded/bordered frames cleanly
+  if (typeof tokens['window.sticker'] === 'string' && tokens['window.sticker'].trim()) {
+    rules.push(`.user-desktop .window[data-has-sticker="true"] { overflow: visible !important; }`);
+  }
+
+  // --- Structural: close button shape (always respected, never clobbered by controlBorderRadius) ---
   if (buttonShape === 'circle') {
-    rules.push(`.user-desktop [eos-part="close"], .user-desktop [eos-part="zoom"], .user-desktop [eos-part="collapse"] { border-radius: 50%; }`);
+    rules.push(`.user-desktop [eos-part="close"], .user-desktop [eos-part="zoom"], .user-desktop [eos-part="collapse"] { border-radius: 50% !important; }`);
   } else if (buttonShape === 'rounded') {
-    rules.push(`.user-desktop [eos-part="close"], .user-desktop [eos-part="zoom"], .user-desktop [eos-part="collapse"] { border-radius: 3px; }`);
+    rules.push(`.user-desktop [eos-part="close"], .user-desktop [eos-part="zoom"], .user-desktop [eos-part="collapse"] { border-radius: 3px !important; }`);
+  } else if (buttonShape === 'square') {
+    rules.push(`.user-desktop [eos-part="close"], .user-desktop [eos-part="zoom"], .user-desktop [eos-part="collapse"] { border-radius: 0 !important; }`);
   }
 
   // --- Structural: selected icon style ---
   const selectedStyle = tokens['icon.selectedStyle'];
-  if (selectedStyle && selectedStyle !== 'darken') {
-    if (selectedStyle === 'highlight') {
-      rules.push(`.user-desktop .selected .iconImage { filter: none; outline: 2px solid var(--selection); outline-offset: 2px; }`);
-      rules.push(`.user-desktop .selected .iconImage svg { filter: none; }`);
-    } else if (selectedStyle === 'outline') {
-      rules.push(`.user-desktop .selected .iconImage { filter: none; outline: 2px dashed var(--selection); outline-offset: 1px; }`);
-      rules.push(`.user-desktop .selected .iconImage svg { filter: none; }`);
-    } else if (selectedStyle === 'none') {
-      rules.push(`.user-desktop .selected .iconImage { filter: none; }`);
-      rules.push(`.user-desktop .selected .iconImage svg { filter: none; }`);
-    }
+  if (selectedStyle === 'label') {
+    rules.push(`.user-desktop .desktopIcon[data-selected="true"] [eos-part="icon"] { background-color: transparent !important; box-shadow: none !important; outline: none !important; }`);
+  } else if (selectedStyle === 'outline') {
+    rules.push(`.user-desktop .desktopIcon[data-selected="true"] [eos-part="icon"] { background-color: transparent !important; box-shadow: inset 0 0 0 1.25px color-mix(in srgb, var(--eos-icon-tint, var(--accent, var(--selection))) 75%, transparent) !important; }`);
+  } else if (selectedStyle === 'glow') {
+    rules.push(`.user-desktop .desktopIcon[data-selected="true"] [eos-part="icon"] { background-color: transparent !important; box-shadow: none !important; }`);
+    rules.push(`.user-desktop .desktopIcon[data-selected="true"] [eos-part="icon"] > svg { filter: drop-shadow(0 0 8px color-mix(in srgb, var(--eos-icon-tint, var(--accent, var(--selection))) 70%, transparent)) !important; }`);
+  } else if (selectedStyle === 'none') {
+    rules.push(`.user-desktop .desktopIcon[data-selected="true"] [eos-part="icon"] { background-color: transparent !important; box-shadow: none !important; }`);
+    rules.push(`.user-desktop .desktopIcon[data-selected="true"] [eos-part="label"] > span { background-color: transparent !important; color: inherit !important; }`);
+  }
+
+  // --- Structural: theme-adaptive icon colors ---
+  const iconTint = typeof tokens['icon.tint'] === 'string' ? tokens['icon.tint'].trim() : '';
+  if (iconTint) {
+    cssVars.set('--eos-icon-tint', iconTint);
+  } else {
+    cssVars.delete('--eos-icon-tint');
   }
 
   // --- Structural: cursor ---
@@ -523,29 +670,74 @@ export function compileTokensToCSS(
     cssVars.set('--eos-sprite-button-height', `${tokens['buttons.sprite.height']}px`);
   }
 
+  // --- Re-skin legacy chrome palette vars inside .user-desktop when theme colors are set ---
+  // Viewers/toolbars that still reference --platinum / --highlight / --shadow
+  // automatically follow dark and custom themes without bright #C0C0C0 bars.
+  const winBgToken = typeof tokens['color.windowBg'] === 'string' ? tokens['color.windowBg'] : undefined;
+  const titleBgToken = typeof tokens['window.titleBar.background'] === 'string' ? tokens['window.titleBar.background'] : undefined;
+  if (winBgToken || titleBgToken) {
+    const chromeRef = titleBgToken && !/gradient\(/i.test(titleBgToken)
+      ? titleBgToken
+      : winBgToken && !/gradient\(/i.test(winBgToken)
+        ? winBgToken
+        : null;
+    if (chromeRef) {
+      const highlightRef = `color-mix(in srgb, ${chromeRef} 82%, var(--window-text-color, #ffffff))`;
+      const shadowRef = `color-mix(in srgb, ${chromeRef} 72%, #000000)`;
+      rules.push(
+        `.user-desktop { --platinum: ${chromeRef}; --highlight: ${highlightRef}; --shadow: ${shadowRef}; }`
+      );
+    }
+  }
+
+  // --- Floating menu bar top clearance so icons & tiled windows never tuck behind it ---
+  if (tokens['bar.style'] === 'floating') {
+    cssVars.set('--eos-bar-extra-top', '6px');
+  }
+
+  // --- Wallpaper Atmosphere overlay (blur + dim strictly behind icons, Trash & windows) ---
+  const wpBlur = Math.max(0, Math.min(24, Number(tokens['desktop.wallpaper.blur'] ?? 0) || 0));
+  const wpDim = Math.max(0, Math.min(70, Number(tokens['desktop.wallpaper.dim'] ?? 0) || 0));
+  if (wpBlur > 0 || wpDim > 0) {
+    const blurPart = wpBlur > 0 ? `backdrop-filter: blur(${wpBlur}px); -webkit-backdrop-filter: blur(${wpBlur}px);` : '';
+    const dimPart = wpDim > 0 ? `background: rgba(0, 0, 0, ${(wpDim / 100).toFixed(2)});` : '';
+    rules.push(`.user-desktop { isolation: isolate; }`);
+    rules.push(`.user-desktop::before { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: -1; ${blurPart} ${dimPart} }`);
+  }
+
   return { cssVars, rules, bodyStyles };
 }
 
 // ---------------------------------------------------------------------------
-// DOM application
+// DOM application (diffed & in-place for zero-flicker live customization)
 // ---------------------------------------------------------------------------
 
 const STYLE_ID = 'eternalos-appearance-overrides';
+let lastAppliedVarValues = new Map<string, string>();
+let lastStyleText: string | null = null;
 
-/** Apply compiled CSS to the DOM */
+/** Apply compiled CSS to the DOM without tearing down unchanged vars or styles */
 export function applyCompiledTokens(compiled: CompiledCSS): void {
   // No-op outside a DOM (SSR / tests / worker contexts). The compile step above
   // is pure; only this apply touches the document.
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
 
-  for (const cssVar of getAllCSSVars()) {
-    root.style.removeProperty(cssVar);
+  // Remove only vars that were previously set and are no longer present
+  const trackedVars = new Set([...getAllCSSVars(), ...lastAppliedVarValues.keys()]);
+  for (const cssVar of trackedVars) {
+    if (!compiled.cssVars.has(cssVar)) {
+      root.style.removeProperty(cssVar);
+      lastAppliedVarValues.delete(cssVar);
+    }
   }
 
-  // Set CSS variables on :root
+  // Set only CSS variables whose value changed
   for (const [prop, value] of compiled.cssVars) {
-    root.style.setProperty(prop, value);
+    if (lastAppliedVarValues.get(prop) !== value) {
+      root.style.setProperty(prop, value);
+      lastAppliedVarValues.set(prop, value);
+    }
   }
 
   // Set body styles (font smoothing)
@@ -553,13 +745,22 @@ export function applyCompiledTokens(compiled: CompiledCSS): void {
     document.body.style.setProperty(prop, value);
   }
 
-  // Inject structured CSS rules
-  document.getElementById(STYLE_ID)?.remove();
-  if (compiled.rules.length > 0) {
-    const style = document.createElement('style');
-    style.id = STYLE_ID;
-    style.textContent = compiled.rules.join('\n');
-    document.head.appendChild(style);
+  // Update <style> in place to avoid forcing full stylesheet teardown/rebuild
+  const nextStyleText = compiled.rules.join('\n');
+  let styleEl = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
+  if (nextStyleText.length > 0) {
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = STYLE_ID;
+      document.head.appendChild(styleEl);
+    }
+    if (lastStyleText !== nextStyleText || styleEl.textContent !== nextStyleText) {
+      styleEl.textContent = nextStyleText;
+      lastStyleText = nextStyleText;
+    }
+  } else {
+    styleEl?.remove();
+    lastStyleText = null;
   }
 }
 
@@ -569,9 +770,11 @@ export function clearCompiledTokens(): void {
   const root = document.documentElement;
 
   // Clear all tracked CSS variables
-  for (const cssVar of getAllCSSVars()) {
+  for (const cssVar of new Set([...getAllCSSVars(), ...lastAppliedVarValues.keys()])) {
     root.style.removeProperty(cssVar);
   }
+  lastAppliedVarValues = new Map();
+  lastStyleText = null;
 
   // Clear font smoothing
   document.body.style.removeProperty('-webkit-font-smoothing');

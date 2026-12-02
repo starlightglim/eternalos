@@ -41,15 +41,28 @@ export interface LoginResponse {
   };
 }
 
+export interface SignupConsent {
+  acceptedTerms: boolean;
+  confirmedAge: boolean;
+  policyVersion: string;
+}
+
 export async function signup(
   email: string,
   password: string,
   username: string,
   turnstileToken?: string | null,
+  consent?: SignupConsent,
 ): Promise<SignupResponse> {
   return apiRequest<SignupResponse>('/api/auth/signup', {
     method: 'POST',
-    body: JSON.stringify({ email, password, username, turnstileToken }),
+    body: JSON.stringify({
+      email,
+      password,
+      username,
+      turnstileToken,
+      ...(consent ?? {}),
+    }),
   });
 }
 
@@ -105,10 +118,13 @@ export interface ForgotPasswordResponse {
   resetUrl?: string; // Only in development
 }
 
-export async function forgotPassword(email: string): Promise<ForgotPasswordResponse> {
+export async function forgotPassword(
+  email: string,
+  turnstileToken?: string | null,
+): Promise<ForgotPasswordResponse> {
   return apiRequest<ForgotPasswordResponse>('/api/auth/forgot-password', {
     method: 'POST',
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({ email, turnstileToken }),
   });
 }
 

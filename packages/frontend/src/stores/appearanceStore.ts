@@ -129,7 +129,12 @@ export function appearanceToProfileFields(appearance: CustomAppearance): Record<
  * Check whether a profile has any appearance settings at all.
  */
 export function profileHasAppearance(profile: Record<string, unknown>): boolean {
-  return APPEARANCE_PROFILE_KEYS.some((key) => profile[key] !== undefined);
+  if (APPEARANCE_PROFILE_KEYS.some((key) => profile[key] !== undefined)) return true;
+  const dt = profile['designTokens'];
+  if (dt && typeof dt === 'object' && Object.keys(dt as Record<string, unknown>).length > 0) return true;
+  const variants = profile['variants'];
+  if (variants && typeof variants === 'object' && Object.keys(variants as Record<string, unknown>).length > 0) return true;
+  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -160,6 +165,7 @@ export function applyAppearance(appearance: CustomAppearance) {
  * Used when leaving visitor mode to restore the user's own appearance.
  */
 export function clearAppearance() {
+  lastAppliedCustomCSS = undefined;
   clearCompiledTokens();
 }
 
@@ -233,17 +239,31 @@ export function getTokenValue(
 // The security-critical scoping + sanitization transform lives in
 // `utils/cssSanitizer.ts` (pure, unit-tested). This is only the DOM wrapper.
 
+let lastAppliedCustomCSS: string | undefined = undefined;
+
 export function applyCustomCSS(css: string | undefined) {
   if (typeof document === 'undefined') return;
-  document.getElementById('eternalos-custom-css')?.remove();
+  const normalized = css ?? '';
+  let style = document.getElementById('eternalos-custom-css') as HTMLStyleElement | null;
+  if (normalized === lastAppliedCustomCSS && (normalized === '' ? !style : Boolean(style))) {
+    return;
+  }
+  lastAppliedCustomCSS = normalized;
 
   const scopedCSS = sanitizeCustomCSS(css);
-  if (!scopedCSS) return;
+  if (!scopedCSS) {
+    style?.remove();
+    return;
+  }
 
-  const style = document.createElement('style');
-  style.id = 'eternalos-custom-css';
-  style.textContent = scopedCSS;
-  document.head.appendChild(style);
+  if (!style) {
+    style = document.createElement('style');
+    style.id = 'eternalos-custom-css';
+    document.head.appendChild(style);
+  }
+  if (style.textContent !== scopedCSS) {
+    style.textContent = scopedCSS;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -274,6 +294,17 @@ function saveLocalAppearance(appearance: CustomAppearance) {
 // Zustand Store
 // ---------------------------------------------------------------------------
 
+const MAX_HISTORY_STEPS = 40;
+const HISTORY_COALESCE_MS = 350;
+
+function cloneAppearance(a: CustomAppearance): CustomAppearance {
+  return {
+    ...a,
+    ...(a.designTokens ? { designTokens: { ...a.designTokens } } : {}),
+    ...(a.variants ? { variants: { ...a.variants } } : {}),
+  };
+}
+
 interface AppearanceStore {
   appearance: CustomAppearance;
   originalAppearance: CustomAppearance;
@@ -281,6 +312,10 @@ interface AppearanceStore {
   customCSSPreviewSummary?: string;
   isLoading: boolean;
   hasUnsavedChanges: boolean;
+  undoStack: CustomAppearance[];
+  redoStack: CustomAppearance[];
+  canUndo: boolean;
+  canRedo: boolean;
 
   updateAppearance: (updates: Partial<CustomAppearance>) => void;
   setAccentColor: (color: string) => void;
@@ -291,6 +326,10 @@ interface AppearanceStore {
   setCustomCSSPreview: (css: string, summary?: string) => void;
   clearCustomCSSPreview: () => void;
   resetAppearance: () => void;
+  /** Step backward through recent customization edits (coalesces rapid drags). */
+  undoAppearance: () => void;
+  /** Step forward through undone customization edits. */
+  redoAppearance: () => void;
   /** Throw away unsaved edits: back to the last saved look. */
   discardChanges: () => void;
   saveAppearance: () => Promise<void>;
@@ -306,6 +345,19 @@ interface AppearanceStore {
 
 export const useAppearanceStore = create<AppearanceStore>((set, get) => {
   const initialAppearance = loadSavedAppearance();
+  let lastHistoryPushAt = 0;
+
+  const pushHistory = (current: CustomAppearance, existingStack: CustomAppearance[]): CustomAppearance[] => {
+    const now = Date.now();
+    // Coalesce continuous slider / color-picker drags into one undo step
+    if (existingStack.length > 0 && now - lastHistoryPushAt < HISTORY_COALESCE_MS) {
+      lastHistoryPushAt = now;
+      return existingStack;
+    }
+    lastHistoryPushAt = now;
+    const next = [...existingStack, cloneAppearance(current)];
+    return next.length > MAX_HISTORY_STEPS ? next.slice(next.length - MAX_HISTORY_STEPS) : next;
+  };
 
   // Apply saved appearance once the store is created. Guard on `document` so
   // importing the store without a DOM (SSR, unit tests) can't throw an
@@ -323,11 +375,24 @@ export const useAppearanceStore = create<AppearanceStore>((set, get) => {
     customCSSPreviewSummary: undefined,
     isLoading: false,
     hasUnsavedChanges: false,
+    undoStack: [],
+    redoStack: [],
+    canUndo: false,
+    canRedo: false,
 
     updateAppearance: (updates: Partial<CustomAppearance>) => {
-      const newAppearance = { ...get().appearance, ...updates };
+      const prev = get().appearance;
+      const undoStack = pushHistory(prev, get().undoStack);
+      const newAppearance = { ...prev, ...updates };
       applyAppearance(newAppearance);
-      set({ appearance: newAppearance, hasUnsavedChanges: true });
+      set({
+        appearance: newAppearance,
+        hasUnsavedChanges: true,
+        undoStack,
+        redoStack: [],
+        canUndo: undoStack.length > 0,
+        canRedo: false,
+      });
     },
 
     setAccentColor: (color: string) => {
@@ -348,13 +413,19 @@ export const useAppearanceStore = create<AppearanceStore>((set, get) => {
 
     setCustomCSS: (css: string) => {
       const normalizedCSS = normalizeCSSSelectorAliases(css);
-      const newAppearance = { ...get().appearance, customCSS: normalizedCSS };
+      const prev = get().appearance;
+      const undoStack = pushHistory(prev, get().undoStack);
+      const newAppearance = { ...prev, customCSS: normalizedCSS };
       applyCustomCSS(normalizedCSS);
       set({
         appearance: newAppearance,
         customCSSPreview: undefined,
         customCSSPreviewSummary: undefined,
         hasUnsavedChanges: true,
+        undoStack,
+        redoStack: [],
+        canUndo: undoStack.length > 0,
+        canRedo: false,
       });
     },
 
@@ -370,6 +441,9 @@ export const useAppearanceStore = create<AppearanceStore>((set, get) => {
     },
 
     resetAppearance: () => {
+      const prev = get().appearance;
+      lastHistoryPushAt = 0; // Always make a full reset its own undoable step
+      const undoStack = pushHistory(prev, get().undoStack);
       clearAppearance();
       // Mark every resettable field as explicitly cleared (present but
       // undefined). The next save turns these into `null` tombstones in the
@@ -387,12 +461,60 @@ export const useAppearanceStore = create<AppearanceStore>((set, get) => {
         customCSSPreview: undefined,
         customCSSPreviewSummary: undefined,
         hasUnsavedChanges: true,
+        undoStack,
+        redoStack: [],
+        canUndo: undoStack.length > 0,
+        canRedo: false,
+      });
+    },
+
+    undoAppearance: () => {
+      const { undoStack, redoStack, appearance } = get();
+      if (undoStack.length === 0) return;
+      lastHistoryPushAt = 0;
+      const previous = undoStack[undoStack.length - 1];
+      const nextUndo = undoStack.slice(0, -1);
+      const nextRedo = [...redoStack, cloneAppearance(appearance)].slice(-MAX_HISTORY_STEPS);
+      applyAppearance(previous);
+      set({
+        appearance: previous,
+        hasUnsavedChanges: true,
+        undoStack: nextUndo,
+        redoStack: nextRedo,
+        canUndo: nextUndo.length > 0,
+        canRedo: nextRedo.length > 0,
+      });
+    },
+
+    redoAppearance: () => {
+      const { undoStack, redoStack, appearance } = get();
+      if (redoStack.length === 0) return;
+      lastHistoryPushAt = 0;
+      const next = redoStack[redoStack.length - 1];
+      const nextRedo = redoStack.slice(0, -1);
+      const nextUndo = [...undoStack, cloneAppearance(appearance)].slice(-MAX_HISTORY_STEPS);
+      applyAppearance(next);
+      set({
+        appearance: next,
+        hasUnsavedChanges: true,
+        undoStack: nextUndo,
+        redoStack: nextRedo,
+        canUndo: nextUndo.length > 0,
+        canRedo: nextRedo.length > 0,
       });
     },
 
     discardChanges: () => {
+      lastHistoryPushAt = 0;
       get().restoreAppearanceSnapshot(get().originalAppearance, false);
-      set({ customCSSPreview: undefined, customCSSPreviewSummary: undefined });
+      set({
+        customCSSPreview: undefined,
+        customCSSPreviewSummary: undefined,
+        undoStack: [],
+        redoStack: [],
+        canUndo: false,
+        canRedo: false,
+      });
     },
 
     saveAppearance: async () => {
@@ -400,16 +522,9 @@ export const useAppearanceStore = create<AppearanceStore>((set, get) => {
       set({ isLoading: true });
 
       try {
-        // Server first: mirror the appearance into localStorage only after
-        // the PATCH is acknowledged. Persisting before the request meant a
-        // refused save (offline / 401 / 429 / 500) left the unsaved rice in
-        // localStorage as if saved — a reload painted it until the next
-        // full desktop sync.
         if (isApiConfigured) {
           await updateProfile(appearanceToProfileFields(appearance) as Parameters<typeof updateProfile>[0]);
         }
-        // Demo mode (API not configured) has no server that can refuse the
-        // save — the local mirror is the source of truth, so it still saves.
         saveLocalAppearance(appearance);
 
         set({
@@ -421,15 +536,13 @@ export const useAppearanceStore = create<AppearanceStore>((set, get) => {
         });
       } catch (error) {
         console.error('Failed to save appearance:', error);
-        // Nothing is committed on failure: the edit stays in `appearance`
-        // (still painted as a live preview) and `hasUnsavedChanges` keeps
-        // marking it unsaved so the caller's save-failure UX can surface it.
         set({ isLoading: false });
         throw error;
       }
     },
 
     loadAppearance: (appearance: CustomAppearance) => {
+      lastHistoryPushAt = 0;
       applyAppearance(appearance);
       saveLocalAppearance(appearance);
       set({
@@ -438,16 +551,24 @@ export const useAppearanceStore = create<AppearanceStore>((set, get) => {
         customCSSPreview: undefined,
         customCSSPreviewSummary: undefined,
         hasUnsavedChanges: false,
+        undoStack: [],
+        redoStack: [],
+        canUndo: false,
+        canRedo: false,
       });
     },
 
     restoreAppearanceSnapshot: (appearance: CustomAppearance, wasUnsaved: boolean) => {
-      // Paint the exact pre-preview state without touching persistence: the
-      // localStorage mirror still holds the last-saved appearance, and the
-      // unsaved flag returns to whatever the snapshot carried (a preview over
-      // unsaved manual edits reverts to those unsaved edits).
+      lastHistoryPushAt = 0;
       applyAppearance(appearance);
-      set({ appearance, hasUnsavedChanges: wasUnsaved });
+      set({
+        appearance,
+        hasUnsavedChanges: wasUnsaved,
+        undoStack: [],
+        redoStack: [],
+        canUndo: false,
+        canRedo: false,
+      });
     },
   };
 });

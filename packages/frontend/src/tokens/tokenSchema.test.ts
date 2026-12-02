@@ -17,7 +17,7 @@ import { registerBuiltinVariants } from '../variants/registerBuiltins';
  * cheap to assert and catch copy-paste mistakes before they ship.
  */
 
-const TABS = new Set(['themes', 'palette', 'windows', 'controls', 'typography', 'preview']);
+const TABS = new Set(['themes', 'palette', 'icons', 'windows', 'controls', 'typography', 'preview']);
 
 describe('TOKEN_REGISTRY', () => {
   test('is non-empty', () => {

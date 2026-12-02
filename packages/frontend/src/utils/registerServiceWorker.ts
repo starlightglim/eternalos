@@ -59,9 +59,15 @@ export function registerServiceWorker(options: RegisterSWOptions = {}): void {
  */
 export function activateWaitingServiceWorker(registration: ServiceWorkerRegistration): void {
   if (!registration.waiting) return;
+  let reloading = false;
+  navigator.serviceWorker?.addEventListener(
+    'controllerchange',
+    () => {
+      if (reloading) return;
+      reloading = true;
+      window.location.reload();
+    },
+    { once: true },
+  );
   registration.waiting.postMessage({ type: 'SKIP_WAITING' });
-  // When the new SW takes control, reload.
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    window.location.reload();
-  });
 }

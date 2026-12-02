@@ -25,7 +25,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: calc(100% - 60px);
+  max-width: calc(100% - var(--eos-window-button-size, 12px) * 4 - 28px);
   -webkit-font-smoothing: none;
   -moz-osx-font-smoothing: unset;
 }
@@ -46,9 +46,10 @@
 .titleBarStripes {
   position: absolute;
   top: 0;
-  left: 22px;
-  right: 38px;
+  left: calc(var(--eos-window-button-size, 11px) + 12px);
+  right: calc(var(--eos-window-button-size, 11px) * 2 + 18px);
   bottom: 0;
+  z-index: 0;
   background: repeating-linear-gradient(
     to bottom,
     transparent 0px,
@@ -57,6 +58,20 @@
     var(--border, var(--black)) 2px
   );
   pointer-events: none;
+}
+
+/* Left-grouped buttons (Dots / Hidden / Sprite): clear all 3 buttons on left */
+.titleBar[data-buttons='circle'] .titleBarStripes,
+.titleBar[data-buttons='hidden'] .titleBarStripes,
+.titleBar[data-buttons='sprite'] .titleBarStripes {
+  left: calc(var(--eos-window-button-size, 12px) * 3 + 22px);
+  right: 10px;
+}
+
+/* Right-grouped buttons (Text / Symbols): clear all 3 buttons on right */
+.titleBar[data-buttons='text'] .titleBarStripes {
+  left: 10px;
+  right: calc(var(--eos-window-button-size, 16px) * 3 + 18px);
 }
 
 .inactive .titleBarStripes {

@@ -12,15 +12,17 @@ import { ALLOWED_TYPES, MAX_FILE_SIZE } from '../utils/fileTypes';
 import type { Env } from '../index';
 import type { AuthContext } from '../middleware/auth';
 import { acquireAiRequest } from '../middleware/aiUsage';
-import type { DesktopItem, ImageAnalysisMetadata } from '../types';
+import type { DesktopItem, ImageAnalysisMetadata, UserRecord } from '../types';
 import { sanitizeFilename, sanitizeText } from '../utils/sanitize';
 
 // Allowed MIME types for regular file uploads
 
-// Allowed MIME types for wallpaper uploads (images only)
+// Allowed MIME types for wallpaper uploads (images & animated GIFs)
 const WALLPAPER_ALLOWED_TYPES: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
 };
 
 // Allowed MIME types for CSS assets (images for use in custom CSS)
@@ -41,8 +43,8 @@ const MAX_CSS_ASSETS_PER_USER = 25; // Increased for sprite chrome (frame + titl
 // Max wallpaper size: 2MB
 const MAX_WALLPAPER_SIZE = 2 * 1024 * 1024;
 
-// Max custom icon size: 50KB
-const MAX_ICON_SIZE = 50 * 1024;
+// Max custom icon size: 500KB (supports high-res PNG/GIF/WebP stickers & pixel icons)
+const MAX_ICON_SIZE = 500 * 1024;
 const MAX_IMAGE_ANALYSIS_SIZE = 2 * 1024 * 1024;
 const IMAGE_ANALYSIS_MODEL_FALLBACKS = [
   '@cf/meta/llama-4-scout-17b-16e-instruct',
@@ -51,9 +53,11 @@ const IMAGE_ANALYSIS_MODEL_FALLBACKS = [
   '@cf/google/gemma-3-12b-it',
 ] as const;
 
-// Allowed MIME types for custom icons (PNG only for pixel art)
+// Allowed MIME types for custom icons
 const ICON_ALLOWED_TYPES: Record<string, string> = {
   'image/png': 'png',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
 };
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
@@ -250,14 +254,38 @@ function summarizeRgbColors(
     .map((bucket) => formatHexColor(bucket.r / bucket.count, bucket.g / bucket.count, bucket.b / bucket.count));
 }
 
+/**
+ * The slice of the WebCodecs ImageDecoder API this module uses. Workers
+ * types don't declare ImageDecoder (and it may be absent at runtime), so it
+ * is read off globalThis through these shapes instead of `any`.
+ */
+interface DecodedImageFrame {
+  displayWidth?: number;
+  displayHeight?: number;
+  codedWidth?: number;
+  codedHeight?: number;
+  copyTo(destination: Uint8Array, options?: { format?: string }): Promise<unknown>;
+  close?(): void;
+}
+
+interface ImageDecoderInstance {
+  decode(options?: { frameIndex?: number }): Promise<{ image: DecodedImageFrame }>;
+  close?(): void;
+}
+
+interface ImageDecoderConstructor {
+  new (init: { data: Uint8Array; type: string }): ImageDecoderInstance;
+  isTypeSupported?(type: string): Promise<boolean>;
+}
+
 async function extractDecodedFrameDominantColors(fileBuffer: ArrayBuffer, mimeType: string): Promise<string[]> {
-  const ImageDecoderCtor = (globalThis as unknown as { ImageDecoder?: new (init: unknown) => any }).ImageDecoder;
+  const ImageDecoderCtor = (globalThis as unknown as { ImageDecoder?: ImageDecoderConstructor }).ImageDecoder;
   if (!ImageDecoderCtor) {
     return [];
   }
 
-  const supportsType = typeof (ImageDecoderCtor as any).isTypeSupported === 'function'
-    ? await (ImageDecoderCtor as any).isTypeSupported(mimeType).catch(() => false)
+  const supportsType = typeof ImageDecoderCtor.isTypeSupported === 'function'
+    ? await ImageDecoderCtor.isTypeSupported(mimeType).catch(() => false)
     : true;
 
   if (!supportsType) {
@@ -269,7 +297,7 @@ async function extractDecodedFrameDominantColors(fileBuffer: ArrayBuffer, mimeTy
     type: mimeType,
   });
 
-  let frame: any;
+  let frame: DecodedImageFrame | undefined;
 
   try {
     const decoded = await decoder.decode({ frameIndex: 0 });
@@ -509,6 +537,52 @@ async function patchItemImageAnalysis(
   }
 }
 
+/**
+ * Automatic analysis of a fresh upload, charged to the account's daily AI
+ * budget like every other AI call (middleware/aiUsage.ts). The upload itself
+ * already succeeded, so an exhausted budget or an unreachable guard never
+ * fails anything: the item is quietly marked `skipped` (the manual /analyze
+ * route can run it later) and no provider work is spent.
+ */
+async function analyzeUploadWithinBudget(
+  env: Env,
+  uid: string,
+  stub: DurableObjectStub,
+  itemId: string,
+  mimeType: string,
+  fileBuffer: ArrayBuffer
+): Promise<void> {
+  if (fileBuffer.byteLength > MAX_IMAGE_ANALYSIS_SIZE) {
+    // Too big to analyze: analyzeUploadedImage marks it skipped without any
+    // AI call, so don't charge the budget for it.
+    await analyzeUploadedImage(env, stub, itemId, mimeType, fileBuffer);
+    return;
+  }
+
+  let skipReason: string | null = null;
+  try {
+    const decision = await acquireAiRequest(env, uid, { slot: false });
+    if (!decision.allowed) {
+      skipReason = decision.message;
+    }
+  } catch (error) {
+    // Fail closed on a guard outage, like the manual analyze route.
+    console.error('AI usage guard unavailable for upload analysis:', error);
+    skipReason = 'AI usage could not be verified, so automatic analysis was skipped.';
+  }
+
+  if (skipReason) {
+    await patchItemImageAnalysis(stub, itemId, {
+      status: 'skipped',
+      analyzedAt: Date.now(),
+      error: skipReason,
+    }).catch((error) => console.error('Failed to mark upload analysis skipped:', error));
+    return;
+  }
+
+  await analyzeUploadedImage(env, stub, itemId, mimeType, fileBuffer);
+}
+
 async function analyzeUploadedImage(
   env: Env,
   stub: DurableObjectStub,
@@ -670,6 +744,36 @@ async function analyzeUploadedImage(
   }
 }
 
+type UploadMimeResolution =
+  | { ok: true; mime: string }
+  | { ok: false; error: string };
+
+/**
+ * Decide the MIME type an upload is stored and served as. Binary formats are
+ * sniffed from their magic bytes and the DETECTED type wins over the declared
+ * one (a PNG labelled image/jpeg is stored as image/png). Text types have no
+ * magic bytes, so a declared text type is kept as is.
+ */
+export async function resolveUploadMimeType(
+  declaredMime: string,
+  fileBuffer: ArrayBuffer,
+): Promise<UploadMimeResolution> {
+  if (declaredMime.startsWith('text/')) {
+    return { ok: true, mime: declaredMime };
+  }
+  const detected = await fileTypeFromBuffer(fileBuffer);
+  if (!detected) {
+    return { ok: false, error: 'Could not verify file type. The file may be corrupted.' };
+  }
+  if (!ALLOWED_TYPES[detected.mime]) {
+    return { ok: false, error: `File content does not match an allowed type. Detected: ${detected.mime}` };
+  }
+  if (detected.mime !== declaredMime) {
+    console.warn(`MIME mismatch: declared=${declaredMime}, detected=${detected.mime}; storing detected`);
+  }
+  return { ok: true, mime: detected.mime };
+}
+
 /**
  * Handle file upload
  * POST /api/upload
@@ -708,10 +812,10 @@ export async function handleUpload(
     const fileBlob = file as File;
 
     // Validate file type
-    const mimeType = fileBlob.type;
-    if (!ALLOWED_TYPES[mimeType]) {
+    const declaredMimeType = fileBlob.type;
+    if (!ALLOWED_TYPES[declaredMimeType]) {
       return Response.json(
-        { error: `Invalid file type: ${mimeType}. Allowed: ${Object.keys(ALLOWED_TYPES).join(', ')}` },
+        { error: `Invalid file type: ${declaredMimeType}. Allowed: ${Object.keys(ALLOWED_TYPES).join(', ')}` },
         { status: 400 }
       );
     }
@@ -766,39 +870,25 @@ export async function handleUpload(
       ).catch(() => {});
     };
 
-    // Generate item ID and R2 key
-    const itemId = crypto.randomUUID();
-    const originalName = fileBlob.name || `file.${ALLOWED_TYPES[mimeType]}`;
-    const sanitizedName = sanitizeFilename(originalName);
-    r2Key = `${auth.uid}/${itemId}/${sanitizedName}`;
-
-    // Upload to R2
     const fileBuffer = await fileBlob.arrayBuffer();
 
     // SECURITY: Validate actual file content via magic bytes, not just the declared
     // MIME type (which is trivially spoofed). Text files have no magic bytes, so
     // we only check binary formats (images, video, audio).
-    if (!mimeType.startsWith('text/')) {
-      const detected = await fileTypeFromBuffer(fileBuffer);
-      if (!detected) {
-        if (releaseQuota) await releaseQuota();
-        return Response.json(
-          { error: 'Could not verify file type. The file may be corrupted.' },
-          { status: 400 }
-        );
-      }
-      if (!ALLOWED_TYPES[detected.mime]) {
-        if (releaseQuota) await releaseQuota();
-        return Response.json(
-          { error: `File content does not match an allowed type. Detected: ${detected.mime}` },
-          { status: 400 }
-        );
-      }
-      // If detected MIME differs from declared, use the detected one (more trustworthy)
-      if (detected.mime !== mimeType) {
-        console.warn(`MIME mismatch: declared=${mimeType}, detected=${detected.mime}`);
-      }
+    const detection = await resolveUploadMimeType(declaredMimeType, fileBuffer);
+    if (!detection.ok) {
+      if (releaseQuota) await releaseQuota();
+      return Response.json({ error: detection.error }, { status: 400 });
     }
+    // Everything below (stored Content-Type, item type, mimeType field) uses
+    // the type the bytes actually are, not the one the client claimed.
+    const mimeType = detection.mime;
+
+    // Generate item ID and R2 key
+    const itemId = crypto.randomUUID();
+    const originalName = fileBlob.name || `file.${ALLOWED_TYPES[mimeType]}`;
+    const sanitizedName = sanitizeFilename(originalName);
+    r2Key = `${auth.uid}/${itemId}/${sanitizedName}`;
 
     await env.ETERNALOS_FILES.put(r2Key, fileBuffer, {
       httpMetadata: {
@@ -876,7 +966,7 @@ export async function handleUpload(
     const createdItem = await doResponse.json();
 
     if (itemType === 'image') {
-      ctx.waitUntil(analyzeUploadedImage(env, stub, itemId, mimeType, fileBuffer));
+      ctx.waitUntil(analyzeUploadWithinBudget(env, auth.uid, stub, itemId, mimeType, fileBuffer));
     }
 
     return Response.json({
@@ -1002,64 +1092,77 @@ export async function handleServeFile(
         { status: 400 }
       );
     }
-
-    // Check access permissions and get the item's stored r2Key
-    const isOwner = requestingAuth?.uid === fileOwnerUid;
-
-    if (!isOwner) {
-      // Not the owner - check if item is public via the authoritative DO
-      const isPublic = await checkItemIsPublic(env, fileOwnerUid, itemId);
-      if (!isPublic) {
-        return Response.json(
-          { error: 'Forbidden' },
-          { status: 403 }
-        );
-      }
+    if (fileOwnerUid.includes('..') || fileOwnerUid.includes('/') || fileOwnerUid.includes('\\')) {
+      return Response.json(
+        { error: 'Invalid user ID' },
+        { status: 400 }
+      );
     }
 
-    // SECURITY: Use the item's stored r2Key from the DO instead of constructing
-    // from URL parameters. This prevents IDOR where a valid public itemId is
-    // combined with a different filename to access other R2 objects.
-    const storedR2Key = await getItemR2Key(env, fileOwnerUid, itemId);
-    // Use stored key if available, fall back to constructed key for backwards compat
-    const r2Key = storedR2Key || `${fileOwnerUid}/${itemId}/${filename}`;
+    // A soft-deleted (or purged) account serves nothing, to anyone. File
+    // tokens (`?ft=`) don't re-check the account, so this applies to the
+    // owner path too.
+    if (!(await isAccountActive(env, fileOwnerUid))) {
+      return Response.json({ error: 'File not found' }, { status: 404 });
+    }
 
-    // Check for Range request header (needed for video/audio streaming)
+    // SECURITY: One authoritative lookup in the owner's Durable Object gives
+    // both the visibility and the stored r2Key. The key is never built from
+    // URL parameters: that allowed IDOR (a public itemId combined with another
+    // filename) and served deleted items whose blob was still in R2.
+    const lookup = await findDesktopItem(env, fileOwnerUid, itemId);
+    if (lookup === 'error') {
+      return Response.json({ error: 'Failed to serve file' }, { status: 500 });
+    }
+    if (!lookup || !lookup.r2Key) {
+      return Response.json({ error: 'File not found' }, { status: 404 });
+    }
+
+    // SECURITY: When authenticated via a scoped `?ft=` file token, owner access
+    // is granted ONLY for the exact itemId the token was minted for.
+    const fileScopeAllows =
+      requestingAuth?.kind !== 'file' ||
+      !requestingAuth.fileScope ||
+      requestingAuth.fileScope === itemId;
+    const isOwner = requestingAuth?.uid === fileOwnerUid && fileScopeAllows;
+
+    if (!isOwner && (!lookup.isPublic || lookup.isTrashed)) {
+      return Response.json(
+        { error: 'Forbidden' },
+        { status: 403 }
+      );
+    }
+
+    const r2Key = lookup.r2Key;
+
+    // Range requests (video/audio streaming). An unparseable or multi-range
+    // header is ignored and the full file is served, as RFC 9110 allows.
     const rangeHeader = request.headers.get('Range');
 
     if (rangeHeader) {
-      // Parse Range header (e.g., "bytes=0-999" or "bytes=500-")
-      const match = rangeHeader.match(/bytes=(\d+)-(\d*)/);
-      if (match) {
-        // First, get total file size with head request
-        const headResult = await env.ETERNALOS_FILES.head(r2Key);
-        if (!headResult) {
-          return Response.json(
-            { error: 'File not found' },
-            { status: 404 }
-          );
-        }
-        const totalSize = headResult.size;
-        const contentType = headResult.httpMetadata?.contentType || 'application/octet-stream';
-        const etag = headResult.httpEtag;
+      const headResult = await env.ETERNALOS_FILES.head(r2Key);
+      if (!headResult) {
+        return Response.json(
+          { error: 'File not found' },
+          { status: 404 }
+        );
+      }
+      const totalSize = headResult.size;
+      const range = parseByteRange(rangeHeader, totalSize);
 
-        const start = parseInt(match[1], 10);
-        // If no end specified, serve to end of file
-        const end = match[2] ? parseInt(match[2], 10) : totalSize - 1;
-        // Clamp end to file bounds
-        const clampedEnd = Math.min(end, totalSize - 1);
-        const length = clampedEnd - start + 1;
+      if (range.kind === 'unsatisfiable') {
+        const headers = new Headers();
+        headers.set('Content-Range', `bytes */${totalSize}`);
+        headers.set('Accept-Ranges', 'bytes');
+        headers.set('Cache-Control', 'private, no-store');
+        headers.set('Vary', 'Authorization');
+        return new Response(null, { status: 416, headers }); // Range Not Satisfiable
+      }
 
-        // Validate range
-        if (start >= totalSize || start < 0) {
-          const headers = new Headers();
-          headers.set('Content-Range', `bytes */${totalSize}`);
-          return new Response(null, { status: 416, headers }); // Range Not Satisfiable
-        }
-
-        // Fetch partial content from R2
+      if (range.kind === 'partial') {
+        const length = range.end - range.start + 1;
         const object = await env.ETERNALOS_FILES.get(r2Key, {
-          range: { offset: start, length },
+          range: { offset: range.start, length },
         });
 
         if (!object) {
@@ -1069,13 +1172,21 @@ export async function handleServeFile(
           );
         }
 
+        const contentType = headResult.httpMetadata?.contentType || 'application/octet-stream';
         const headers = new Headers();
         headers.set('Content-Type', contentType);
         headers.set('Content-Length', length.toString());
-        headers.set('Content-Range', `bytes ${start}-${clampedEnd}/${totalSize}`);
+        headers.set('Content-Range', `bytes ${range.start}-${range.end}/${totalSize}`);
         headers.set('Accept-Ranges', 'bytes');
         headers.set('Cache-Control', 'private, no-store');
-        headers.set('ETag', etag);
+        headers.set('Vary', 'Authorization');
+        headers.set('ETag', headResult.httpEtag);
+        const isInlineSafeRange = /^(image|video|audio)\//.test(contentType);
+        const rangeDisposition = isInlineSafeRange
+          ? 'inline'
+          : `attachment; filename="${encodeURIComponent(filename)}"`;
+        headers.set('Content-Disposition', rangeDisposition);
+        headers.set('X-Content-Type-Options', 'nosniff');
 
         return new Response(object.body, { status: 206, headers });
       }
@@ -1097,6 +1208,7 @@ export async function handleServeFile(
     headers.set('Content-Type', contentType);
     headers.set('Content-Length', object.size.toString());
     headers.set('Cache-Control', 'private, no-store');
+    headers.set('Vary', 'Authorization');
     headers.set('ETag', object.httpEtag);
     // Prevent HTML/SVG files from rendering inline to avoid XSS
     const isInlineSafe = /^(image|video|audio)\//.test(contentType);
@@ -1125,55 +1237,83 @@ export async function handleServeFile(
   }
 }
 
+export type ByteRangeDecision =
+  | { kind: 'full' }
+  | { kind: 'partial'; start: number; end: number }
+  | { kind: 'unsatisfiable' };
+
 /**
- * Check if a desktop item is public
- * First tries KV cache, falls back to Durable Object
+ * Interpret a `Range` header against an object of `size` bytes.
+ *
+ * - `bytes=a-b` / `bytes=a-` / `bytes=-n` (suffix) give one inclusive range,
+ *   with the end clamped to the last byte.
+ * - A reversed range (`bytes=500-100`), an explicit negative start/end
+ *   (`bytes=-5-10`, `bytes=0--5`), a start at/after the end of the file, a
+ *   zero-length suffix, or any range on an empty file is unsatisfiable (416).
+ * - Anything else (missing header, other units, multiple ranges, garbage)
+ *   is ignored and the full object is served.
  */
-async function checkItemIsPublic(
-  env: Env,
-  uid: string,
-  itemId: string
-): Promise<boolean> {
-  // Try KV cache first (public snapshot)
-  const cached = await env.DESKTOP_KV.get<{ items: DesktopItem[] }>(`public:${uid}`, 'json');
-  if (cached) {
-    const item = cached.items.find(i => i.id === itemId);
-    if (item) return true; // It's in the public snapshot, so it's public
+export function parseByteRange(header: string | null, size: number): ByteRangeDecision {
+  if (!header) return { kind: 'full' };
+  const trimmed = header.trim();
+  if (/^bytes=(?:-\d+-\d*|\d+--\d+)$/.test(trimmed)) {
+    return { kind: 'unsatisfiable' };
+  }
+  const match = /^bytes=(\d*)-(\d*)$/.exec(trimmed);
+  if (!match) return { kind: 'full' };
+  const [, startText, endText] = match;
+  if (!startText && !endText) return { kind: 'full' };
+
+  if (!startText) {
+    // Suffix range: the last N bytes (RFC 9110 §14.1.2).
+    const suffix = Number(endText);
+    if (!Number.isSafeInteger(suffix) || suffix <= 0 || size <= 0) return { kind: 'unsatisfiable' };
+    return { kind: 'partial', start: Math.max(0, size - suffix), end: size - 1 };
   }
 
-  // Fall back to Durable Object
-  const doId = env.USER_DESKTOP.idFromName(uid);
-  const stub = env.USER_DESKTOP.get(doId);
-  const response = await stub.fetch(new Request('http://internal/items'));
-
-  if (!response.ok) {
-    return false;
-  }
-
-  const data = await response.json() as { items: DesktopItem[] };
-  const item = data.items.find(i => i.id === itemId);
-
-  return (item?.isPublic ?? false) && !item?.isTrashed;
+  const start = Number(startText);
+  const requestedEnd = endText ? Number(endText) : size - 1;
+  if (!Number.isSafeInteger(start) || start < 0 || start >= size) return { kind: 'unsatisfiable' };
+  if (endText && (!Number.isFinite(requestedEnd) || requestedEnd < start)) return { kind: 'unsatisfiable' };
+  return { kind: 'partial', start, end: Math.min(requestedEnd, size - 1) };
 }
 
 /**
- * Get the stored r2Key for a desktop item.
- * Returns null if item not found or has no r2Key.
+ * Whether the account owning `uid` exists and is not soft-deleted
+ * (`deletedAt` on the UserRecord at AUTH_KV `user:{email}`, found through
+ * the `uid:{uid}` index).
  */
-async function getItemR2Key(
+async function isAccountActive(env: Env, uid: string): Promise<boolean> {
+  const indexJson = await env.AUTH_KV.get(`uid:${uid}`);
+  if (!indexJson) return false;
+  try {
+    const { email } = JSON.parse(indexJson) as { email?: string };
+    if (!email) return false;
+    const userJson = await env.AUTH_KV.get(`user:${email}`);
+    if (!userJson) return false;
+    const user = JSON.parse(userJson) as Pick<UserRecord, 'deletedAt'>;
+    return !user.deletedAt;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Load one desktop item from its owner's Durable Object.
+ * Returns null when it doesn't exist, 'error' when the DO can't answer.
+ */
+async function findDesktopItem(
   env: Env,
   uid: string,
   itemId: string
-): Promise<string | null> {
+): Promise<DesktopItem | null | 'error'> {
   const doId = env.USER_DESKTOP.idFromName(uid);
   const stub = env.USER_DESKTOP.get(doId);
   const response = await stub.fetch(new Request('http://internal/items'));
-
-  if (!response.ok) return null;
+  if (!response.ok) return 'error';
 
   const data = await response.json() as { items: DesktopItem[] };
-  const item = data.items.find(i => i.id === itemId);
-  return item?.r2Key ?? null;
+  return data.items.find((item) => item.id === itemId) ?? null;
 }
 
 // Note: sanitizeFilename is now imported from utils/sanitize.ts
@@ -1430,8 +1570,12 @@ export async function handleServeWallpaper(
  * - file: The icon image file (PNG only, max 50KB)
  * - itemId: The desktop item ID to associate the icon with
  *
- * Icons are stored at {uid}/icons/{itemId}.png
- * The item's customIcon field is updated to point to the R2 key
+ * Icons are stored at {uid}/icons/{itemId}.{version}.png, where version is
+ * a hash of the bytes. Icons are served with immutable year-long caching, so
+ * every new icon needs a new URL; the frontend derives the URL from the key
+ * (`/api/icon/{uid}/{itemId}.{version}/icon.png`). Older icons used the
+ * unversioned {uid}/icons/{itemId}.png key, which still serves.
+ * The item's customIcon field is updated to point to the R2 key.
  */
 export async function handleIconUpload(
   request: Request,
@@ -1498,11 +1642,23 @@ export async function handleIconUpload(
       );
     }
 
-    // Generate R2 key for the icon
-    const r2Key = `${auth.uid}/icons/${itemId}.png`;
+    // Versioned R2 key: a new icon gets a new key, hence a new URL that no
+    // immutable cache entry can shadow.
+    const fileBuffer = await fileBlob.arrayBuffer();
+    const version = await iconContentVersion(fileBuffer);
+    const r2Key = `${auth.uid}/icons/${itemId}.${version}.png`;
+    const rawPreviousIconKey = item.customIcon?.startsWith(`upload:${auth.uid}/icons/`)
+      ? item.customIcon.slice('upload:'.length)
+      : null;
+    // Defense in depth: only touch a previous key that stays directly under
+    // `{auth.uid}/icons/` (no traversal segments).
+    const previousIconKey = rawPreviousIconKey &&
+      !rawPreviousIconKey.includes('..') &&
+      rawPreviousIconKey.split('/').length === 3
+      ? rawPreviousIconKey
+      : null;
 
     // Upload to R2
-    const fileBuffer = await fileBlob.arrayBuffer();
     await env.ETERNALOS_FILES.put(r2Key, fileBuffer, {
       httpMetadata: {
         contentType: mimeType,
@@ -1530,11 +1686,23 @@ export async function handleIconUpload(
     );
 
     if (!updateResponse.ok) {
-      // Cleanup R2 if update fails
-      await env.ETERNALOS_FILES.delete(r2Key);
+      // Cleanup R2 if update fails (unless the same bytes were already the
+      // item's icon: then the key is still in use).
+      if (previousIconKey !== r2Key) {
+        await env.ETERNALOS_FILES.delete(r2Key);
+      }
       return Response.json(
         { error: 'Failed to update item with custom icon' },
         { status: 500 }
+      );
+    }
+
+    // The item now points at the new key; drop the replaced icon so
+    // re-uploads don't pile up orphans. Old unversioned URLs still resolve
+    // through the item (see handleServeIcon).
+    if (previousIconKey && previousIconKey !== r2Key) {
+      await env.ETERNALOS_FILES.delete(previousIconKey).catch((error) =>
+        console.warn('Failed to delete replaced icon:', error)
       );
     }
 
@@ -1556,6 +1724,15 @@ export async function handleIconUpload(
   }
 }
 
+/** `{itemId}.{version}` URL segment of a versioned icon. */
+const ICON_VERSIONED_SEGMENT = /^.+\.[0-9a-f]{16}$/;
+
+/** Content version of an icon: the first 16 hex chars of its SHA-256. */
+async function iconContentVersion(bytes: ArrayBuffer): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(digest.slice(0, 8), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 /**
  * Serve custom icon from R2
  * GET /api/icon/:uid/:itemId/:filename
@@ -1574,12 +1751,28 @@ export async function handleServeIcon(
     if (itemId.includes('..') || itemId.includes('/') || itemId.includes('\\')) {
       return Response.json({ error: 'Invalid item ID' }, { status: 400 });
     }
+    if (uid.includes('..') || uid.includes('/') || uid.includes('\\')) {
+      return Response.json({ error: 'Invalid icon path' }, { status: 400 });
+    }
 
-    // Construct R2 key
-    const r2Key = `${uid}/icons/${itemId}.png`;
+    // `itemId` is the URL segment: `{itemId}.{version}` for versioned icons
+    // (key `{uid}/icons/{itemId}.{version}.png`), or a bare `{itemId}` for
+    // the legacy unversioned key.
+    const versioned = ICON_VERSIONED_SEGMENT.test(itemId);
+    let object = await env.ETERNALOS_FILES.get(`${uid}/icons/${itemId}.png`);
 
-    // Fetch from R2
-    const object = await env.ETERNALOS_FILES.get(r2Key);
+    if (!object && !versioned) {
+      // A legacy URL whose icon was replaced since: serve the item's current
+      // uploaded icon, so old links keep working.
+      const item = await findDesktopItem(env, uid, itemId);
+      const prefix = `upload:${uid}/icons/`;
+      if (item && item !== 'error' && item.customIcon?.startsWith(prefix)) {
+        const currentKey = item.customIcon.slice('upload:'.length);
+        if (!currentKey.includes('..') && currentKey.split('/').length === 3) {
+          object = await env.ETERNALOS_FILES.get(currentKey);
+        }
+      }
+    }
 
     if (!object) {
       return Response.json(
@@ -1592,7 +1785,12 @@ export async function handleServeIcon(
     const headers = new Headers();
     headers.set('Content-Type', object.httpMetadata?.contentType || 'image/png');
     headers.set('Content-Length', object.size.toString());
-    headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+    // A versioned URL never changes content, so it can be cached forever. An
+    // unversioned (legacy) URL can change on re-upload, so keep it short.
+    headers.set(
+      'Cache-Control',
+      versioned ? 'public, max-age=31536000, immutable' : 'public, max-age=300, must-revalidate'
+    );
     headers.set('ETag', object.httpEtag);
     headers.set('Content-Disposition', 'inline');
     headers.set('Content-Security-Policy', "default-src 'none'");

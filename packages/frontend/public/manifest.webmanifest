@@ -10,8 +10,8 @@
   "theme_color": "#7c3aed",
   "icons": [
     {
-      "src": "/og-default.svg",
-      "sizes": "512x512",
+      "src": "/favicon.svg",
+      "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     }
@@ -33,7 +33,7 @@
     }
   },
   "shortcuts": [
-    { "name": "Explore", "short_name": "Explore", "url": "/explore" }
+    { "name": "My Desktop", "short_name": "Desktop", "url": "/desktop" }
   ],
   "categories": ["productivity", "utilities", "social"]
 }

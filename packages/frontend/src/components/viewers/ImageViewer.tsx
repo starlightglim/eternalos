@@ -36,6 +36,7 @@ export function ImageViewer({
   const [error, setError] = useState<string | null>(null);
   const [fileName, setFileName] = useState(name);
   const [isEditingName, setIsEditingName] = useState(false);
+  const [fillFrame, setFillFrame] = useState(true);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const { updateItem } = useDesktopStore();
@@ -187,7 +188,7 @@ export function ImageViewer({
             <img
               src={imageUrl}
               alt={name}
-              className={styles.image}
+              className={`${styles.image} ${fillFrame ? styles.imageFill : ''}`}
               onError={() => setError('Failed to load image')}
             />
           )}
@@ -241,7 +242,17 @@ export function ImageViewer({
           </span>
         )}
         <div className={styles.infoBarRight}>
-          {mimeType && <span className={styles.fileType}>{mimeType}</span>}
+          {imageUrl && (
+            <button
+              type="button"
+              className={styles.fitToggle}
+              onClick={() => setFillFrame((prev) => !prev)}
+              title={fillFrame ? 'Switch to Fit (show full image)' : 'Switch to Fill (edge-to-edge)'}
+            >
+              {fillFrame ? 'Fill' : 'Fit'}
+            </button>
+          )}
+          {mimeType && <span className={styles.fileType}>{mimeType.replace('image/', '').toUpperCase()}</span>}
         </div>
       </div>
 

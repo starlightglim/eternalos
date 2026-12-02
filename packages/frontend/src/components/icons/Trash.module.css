@@ -1,5 +1,5 @@
 /* Trash Icon Styles */
-/* Fixed position bottom-right corner */
+/* Fixed position bottom-right corner — matches DesktopIcon styling */
 
 .trash {
   position: fixed;
@@ -8,51 +8,74 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 8px 4px;
+  padding: 4px 6px;
   cursor: default;
   user-select: none;
-  z-index: 5;
+  z-index: 2;
 }
 
 .iconImage {
-  width: 32px;
-  height: 32px;
+  width: var(--icon-size, 40px);
+  height: var(--icon-size, 40px);
+  padding: 3px;
+  box-sizing: content-box;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
+  border-radius: 8px;
+  transition: transform 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
 }
 
-/* Selected trash icon gets inverted colors */
+.iconImage > svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.16));
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.trash:hover .iconImage > svg {
+  transform: translateY(-1px);
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.22));
+}
+
+/* Selected trash icon - subtle whisper-light tile backing */
 .selected .iconImage {
-  filter: invert(1);
+  background-color: color-mix(in srgb, var(--desktop-text-color, var(--text, #ffffff)) 12%, transparent);
 }
 
 .iconLabel {
   text-align: center;
   font-family: var(--font-geneva);
-  font-size: 9px;
-  line-height: 1.2;
+  font-size: var(--eos-icon-label-size, 11px);
+  line-height: 1.32;
   color: var(--desktop-text-color, var(--text, var(--black)));
-  -webkit-font-smoothing: none;
-  -moz-osx-font-smoothing: unset;
-  padding: 1px 2px;
+  text-shadow: var(--eos-icon-label-shadow, 0 1px 2px rgba(0, 0, 0, 0.2));
+  padding: 1px 0;
 }
 
-/* Selected label - navy blue background, white text */
-.labelSelected {
+.iconLabel > span {
+  display: inline;
+  padding: 1px 6px;
+  border-radius: 4px;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+/* Selected label - tight text-hugging pill */
+.labelSelected > span {
   background-color: var(--accent, var(--selection));
-  color: var(--selection-text);
+  color: var(--selection-text, #ffffff);
+  text-shadow: none;
 }
 
 /* Drop target highlight when dragging item over */
-.dropTarget {
-  outline: 2px dashed var(--accent, var(--selection));
-  outline-offset: 4px;
-  background-color: color-mix(in srgb, var(--accent, var(--selection)) 10%, transparent);
+.dropTarget .iconImage {
+  box-shadow: inset 0 0 0 1.5px var(--eos-icon-tint, var(--accent, var(--selection)));
+  background-color: color-mix(in srgb, var(--eos-icon-tint, var(--accent, var(--selection))) 14%, transparent);
 }
 
 /* Hover state */
-.trash:hover .iconLabel:not(.labelSelected) {
-  background-color: color-mix(in srgb, var(--accent, var(--selection)) 10%, transparent);
+.trash:hover .iconLabel:not(.labelSelected) > span {
+  background-color: color-mix(in srgb, var(--desktop-text-color, var(--text, #ffffff)) 10%, transparent);
 }

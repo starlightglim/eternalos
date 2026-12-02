@@ -2,7 +2,7 @@ import { useCallback, useState, useRef, useEffect, useMemo } from 'react';
 import { useDesktopStore } from '../../stores/desktopStore';
 import { useWindowStore } from '../../stores/windowStore';
 import { useClipboardStore } from '../../stores/clipboardStore';
-import { FolderIcon, ImageFileIcon, TextFileIcon, LinkIcon, AudioFileIcon, VideoFileIcon, PDFFileIcon } from '../icons/PixelIcons';
+import { FolderIcon, ImageFileIcon, TextFileIcon, LinkIcon, AudioFileIcon, VideoFileIcon, PDFFileIcon, WidgetIcon, AppIcon } from '../icons/PixelIcons';
 import { ThumbnailIcon } from '../icons/ThumbnailIcon';
 import { renderCustomIcon, CUSTOM_ICON_LIBRARY, type CustomIconId } from '../icons/customIconUtils';
 import { getCustomIconUrl } from '../../services/api';
@@ -494,7 +494,7 @@ export function FolderView({ folderId, visitorItems, isVisitorMode = false, isDr
               name: 'Untitled Folder',
               parentId: folderId,
               position: { x: 0, y: maxY + 1 },
-              isPublic: true,
+              isPublic: false,
               createdAt: now,
               updatedAt: now,
             });
@@ -517,7 +517,7 @@ export function FolderView({ folderId, visitorItems, isVisitorMode = false, isDr
               name: 'Untitled.txt',
               parentId: folderId,
               position: { x: 0, y: maxY + 1 },
-              isPublic: true,
+              isPublic: false,
               textContent: '',
               createdAt: now,
               updatedAt: now,
@@ -546,6 +546,7 @@ export function FolderView({ folderId, visitorItems, isVisitorMode = false, isDr
 
   // Get icon for item - images with r2Key use ThumbnailIcon for preview
   const getIcon = (item: DesktopItem) => {
+    const ext = getItemExtension(item);
     // Custom icon takes precedence if set
     if (item.customIcon) {
       // Check if it's an uploaded icon (starts with "upload:") or a library icon
@@ -554,19 +555,19 @@ export function FolderView({ folderId, visitorItems, isVisitorMode = false, isDr
           <img
             src={getCustomIconUrl(item.customIcon)}
             alt={item.name}
-            width={32}
-            height={32}
-            style={{ imageRendering: 'pixelated' }}
+            width={40}
+            height={40}
+            style={{ borderRadius: 7, objectFit: 'cover' }}
           />
         );
       } else if (CUSTOM_ICON_LIBRARY[item.customIcon as CustomIconId]) {
-        return renderCustomIcon(item.customIcon, 32);
+        return renderCustomIcon(item.customIcon, 40);
       }
     }
 
     switch (item.type) {
       case 'folder':
-        return <FolderIcon size={32} />;
+        return <FolderIcon size={40} />;
       case 'image':
         // Use thumbnail preview for images that have been uploaded
         if (item.r2Key) {
@@ -575,26 +576,39 @@ export function FolderView({ folderId, visitorItems, isVisitorMode = false, isDr
               r2Key={item.r2Key}
               thumbnailKey={item.thumbnailKey}
               alt={item.name}
-              size={32}
+              size={40}
               isSelected={selectedId === item.id}
             />
           );
         }
-        return <ImageFileIcon size={32} />;
+        return <ImageFileIcon size={40} />;
       case 'text':
-        return <TextFileIcon size={32} />;
+        return (
+          <TextFileIcon
+            size={40}
+            variant={
+              ext === 'md' || ext === 'markdown'
+                ? 'markdown'
+                : ext === 'css' || ext === 'json' || ext === 'js' || ext === 'ts' || ext === 'html'
+                  ? 'code'
+                  : 'text'
+            }
+          />
+        );
       case 'link':
-        return <LinkIcon size={32} />;
+        return <LinkIcon size={40} />;
       case 'audio':
-        return <AudioFileIcon size={32} />;
+        return <AudioFileIcon size={40} />;
       case 'video':
-        return <VideoFileIcon size={32} />;
+        return <VideoFileIcon size={40} />;
       case 'pdf':
-        return <PDFFileIcon size={32} />;
+        return <PDFFileIcon size={40} />;
+      case 'widget':
+        return <WidgetIcon size={40} />;
       case 'app':
-        return <TextFileIcon size={32} />;
+        return <AppIcon size={40} />;
       default:
-        return <TextFileIcon size={32} />;
+        return <TextFileIcon size={40} />;
     }
   };
 

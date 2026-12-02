@@ -1,18 +1,18 @@
 /* ThumbnailIcon Styles */
-/* Pixelated thumbnail previews for media files */
+/* Crisp gallery-framed thumbnail previews for media files */
 
 .thumbnailContainer {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: var(--white);
-  border: 1px solid var(--black);
+  width: 100%;
+  height: 100%;
+  background-color: var(--surface, var(--white));
+  border-radius: 6px;
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24), 0 0 0 1px rgba(15, 23, 42, 0.18);
   overflow: hidden;
-  /* Pixelated rendering for that retro aesthetic */
-  image-rendering: pixelated;
-  image-rendering: -moz-crisp-edges;
-  image-rendering: crisp-edges;
 }
 
 .thumbnail {
@@ -23,63 +23,48 @@
   height: 100%;
   object-fit: cover;
   opacity: 0;
-  transition: opacity 0.15s ease-in;
-  /* Pixelated scaling */
-  image-rendering: pixelated;
-  image-rendering: -moz-crisp-edges;
-  image-rendering: crisp-edges;
+  transition: opacity 0.16s ease-out;
 }
 
 .thumbnail.visible {
   opacity: 1;
 }
 
-/* Pixelated border frame - subtle 1px shadow effect */
+/* Subtle glossy inner bevel */
 .frame {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  inset: 0;
+  border-radius: 5px;
   pointer-events: none;
-  /* Inner shadow for depth */
-  box-shadow:
-    inset 1px 1px 0 var(--highlight),
-    inset -1px -1px 0 var(--shadow);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
-/* Selected state - darken the thumbnail */
+/* Selected state */
 .selected {
-  filter: brightness(0.6) saturate(1.5);
-}
-
-.selected .thumbnail {
-  filter: brightness(0.5) sepia(1) hue-rotate(190deg) saturate(3);
+  box-shadow: 0 0 0 2px var(--accent, var(--selection)), 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 
 /* Loading placeholder */
 .placeholder {
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: var(--platinum);
+  background-color: var(--surface-chrome, var(--platinum));
 }
 
 /* Loading dots animation */
 .loadingDots {
   display: flex;
-  gap: 2px;
+  gap: 3px;
 }
 
 .loadingDots span {
   width: 3px;
   height: 3px;
-  background-color: var(--shadow);
+  border-radius: 999px;
+  background-color: var(--text-muted, var(--shadow));
   animation: loadingDot 0.8s infinite;
 }
 
@@ -100,15 +85,10 @@
   }
 }
 
-/* Error state icon container */
 .errorIcon {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: var(--platinum);
+  width: 100%;
+  height: 100%;
 }

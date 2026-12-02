@@ -17,8 +17,8 @@
   gap: 8px;
   flex-wrap: wrap;
   padding: 8px 12px;
-  background: var(--platinum);
-  border-bottom: 1px solid var(--shadow);
+  background: var(--surface-chrome);
+  border-bottom: 1px solid var(--control-border);
 }
 
 .nav,
@@ -49,7 +49,7 @@
 .filterButton:hover:not(:disabled),
 .actionButton:hover:not(:disabled) {
   border-color: var(--accent, var(--selection));
-  background: var(--highlight);
+  background: color-mix(in srgb, var(--accent, var(--selection)) 14%, var(--control-bg));
 }
 
 .navButton:active:not(:disabled),

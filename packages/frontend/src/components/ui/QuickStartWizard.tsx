@@ -1,9 +1,10 @@
 /**
  * QuickStartWizard - First-time user onboarding wizard
  *
- * Shows after signup to let users choose an initial visual direction.
- * Applies a complete starter appearance and writes a CSS snapshot into the
- * user's Custom CSS folder so the preset is visible and reusable.
+ * Shows after signup to let users pick:
+ * 1. An initial visual theme preset (saved to profile + Custom CSS folder)
+ * 2. A starter desktop space (Portfolio, Music & Zine, Quiet Notebook, or Blank)
+ *    so /@username looks intentional within seconds of signing up.
  */
 
 import { useState, useCallback, useEffect, useMemo, useRef, useId } from 'react';
@@ -11,6 +12,7 @@ import { useAppearanceStore } from '../../stores/appearanceStore';
 import { useDesktopStore } from '../../stores/desktopStore';
 import { useAuthStore } from '../../stores/authStore';
 import { updateProfile } from '../../services/api';
+import type { DesktopItem } from '../../types';
 import {
   THEME_PRESETS,
   buildPresetCSSSnapshot,
@@ -26,8 +28,228 @@ interface QuickStartWizardProps {
   onComplete: () => void;
 }
 
+type StarterSpaceId = 'portfolio' | 'music' | 'notebook' | 'blank';
+
+interface StarterSpaceOption {
+  id: StarterSpaceId;
+  name: string;
+  description: string;
+  badge: string;
+}
+
+const STARTER_SPACES: StarterSpaceOption[] = [
+  {
+    id: 'portfolio',
+    name: 'Creative Portfolio',
+    description: 'Public folder, About Me.md, Guestbook & Sticky Note',
+    badge: 'Ready to share',
+  },
+  {
+    id: 'music',
+    name: 'Music & Zine Room',
+    description: 'Mixes folder, Link Board, Pixel Pad & Guestbook',
+    badge: 'Playful',
+  },
+  {
+    id: 'notebook',
+    name: 'Quiet Notebook',
+    description: 'Private Notes folder, Reading List.md & Sticky Note',
+    badge: 'Private',
+  },
+  {
+    id: 'blank',
+    name: 'Blank Canvas',
+    description: 'Start clean with just your theme',
+    badge: 'Minimal',
+  },
+];
+
+function buildStarterItems(spaceId: StarterSpaceId, username: string, existingItems: DesktopItem[]): DesktopItem[] {
+  if (spaceId === 'blank') return [];
+  const now = Date.now();
+  const created: DesktopItem[] = [];
+  const taken = [...existingItems];
+
+  const nextPos = (parentId: string | null) => {
+    const pos = findNextGridPosition(taken, parentId);
+    return pos;
+  };
+
+  const pushItem = (item: DesktopItem) => {
+    created.push(item);
+    taken.push(item);
+  };
+
+  if (spaceId === 'portfolio') {
+    const folderId = `folder-works-${now}`;
+    pushItem({
+      id: folderId,
+      type: 'folder',
+      name: 'Selected Works',
+      parentId: null,
+      position: nextPos(null),
+      isPublic: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    pushItem({
+      id: `text-about-${now}`,
+      type: 'text',
+      name: 'About Me.md',
+      parentId: null,
+      position: nextPos(null),
+      isPublic: true,
+      textContent: `# Hi, I'm @${username}\n\nWelcome to my corner of the internet.\n\n- Drag files, photos, or audio onto this desktop to add your work\n- Right-click any item → Get Info to toggle Public / Private\n- Open Special → Appearance to customize every pixel`,
+      createdAt: now + 1,
+      updatedAt: now + 1,
+    });
+    pushItem({
+      id: `widget-guestbook-${now}`,
+      type: 'widget',
+      name: 'Guestbook',
+      parentId: null,
+      position: nextPos(null),
+      isPublic: true,
+      widgetType: 'guestbook',
+      widgetConfig: {
+        entries: [
+          {
+            name: 'EternalOS',
+            message: `Welcome to /@${username}! Visitors can leave notes for you here.`,
+            timestamp: now,
+          },
+        ],
+      },
+      createdAt: now + 2,
+      updatedAt: now + 2,
+    });
+    pushItem({
+      id: `widget-note-${now}`,
+      type: 'widget',
+      name: 'Welcome Note',
+      parentId: null,
+      position: nextPos(null),
+      isPublic: true,
+      widgetType: 'sticky-note',
+      widgetConfig: {
+        color: '#fff49c',
+        text: `Your public desktop lives at:\n/@${username}\n\nClick Special → Preview as Visitor anytime!`,
+      },
+      createdAt: now + 3,
+      updatedAt: now + 3,
+    });
+    return created;
+  }
+
+  if (spaceId === 'music') {
+    pushItem({
+      id: `folder-mixes-${now}`,
+      type: 'folder',
+      name: 'Mixes & Zines',
+      parentId: null,
+      position: nextPos(null),
+      isPublic: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    pushItem({
+      id: `widget-links-${now}`,
+      type: 'widget',
+      name: 'Favorite Links',
+      parentId: null,
+      position: nextPos(null),
+      isPublic: true,
+      widgetType: 'link-board',
+      widgetConfig: {
+        links: [
+          { title: 'My Desktop', url: `https://eternalos.me/@${username}` },
+        ],
+      },
+      createdAt: now + 1,
+      updatedAt: now + 1,
+    });
+    pushItem({
+      id: `widget-pixel-${now}`,
+      type: 'widget',
+      name: 'Pixel Pad',
+      parentId: null,
+      position: nextPos(null),
+      isPublic: true,
+      widgetType: 'pixel-canvas',
+      widgetConfig: {
+        palette: ['#ffffff', '#111318', '#0f3fb8', '#ff5f6d', '#2ec4b6', '#ffd166', '#9b5de5', '#888888'],
+        grid: Array.from({ length: 16 }, () => Array.from({ length: 16 }, () => 0)),
+      },
+      createdAt: now + 2,
+      updatedAt: now + 2,
+    });
+    pushItem({
+      id: `widget-guestbook-${now}`,
+      type: 'widget',
+      name: 'Guestbook',
+      parentId: null,
+      position: nextPos(null),
+      isPublic: true,
+      widgetType: 'guestbook',
+      widgetConfig: {
+        entries: [
+          {
+            name: 'EternalOS',
+            message: 'Drop MP3s, stickers, and zine PDFs right onto your desktop!',
+            timestamp: now,
+          },
+        ],
+      },
+      createdAt: now + 3,
+      updatedAt: now + 3,
+    });
+    return created;
+  }
+
+  // Quiet Notebook (all private by default)
+  const notesFolderId = `folder-notes-${now}`;
+  pushItem({
+    id: notesFolderId,
+    type: 'folder',
+    name: 'Notes',
+    parentId: null,
+    position: nextPos(null),
+    isPublic: false,
+    createdAt: now,
+    updatedAt: now,
+  });
+  pushItem({
+    id: `text-reading-${now}`,
+    type: 'text',
+    name: 'Reading List.md',
+    parentId: notesFolderId,
+    position: nextPos(notesFolderId),
+    isPublic: false,
+    textContent: `# Reading List\n\n- [ ] A Pattern Language — Christopher Alexander\n- [ ] The Design of Everyday Things — Don Norman\n- [ ] Understanding Comics — Scott McCloud\n`,
+    createdAt: now + 1,
+    updatedAt: now + 1,
+  });
+  pushItem({
+    id: `widget-note-${now}`,
+    type: 'widget',
+    name: 'Scratchpad',
+    parentId: null,
+    position: nextPos(null),
+    isPublic: false,
+    widgetType: 'sticky-note',
+    widgetConfig: {
+      color: '#fff49c',
+      text: 'Private by default.\n\nTry Special → Appearance → Windows → Layout for tiling layouts!',
+    },
+    createdAt: now + 2,
+    updatedAt: now + 2,
+  });
+  return created;
+}
+
 export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps) {
   const [selectedId, setSelectedId] = useState<string>(THEME_PRESETS[0].id);
+  const [selectedSpace, setSelectedSpace] = useState<StarterSpaceId>('portfolio');
   const [isApplying, setIsApplying] = useState(false);
   const { loadAppearance, updateAppearance, saveAppearance } = useAppearanceStore();
   const items = useDesktopStore((state) => state.items);
@@ -37,6 +259,7 @@ export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps
   const wizardRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descId = useId();
+  const spaceHeadingId = useId();
 
   const selectedPreset = useMemo(
     () => THEME_PRESETS.find((preset) => preset.id === selectedId) ?? THEME_PRESETS[0],
@@ -47,7 +270,7 @@ export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps
     setSelectedId(preset.id);
   }, []);
 
-  const syncCustomCSSWorkspace = useCallback((preset: ThemePreset) => {
+  const syncCustomCSSWorkspace = useCallback(async (preset: ThemePreset) => {
     const existingFolder = items.find(
       (item) =>
         item.type === 'folder' &&
@@ -57,10 +280,10 @@ export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps
     );
 
     const now = Date.now();
-    const folderId = existingFolder?.id ?? `folder-custom-css-${now}`;
+    let folderId = existingFolder?.id ?? `folder-custom-css-${now}`;
 
     if (!existingFolder) {
-      addItem({
+      const createdFolder = await addItem({
         id: folderId,
         type: 'folder',
         name: CUSTOM_CSS_FOLDER_NAME,
@@ -70,6 +293,8 @@ export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps
         createdAt: now,
         updatedAt: now,
       });
+      if (!createdFolder) return;
+      folderId = createdFolder.id;
     }
 
     const cssSnapshot = buildPresetCSSSnapshot(preset);
@@ -82,13 +307,13 @@ export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps
     );
 
     if (existingThemeFile) {
-      updateItem(existingThemeFile.id, {
+      await updateItem(existingThemeFile.id, {
         textContent: cssSnapshot,
       });
       return;
     }
 
-    addItem({
+    await addItem({
       id: `text-onboarding-theme-${now}`,
       type: 'text',
       name: ONBOARDING_THEME_FILENAME,
@@ -124,12 +349,27 @@ export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps
       return;
     }
 
-    // Phase 2 — the CSS snapshot workspace and the wallpaper / new-user
-    // flag. The local wallpaper is adopted only after the server records
-    // it; a refusal here leaves the profile untouched, so nothing needs
-    // reverting — the honest state is simply "not changed".
+    // Phase 2 — the CSS snapshot workspace, starter space items, and the
+    // wallpaper / new-user flag. Await parent folders before child items so
+    // server parentId validation always sees the folder first.
     try {
-      syncCustomCSSWorkspace(selectedPreset);
+      await syncCustomCSSWorkspace(selectedPreset);
+      const currentItems = useDesktopStore.getState().items;
+      const starterItems = buildStarterItems(selectedSpace, username, currentItems);
+      const rootStarters = starterItems.filter((item) => item.parentId === null);
+      const childStarters = starterItems.filter((item) => item.parentId !== null);
+      const idRemap = new Map<string, string>();
+      for (const rootItem of rootStarters) {
+        const created = await addItem(rootItem);
+        if (created) {
+          idRemap.set(rootItem.id, created.id);
+        }
+      }
+      for (const child of childStarters) {
+        const mappedParent = child.parentId ? idRemap.get(child.parentId) ?? child.parentId : null;
+        await addItem({ ...child, parentId: mappedParent });
+      }
+
       await updateProfile({
         wallpaper: selectedPreset.wallpaper,
         isNewUser: false,
@@ -148,7 +388,18 @@ export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps
     }
 
     onComplete();
-  }, [loadAppearance, onComplete, profile, saveAppearance, selectedPreset, syncCustomCSSWorkspace, updateAppearance]);
+  }, [
+    addItem,
+    loadAppearance,
+    onComplete,
+    profile,
+    saveAppearance,
+    selectedPreset,
+    selectedSpace,
+    syncCustomCSSWorkspace,
+    updateAppearance,
+    username,
+  ]);
 
   const handleSkip = useCallback(async () => {
     setIsApplying(true);
@@ -174,7 +425,6 @@ export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps
     };
     document.addEventListener('keydown', onKeyDown);
 
-    // Prevent the page behind the modal from scrolling while it's open.
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
@@ -189,7 +439,6 @@ export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps
     <div
       className={styles.overlay}
       onMouseDown={(e) => {
-        // Clicking the dimmed backdrop acts as Skip (a11y-friendly dismiss)
         if (e.target === e.currentTarget && !isApplying) {
           handleSkip();
         }
@@ -205,62 +454,86 @@ export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps
         ref={wizardRef}
       >
         <div className={styles.scrollArea}>
-        <div className={styles.header}>
-          <h1 id={titleId} className={styles.title}>Welcome, {username}!</h1>
-          <p id={descId} className={styles.subtitle}>Pick a starter direction. You can fine-tune every detail afterward.</p>
-        </div>
+          <div className={styles.header}>
+            <h1 id={titleId} className={styles.title}>Welcome, @{username}!</h1>
+            <p id={descId} className={styles.subtitle}>
+              Pick a look and a starter layout. Every color, window, and item can be changed anytime.
+            </p>
+          </div>
 
-        <div className={styles.presets} role="radiogroup" aria-labelledby={titleId}>
-          {THEME_PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              role="radio"
-              aria-checked={selectedId === preset.id}
-              aria-label={`${preset.name}: ${preset.description}`}
-              className={`${styles.presetCard} ${selectedId === preset.id ? styles.selected : ''}`}
-              onClick={() => handleSelect(preset)}
-              disabled={isApplying}
-            >
-              <div
-                className={styles.preview}
-                style={{ backgroundColor: preset.preview.desktop }}
+          <div className={styles.sectionLabel}>1. Choose a Theme</div>
+          <div className={styles.presets} role="radiogroup" aria-labelledby={titleId}>
+            {THEME_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                role="radio"
+                aria-checked={selectedId === preset.id}
+                aria-label={`${preset.name}: ${preset.description}`}
+                className={`${styles.presetCard} ${selectedId === preset.id ? styles.selected : ''}`}
+                onClick={() => handleSelect(preset)}
+                disabled={isApplying}
               >
                 <div
-                  className={styles.miniWindow}
-                  style={{ backgroundColor: preset.preview.window }}
+                  className={styles.preview}
+                  style={{ backgroundColor: preset.preview.desktop }}
                 >
                   <div
-                    className={styles.miniTitleBar}
-                    style={{ backgroundColor: preset.preview.titleBar }}
+                    className={styles.miniWindow}
+                    style={{ backgroundColor: preset.preview.window }}
                   >
                     <div
-                      className={styles.miniCloseBox}
-                      style={{ borderColor: preset.preview.accent }}
-                    />
+                      className={styles.miniTitleBar}
+                      style={{ backgroundColor: preset.preview.titleBar }}
+                    >
+                      <div
+                        className={styles.miniCloseBox}
+                        style={{ borderColor: preset.preview.accent }}
+                      />
+                    </div>
+                    <div className={styles.miniContent}>
+                      <div
+                        className={styles.miniSelection}
+                        style={{ backgroundColor: preset.preview.accent }}
+                      />
+                    </div>
                   </div>
-                  <div className={styles.miniContent}>
-                    <div
-                      className={styles.miniSelection}
-                      style={{ backgroundColor: preset.preview.accent }}
-                    />
-                  </div>
+                  <div className={styles.miniIcon} style={{ color: preset.preview.label }} />
                 </div>
-                <div className={styles.miniIcon} style={{ color: preset.preview.label }} />
-              </div>
 
-              <div className={styles.presetInfo}>
-                <span className={styles.presetName}>{preset.name}</span>
-                <span className={styles.presetDesc}>{preset.description}</span>
-              </div>
-            </button>
-          ))}
-        </div>
+                <div className={styles.presetInfo}>
+                  <span className={styles.presetName}>{preset.name}</span>
+                  <span className={styles.presetDesc}>{preset.description}</span>
+                </div>
+              </button>
+            ))}
+          </div>
 
+          <div id={spaceHeadingId} className={styles.sectionLabel}>2. Starter Space</div>
+          <div className={styles.spaceGrid} role="radiogroup" aria-labelledby={spaceHeadingId}>
+            {STARTER_SPACES.map((space) => (
+              <button
+                key={space.id}
+                type="button"
+                role="radio"
+                aria-checked={selectedSpace === space.id}
+                className={`${styles.spaceCard} ${selectedSpace === space.id ? styles.selected : ''}`}
+                onClick={() => setSelectedSpace(space.id)}
+                disabled={isApplying}
+              >
+                <div className={styles.spaceCardTop}>
+                  <span className={styles.spaceName}>{space.name}</span>
+                  <span className={styles.spaceBadge}>{space.badge}</span>
+                </div>
+                <span className={styles.spaceDesc}>{space.description}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className={styles.actions}>
           <button
+            type="button"
             className={styles.skipButton}
             onClick={handleSkip}
             disabled={isApplying}
@@ -268,8 +541,9 @@ export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps
             Skip
           </button>
           <button
+            type="button"
             className={styles.applyButton}
-            onClick={() => void handleApply()}
+            onClick={handleApply}
             disabled={isApplying}
           >
             {isApplying ? 'Applying...' : 'Apply & Continue'}

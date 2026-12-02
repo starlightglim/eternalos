@@ -13,6 +13,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { getFileUrl } from '../../services/api';
 import { useFileTokenVersion } from '../../hooks/useFileToken';
+import { ImageFileIcon } from './PixelIcons';
 import styles from './ThumbnailIcon.module.css';
 
 interface ThumbnailIconProps {
@@ -123,15 +124,10 @@ export function ThumbnailIcon({
         </div>
       )}
 
-      {/* Error state - show generic image icon */}
+      {/* Error state - show crisp gallery image icon */}
       {loadState === 'error' && (
         <div className={styles.errorIcon}>
-          <svg width={size * 0.75} height={size * 0.75} viewBox="0 0 32 32" fill="none">
-            {/* Simple image icon fallback */}
-            <rect x="2" y="4" width="28" height="24" fill="#FFFFFF" stroke="#000000" strokeWidth="2" />
-            <circle cx="10" cy="12" r="3" fill="#FFCC00" />
-            <path d="M4 24 L12 16 L18 22 L24 14 L28 20 L28 26 L4 26 Z" fill="#4CAF50" />
-          </svg>
+          <ImageFileIcon size={size} />
         </div>
       )}
 

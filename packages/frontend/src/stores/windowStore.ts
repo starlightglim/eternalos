@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { WindowState } from '../types';
+import type { WindowState, WindowStyleOverride } from '../types';
 import { useSoundStore } from './soundStore';
 import { isApiConfigured, getAuthToken, saveWindowsToServer, type SavedWindowState } from '../services/api';
 import { getMenuBarHeight } from '../utils/layout';
@@ -86,6 +86,7 @@ function toSavedWindows(windows: WindowState[]): SavedWindowState[] {
     collapsed: w.collapsed,
     contentType: w.contentType,
     contentId: w.contentId,
+    ...(w.styleOverride ? { styleOverride: w.styleOverride } : {}),
   }));
 }
 
@@ -136,6 +137,7 @@ interface WindowStore {
   toggleCollapse: (id: string) => void;
   toggleMaximize: (id: string) => void;
   updateWindowTitle: (id: string, title: string) => void;
+  setWindowStyleOverride: (id: string, patch: Partial<WindowStyleOverride> | null) => void;
   getTopWindow: () => WindowState | undefined;
 
   // Persistence
@@ -351,6 +353,29 @@ export const useWindowStore = create<WindowStore>((set, get) => ({
     );
   },
 
+  setWindowStyleOverride: (id, patch) => {
+    const newWindows = get().windows.map((w) => {
+      if (w.id !== id) return w;
+      if (patch === null) {
+        const { styleOverride: _removed, ...rest } = w;
+        void _removed;
+        return rest;
+      }
+      const merged: WindowStyleOverride = { ...(w.styleOverride ?? {}), ...patch };
+      if (merged.frame === 'default') delete merged.frame;
+      if (merged.sticker === 'default') delete merged.sticker;
+      if (merged.tilt === 0) delete merged.tilt;
+      if (Object.keys(merged).length === 0) {
+        const { styleOverride: _removed, ...rest } = w;
+        void _removed;
+        return rest;
+      }
+      return { ...w, styleOverride: merged };
+    });
+    set({ windows: newWindows });
+    debouncedSave(newWindows, get().nextZIndex, true);
+  },
+
   loadWindowState: (validItemIds?: Set<string>, serverWindows?: SavedWindowState[]) => {
     try {
       // Try localStorage first (fast, has full WindowState with collapsed etc.)
@@ -390,6 +415,7 @@ export const useWindowStore = create<WindowStore>((set, get) => ({
           collapsed: w.collapsed,
           contentType: w.contentType as WindowState['contentType'],
           contentId: w.contentId,
+          ...(w.styleOverride ? { styleOverride: w.styleOverride } : {}),
         }));
         nextZIndex = windows.length + 1;
       }
@@ -456,8 +482,30 @@ export const useWindowStore = create<WindowStore>((set, get) => ({
     try {
       if (!serverWindows || serverWindows.length === 0) return;
 
-      // Filter windows that reference valid public items
+      // Only restore visitor-safe window types (never owner-only tools like
+      // Appearance, Bazaar, Custom CSS, Preferences, Trash, or Share).
+      const VISITOR_SAFE_TYPES = new Set<string>([
+        'folder',
+        'image',
+        'text',
+        'markdown',
+        'code',
+        'audio',
+        'video',
+        'pdf',
+        'link',
+        'widget',
+        'clock',
+        'calculator',
+        'profile',
+        'fetch',
+        'app',
+        'console-player',
+      ]);
+
+      // Filter windows that are visitor-safe and reference valid public items
       const validWindows = serverWindows.filter((w) => {
+        if (!VISITOR_SAFE_TYPES.has(w.contentType)) return false;
         if (CONTENT_DEPENDENT_TYPES.includes(w.contentType)) {
           if (!w.contentId) return false;
           if (!validItemIds.has(w.contentId)) return false;
@@ -510,6 +558,7 @@ export const useWindowStore = create<WindowStore>((set, get) => ({
           collapsed: w.collapsed,
           contentType: w.contentType as WindowState['contentType'],
           contentId: w.contentId,
+          ...(w.styleOverride ? { styleOverride: w.styleOverride } : {}),
         };
       });
 

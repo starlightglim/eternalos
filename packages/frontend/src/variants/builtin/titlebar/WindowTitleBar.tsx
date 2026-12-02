@@ -30,6 +30,12 @@ export function WindowTitleBar({
   const variantId = useAppearanceStore(
     (s) => s.appearance.variants?.['window.titleBar'] ?? variantRegistry.getDefault('window.titleBar')
   );
+  const buttonsVariant = useAppearanceStore(
+    (s) => s.appearance.variants?.['window.buttons'] ?? variantRegistry.getDefault('window.buttons')
+  );
+  const stripesToken = useAppearanceStore(
+    (s) => s.appearance.designTokens?.['window.titleBar.stripes']
+  );
 
   const variantClass = VARIANT_CLASS[variantId] ?? VARIANT_CLASS.classic;
 
@@ -39,13 +45,15 @@ export function WindowTitleBar({
     collapsed && styles.collapsed,
   ].filter(Boolean).join(' ');
 
-  const showStripes = variantId === 'classic' && isActive;
+  const showStripes =
+    isActive && (stripesToken === true || (stripesToken !== false && variantId === 'classic'));
 
   return (
     <div className={wrapperClass}>
       <div
         className={`${styles.titleBar} titleBar`}
         eos-part="titlebar"
+        data-buttons={buttonsVariant}
         // Keyboard surface for the window: Tab reaches the title bar, the
         // arrow keys move/resize, Escape returns to the content, and the
         // close/zoom/collapse controls inside are Tab-reachable buttons.

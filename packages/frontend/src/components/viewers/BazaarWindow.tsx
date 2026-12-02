@@ -12,6 +12,7 @@ import type { CustomAppearance } from '../../stores/appearanceStore';
 import { useAuthStore } from '../../stores/authStore';
 import { useDesktopStore } from '../../stores/desktopStore';
 import { useWindowStore } from '../../stores/windowStore';
+import { FEATURES } from '../../utils/features';
 import styles from './BazaarWindow.module.css';
 
 type PackType = 'cursor' | 'icon' | 'sound' | 'effect' | 'skin' | 'game';
@@ -19,12 +20,12 @@ type View = 'browse' | 'publish' | 'my-packs';
 
 const TABS: { id: PackType | 'all'; label: string }[] = [
   { id: 'all', label: 'All' },
-  { id: 'game', label: 'Games' },
+  ...(FEATURES.cartridgeConsole ? [{ id: 'game' as const, label: 'Games' }] : []),
   { id: 'cursor', label: 'Cursors' },
   { id: 'icon', label: 'Icons' },
   { id: 'sound', label: 'Sounds' },
   { id: 'effect', label: 'Effects' },
-  { id: 'skin', label: 'Skins' },
+  ...(FEATURES.appSkins ? [{ id: 'skin' as const, label: 'Skins' }] : []),
 ];
 
 /** Open a console-player window for a published game. */
@@ -62,8 +63,14 @@ export function BazaarWindow() {
         q: searchQuery || undefined,
         page,
       });
-      setPacks(result.packs || []);
-      setTotal(result.total || 0);
+      const rawPacks = result.packs || [];
+      const visiblePacks = rawPacks.filter((pack) => {
+        if (pack.type === 'game' && !FEATURES.cartridgeConsole) return false;
+        if (pack.type === 'skin' && !FEATURES.appSkins) return false;
+        return true;
+      });
+      setPacks(visiblePacks);
+      setTotal(visiblePacks.length);
     } catch {
       setPacks([]);
     }

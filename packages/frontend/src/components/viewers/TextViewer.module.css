@@ -157,11 +157,11 @@
   justify-content: space-between;
   align-items: center;
   padding: 2px 8px;
-  background: var(--platinum);
-  border-top: 1px solid var(--shadow);
+  background: var(--surface-chrome);
+  border-top: 1px solid var(--control-border);
   font-family: var(--font-geneva);
   font-size: 10px;
-  color: var(--shadow);
+  color: var(--text-muted);
   flex-shrink: 0;
 }
 

@@ -15,6 +15,7 @@ import type { Env } from '../index';
 import type { AuthContext } from '../middleware/auth';
 import type { SoundAssetMeta, SoundType } from '../types';
 import { sanitizeFilename } from '../utils/sanitize';
+import { parseByteRange } from './upload';
 
 // Allowed audio MIME types
 const SOUND_ALLOWED_TYPES: Record<string, string> = {
@@ -182,63 +183,90 @@ export async function handleServeSound(
   filename: string
 ): Promise<Response> {
   try {
-    const r2Key = `${uid}/sounds/${soundId}/${filename}`;
-    const object = await env.ETERNALOS_FILES.get(r2Key);
-
-    if (!object) {
-      return Response.json({ error: 'Sound not found' }, { status: 404 });
+    // SECURITY: Validate path segments to prevent traversal attacks
+    if (
+      uid.includes('..') || uid.includes('/') || uid.includes('\\') ||
+      soundId.includes('..') || soundId.includes('/') || soundId.includes('\\') ||
+      filename.includes('..') || filename.includes('/') || filename.includes('\\')
+    ) {
+      return Response.json({ error: 'Invalid sound path' }, { status: 400 });
     }
 
-    // Validate Content-Type — only serve known audio types
-    const storedType = object.httpMetadata?.contentType || '';
+    const r2Key = `${uid}/sounds/${soundId}/${filename}`;
     const safeAudioTypes = Object.keys(SOUND_ALLOWED_TYPES);
-    const contentType = safeAudioTypes.includes(storedType) ? storedType : 'application/octet-stream';
+    const buildHeaders = (storedType: string, size: number, etag: string): Headers => {
+      const contentType = safeAudioTypes.includes(storedType) ? storedType : 'application/octet-stream';
+      const headers = new Headers();
+      headers.set('Content-Type', contentType);
+      headers.set('Content-Length', size.toString());
+      headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+      headers.set('ETag', etag);
+      headers.set('Accept-Ranges', 'bytes');
+      headers.set('X-Content-Type-Options', 'nosniff');
+      headers.set('Content-Security-Policy', "default-src 'none'");
+      return headers;
+    };
 
-    const headers = new Headers();
-    headers.set('Content-Type', contentType);
-    headers.set('Content-Length', object.size.toString());
-    headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-    headers.set('ETag', object.httpEtag);
-    headers.set('X-Content-Type-Options', 'nosniff');
-    headers.set('Content-Security-Policy', "default-src 'none'");
+    // Support range requests for audio streaming without fetching the full body first
+    const rangeHeader = request.headers.get('Range');
+    if (rangeHeader) {
+      const headResult = await env.ETERNALOS_FILES.head(r2Key);
+      if (!headResult) {
+        return Response.json({ error: 'Sound not found' }, { status: 404 });
+      }
 
-    // Support range requests for audio streaming
-    const range = request.headers.get('Range');
-    if (range) {
-      const rangeMatch = range.match(/^bytes=(\d+)-(\d*)$/);
-      if (rangeMatch) {
-        const start = parseInt(rangeMatch[1], 10);
-        const end = rangeMatch[2] ? parseInt(rangeMatch[2], 10) : object.size - 1;
+      const totalSize = headResult.size;
+      const range = parseByteRange(rangeHeader, totalSize);
 
-        if (start >= object.size) {
-          return new Response(null, {
-            status: 416,
-            headers: { 'Content-Range': `bytes */${object.size}` },
-          });
-        }
+      if (range.kind === 'unsatisfiable') {
+        return new Response(null, {
+          status: 416,
+          headers: {
+            'Content-Range': `bytes */${totalSize}`,
+            'Accept-Ranges': 'bytes',
+          },
+        });
+      }
 
+      if (range.kind === 'partial') {
+        const length = range.end - range.start + 1;
         const rangeObject = await env.ETERNALOS_FILES.get(r2Key, {
-          range: { offset: start, length: end - start + 1 },
+          range: { offset: range.start, length },
         });
 
         if (!rangeObject) {
           return Response.json({ error: 'Sound not found' }, { status: 404 });
         }
 
-        headers.set('Content-Range', `bytes ${start}-${end}/${object.size}`);
-        headers.set('Content-Length', (end - start + 1).toString());
-        headers.set('Accept-Ranges', 'bytes');
+        const headers = buildHeaders(
+          headResult.httpMetadata?.contentType || '',
+          length,
+          headResult.httpEtag
+        );
+        headers.set('Content-Range', `bytes ${range.start}-${range.end}/${totalSize}`);
 
         return new Response(rangeObject.body, { status: 206, headers });
       }
+      // range.kind === 'full': fall through to serve the full file
     }
+
+    const object = await env.ETERNALOS_FILES.get(r2Key);
+
+    if (!object) {
+      return Response.json({ error: 'Sound not found' }, { status: 404 });
+    }
+
+    const headers = buildHeaders(
+      object.httpMetadata?.contentType || '',
+      object.size,
+      object.httpEtag
+    );
 
     const ifNoneMatch = request.headers.get('If-None-Match');
     if (ifNoneMatch === object.httpEtag) {
       return new Response(null, { status: 304, headers });
     }
 
-    headers.set('Accept-Ranges', 'bytes');
     return new Response(object.body, { headers });
 
   } catch (error) {

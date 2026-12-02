@@ -15,6 +15,7 @@ import type {
   GuestbookConfig,
   GuestbookEntry,
   StickerConfig,
+  WindowStyleOverride,
   SoundAssetMeta,
   CursorAssetMeta,
 } from '../types';
@@ -44,6 +45,7 @@ export interface SavedWindowState {
   collapsed?: boolean;
   contentType: string;
   contentId?: string;
+  styleOverride?: WindowStyleOverride;
 }
 
 /**
@@ -99,6 +101,91 @@ const CLEARABLE_APPEARANCE_FIELDS: ReadonlySet<keyof UserProfile> = new Set([
  */
 const ALLOWED_TYPE_TRANSITIONS: ReadonlySet<string> = new Set(['image->sticker']);
 
+/**
+ * The profile fields a visitor may see — aligned with the public surface
+ * exposed by buildVisitorResponse in routes/visit.ts plus the appearance
+ * fields the visitor page renders. Everything else on UserProfile (`uid`,
+ * `createdAt`, `isNewUser`, `analyticsEnabled`, and any future internal
+ * fields) stays private to the owner's session.
+ */
+const VISITOR_PROFILE_FIELDS = [
+  'username',
+  'displayName',
+  'wallpaper',
+  'wallpaperMode',
+  'accentColor',
+  'desktopColor',
+  'windowBgColor',
+  'titleBarBgColor',
+  'titleBarTextColor',
+  'windowBorderColor',
+  'buttonBgColor',
+  'buttonTextColor',
+  'buttonBorderColor',
+  'labelColor',
+  'systemFont',
+  'bodyFont',
+  'monoFont',
+  'fontSmoothing',
+  'windowBorderRadius',
+  'controlBorderRadius',
+  'windowShadow',
+  'windowOpacity',
+  'designTokens',
+  'variants',
+  'customCSS',
+  'hideWatermark',
+  'bio',
+  'profileLinks',
+  'shareDescription',
+  'soundPack',
+] as const satisfies readonly (keyof UserProfile)[];
+
+export type VisitorProfile = Pick<UserProfile, (typeof VISITOR_PROFILE_FIELDS)[number]>;
+
+/** Strip a profile down to visitor-safe fields (see VISITOR_PROFILE_FIELDS). */
+export function toVisitorProfile(profile: UserProfile | null): VisitorProfile | null {
+  if (!profile) return null;
+  const visible: Record<string, unknown> = {};
+  for (const field of VISITOR_PROFILE_FIELDS) {
+    if (profile[field] !== undefined) {
+      visible[field] = profile[field];
+    }
+  }
+  return visible as VisitorProfile;
+}
+
+/**
+ * Running storage-usage counter (bytes + object count under `${uid}/` in R2),
+ * persisted under QUOTA_USAGE_KEY so quota reads and upload reservations do
+ * not list every R2 object on each request.
+ *
+ * Updated in place on file uploads (/items-internal), item deletes, trash
+ * empties, old-trash cleanup, and CSS/sound/cursor asset add/remove. Writes
+ * whose byte deltas are not sent to the DO (wallpaper changes, uploaded
+ * custom icons) invalidate the counter so the next read rebuilds it once
+ * from R2. QUOTA_RECOMPUTE_MS acts as an eventual self-healing backstop.
+ */
+const QUOTA_USAGE_KEY = 'quota-usage';
+export const QUOTA_RECOMPUTE_MS = 10 * 60 * 1000;
+
+interface QuotaUsage {
+  used: number;
+  objects: number;
+  computedAt: number;
+}
+
+/** Saved window state is capped to prevent storage abuse. */
+const MAX_WINDOWS = 20;
+
+const CLIENT_FORBIDDEN_PATCH_FIELDS: ReadonlySet<keyof DesktopItem> = new Set([
+  'imageAnalysis',
+  'appManifest',
+  'grantedPermissions',
+  'permissionGrantedAt',
+  'grantedPermissionApprovals',
+]);
+
 export class UserDesktop {
   private state: DurableObjectState;
   private env: Env;
@@ -113,6 +200,12 @@ export class UserDesktop {
   // Track bytes reserved by in-flight uploads (not yet committed as items)
   // to prevent quota bypass via concurrent uploads.
   private pendingUploadBytes = 0;
+  // Running R2 usage counter (null = rebuild from R2 on next quota read).
+  private quotaUsage: QuotaUsage | null = null;
+  // Bumped on every adjust/invalidate so a concurrent R2 rebuild never
+  // overwrites a newer mutation.
+  private quotaGeneration = 0;
+  private quotaRebuild: Promise<QuotaUsage> | null = null;
 
   constructor(state: DurableObjectState, env: Env) {
     this.state = state;
@@ -163,6 +256,9 @@ export class UserDesktop {
     // Load sound and cursor assets (skin system)
     this.soundAssets = await this.state.storage.get<SoundAssetMeta[]>('sound-assets') ?? [];
     this.cursorAssets = await this.state.storage.get<CursorAssetMeta[]>('cursor-assets') ?? [];
+
+    // Running quota counter (absent on existing desktops: rebuilt on first read)
+    this.quotaUsage = await this.state.storage.get<QuotaUsage>(QUOTA_USAGE_KEY) ?? null;
 
     this.initialized = true;
   }
@@ -221,7 +317,7 @@ export class UserDesktop {
       // POST /items - Create new item (client-facing, strips r2Key/fileSize/mimeType;
       // a body that isn't a JSON object is rejected with a 400 by createItem)
       if (path === '/items' && method === 'POST') {
-        const item = await request.json() as Partial<DesktopItem>;
+        const item = await this.parseJsonBody(request) as Partial<DesktopItem>;
         const newItem = await this.createItem(item);
         return Response.json(newItem);
       }
@@ -229,19 +325,29 @@ export class UserDesktop {
       // POST /items-internal - Create new item (trusted, used by upload handler only)
       // Allows setting r2Key, fileSize, mimeType which are stripped from /items
       if (path === '/items-internal' && method === 'POST') {
-        const item = await request.json() as Partial<DesktopItem>;
+        const item = await this.parseJsonBody(request) as Partial<DesktopItem>;
         const newItem = await this.createItemInternal(item);
+        await this.recordCreatedItemInQuota(newItem);
         return Response.json(newItem);
+      }
+
+      // PATCH /items-internal - Trusted internal batch update (allows server-managed fields)
+      if (path === '/items-internal' && method === 'PATCH') {
+        const patches = await this.parseJsonBody(request);
+        const updated = await this.updateItems(patches, { allowServerManagedFields: true });
+        return Response.json(updated);
       }
 
       // PATCH /items - Batch update items
       if (path === '/items' && method === 'PATCH') {
-        // The body is untrusted (the public route forwards it verbatim):
-        // updateItems validates every entry — shape, id, field validators —
-        // before mutating anything, and answers bad input with a 400 that
-        // names the offending entry.
-        const patches = await request.json();
-        const updated = await this.updateItems(patches);
+        // The body is untrusted when forwarded from the public client route
+        // (marked with X-Client-Request: 1; internal worker callers such as
+        // upload.ts's async image analysis omit that header). updateItems
+        // validates every entry before mutating anything and answers bad
+        // input with a 400 naming the offending entry.
+        const patches = await this.parseJsonBody(request);
+        const allowServerManagedFields = request.headers.get('X-Client-Request') !== '1';
+        const updated = await this.updateItems(patches, { allowServerManagedFields });
         return Response.json(updated);
       }
 
@@ -283,7 +389,7 @@ export class UserDesktop {
 
       // PUT /windows - Save window state
       if (path === '/windows' && method === 'PUT') {
-        const windowData = await request.json() as SavedWindowState[];
+        const windowData: unknown = await this.parseJsonBody(request);
         await this.saveWindows(windowData);
         return Response.json({ success: true });
       }
@@ -321,9 +427,17 @@ export class UserDesktop {
         return Response.json(result);
       }
 
-      // GET /quota - Get storage quota usage
+      // GET /quota - Get storage quota usage (?recompute=1 forces R2 recount)
       if (path === '/quota' && method === 'GET') {
-        const quota = await this.getQuota();
+        const recomputeParam = url.searchParams.get('recompute');
+        const forceRecompute = recomputeParam === '1' || recomputeParam === 'true';
+        const quota = await this.getQuota(forceRecompute);
+        return Response.json(quota);
+      }
+
+      // POST /quota/recompute - Explicitly recompute quota from R2 listing
+      if (path === '/quota/recompute' && method === 'POST') {
+        const quota = await this.getQuota(true);
         return Response.json(quota);
       }
 
@@ -358,14 +472,19 @@ export class UserDesktop {
         const meta = await request.json() as CSSAssetMeta;
         this.cssAssets.push(meta);
         await this.state.storage.put('css-assets', this.cssAssets);
+        await this.adjustQuotaForAssetDelta(meta.size, 1);
         return Response.json({ success: true });
       }
 
       // DELETE /css-assets/:assetId - Remove CSS asset metadata
       if (path.startsWith('/css-assets/') && method === 'DELETE') {
         const assetId = path.slice('/css-assets/'.length);
-        this.cssAssets = this.cssAssets.filter(a => a.assetId !== assetId);
+        const removed = this.cssAssets.find((a) => a.assetId === assetId);
+        this.cssAssets = this.cssAssets.filter((a) => a.assetId !== assetId);
         await this.state.storage.put('css-assets', this.cssAssets);
+        if (removed) {
+          await this.adjustQuotaForAssetDelta(removed.size, -1);
+        }
         return Response.json({ success: true });
       }
 
@@ -379,14 +498,19 @@ export class UserDesktop {
         const meta = await request.json() as SoundAssetMeta;
         this.soundAssets.push(meta);
         await this.state.storage.put('sound-assets', this.soundAssets);
+        await this.adjustQuotaForAssetDelta(meta.size, 1);
         return Response.json({ success: true });
       }
 
       // DELETE /sounds/:soundId - Remove sound asset metadata
       if (path.startsWith('/sounds/') && method === 'DELETE') {
         const soundId = path.slice('/sounds/'.length);
-        this.soundAssets = this.soundAssets.filter(a => a.soundId !== soundId);
+        const removed = this.soundAssets.find((a) => a.soundId === soundId);
+        this.soundAssets = this.soundAssets.filter((a) => a.soundId !== soundId);
         await this.state.storage.put('sound-assets', this.soundAssets);
+        if (removed) {
+          await this.adjustQuotaForAssetDelta(removed.size, -1);
+        }
         return Response.json({ success: true });
       }
 
@@ -400,14 +524,19 @@ export class UserDesktop {
         const meta = await request.json() as CursorAssetMeta;
         this.cursorAssets.push(meta);
         await this.state.storage.put('cursor-assets', this.cursorAssets);
+        await this.adjustQuotaForAssetDelta(meta.size, 1);
         return Response.json({ success: true });
       }
 
       // DELETE /cursors/:cursorId - Remove cursor asset metadata
       if (path.startsWith('/cursors/') && method === 'DELETE') {
         const cursorId = path.slice('/cursors/'.length);
-        this.cursorAssets = this.cursorAssets.filter(a => a.cursorId !== cursorId);
+        const removed = this.cursorAssets.find((a) => a.cursorId === cursorId);
+        this.cursorAssets = this.cursorAssets.filter((a) => a.cursorId !== cursorId);
         await this.state.storage.put('cursor-assets', this.cursorAssets);
+        if (removed) {
+          await this.adjustQuotaForAssetDelta(removed.size, -1);
+        }
         return Response.json({ success: true });
       }
 
@@ -467,6 +596,14 @@ export class UserDesktop {
     }
   }
 
+  private async parseJsonBody(request: Request): Promise<unknown> {
+    try {
+      return await request.json();
+    } catch {
+      throw new HttpError(400, 'Request body must be valid JSON');
+    }
+  }
+
   /**
    * Create a new desktop item
    *
@@ -484,6 +621,7 @@ export class UserDesktop {
     if (typeof partial !== 'object' || partial === null || Array.isArray(partial)) {
       throw new HttpError(400, 'Item body must be a JSON object');
     }
+    this.assertValidParent(partial.parentId);
     return this.createItemInternal({
       ...partial,
       // Strip server-controlled fields — these are only set by upload handlers
@@ -565,13 +703,13 @@ export class UserDesktop {
       );
     }
     const record = config as Record<string, unknown>;
-    const expectedKeys = new Set<keyof StickerConfig>(['width', 'height', 'rotation', 'opacity']);
+    const expectedKeys = new Set<keyof StickerConfig>(['width', 'height', 'rotation', 'opacity', 'flipX', 'zIndex']);
     for (const key of Object.keys(record)) {
       if (!expectedKeys.has(key as keyof StickerConfig)) {
         throw new HttpError(400, `Invalid stickerConfig: unknown field "${key}"`);
       }
     }
-    const bounds: Array<{ field: keyof StickerConfig; min: number; max?: number }> = [
+    const bounds: Array<{ field: 'width' | 'height' | 'rotation' | 'opacity'; min: number; max?: number }> = [
       { field: 'width', min: 1 },
       { field: 'height', min: 1 },
       { field: 'rotation', min: -360, max: 360 },
@@ -586,6 +724,44 @@ export class UserDesktop {
         const range = max === undefined ? `at least ${min}` : `between ${min} and ${max}`;
         throw new HttpError(400, `Invalid stickerConfig.${field}: must be a finite number ${range}`);
       }
+    }
+    if (record.flipX !== undefined && typeof record.flipX !== 'boolean') {
+      throw new HttpError(400, 'Invalid stickerConfig.flipX: must be a boolean');
+    }
+    if (
+      record.zIndex !== undefined &&
+      (typeof record.zIndex !== 'number' || !Number.isFinite(record.zIndex) || record.zIndex < 1 || record.zIndex > 200)
+    ) {
+      throw new HttpError(400, 'Invalid stickerConfig.zIndex: must be a finite number between 1 and 200');
+    }
+  }
+
+  /**
+   * A client-supplied parentId must be null/undefined (the desktop root) or
+   * the id of an existing, non-trashed folder on this desktop. Anything else
+   * — a missing id, a non-folder item, a trashed folder, or a non-string —
+   * is rejected with 400 rather than silently orphaning the item.
+   */
+  private assertValidParent(
+    parentId: unknown,
+    projectedTrashed?: ReadonlyMap<string, boolean>,
+  ): void {
+    if (parentId === undefined || parentId === null) return;
+    if (typeof parentId !== 'string') {
+      throw new HttpError(400, 'parentId must be a folder id or null');
+    }
+    const parent = this.items.get(parentId);
+    if (!parent) {
+      throw new HttpError(400, `parentId '${parentId}' does not exist`);
+    }
+    if (parent.type !== 'folder') {
+      throw new HttpError(400, `parentId '${parentId}' is not a folder`);
+    }
+    const isTrashed = projectedTrashed?.has(parentId)
+      ? projectedTrashed.get(parentId)
+      : parent.isTrashed === true;
+    if (isTrashed) {
+      throw new HttpError(400, `parentId '${parentId}' is in the trash`);
     }
   }
 
@@ -658,7 +834,12 @@ export class UserDesktop {
    * and never persisted them). Unknown IDs keep today's skip semantics:
    * their entries are silently ignored.
    */
-  private async updateItems(patches: unknown): Promise<DesktopItem[]> {
+  private async updateItems(
+    patches: unknown,
+    options: { allowServerManagedFields?: boolean } = {},
+  ): Promise<DesktopItem[]> {
+    const allowServerManagedFields = options.allowServerManagedFields ?? true;
+
     // The public route already refuses non-array patch bodies; this also
     // guards the DO's own endpoint for any other caller.
     if (!Array.isArray(patches)) {
@@ -693,7 +874,7 @@ export class UserDesktop {
     // entries that pass (and target an existing item) are planned for the
     // apply pass below — the same all-or-nothing contract the route-level
     // server-managed-fields gate upholds.
-    const planned: Array<{ id: string; updates: Partial<DesktopItem> }> = [];
+    const planned: Array<{ index: number; id: string; updates: Partial<DesktopItem> }> = [];
     for (let index = 0; index < patches.length; index++) {
       const entry: unknown = patches[index];
       if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
@@ -711,6 +892,17 @@ export class UserDesktop {
         throw new HttpError(400, `Patch entry ${index}: "updates" must be an object`);
       }
       const updatesRecord = updates as Record<string, unknown>;
+
+      if (!allowServerManagedFields) {
+        for (const field of CLIENT_FORBIDDEN_PATCH_FIELDS) {
+          if (field in updatesRecord) {
+            throw new HttpError(
+              400,
+              `Patch entry ${index}: cannot set server-managed field '${field}'`,
+            );
+          }
+        }
+      }
 
       // Unknown IDs keep today's skip semantics (silently ignored below).
       const item = this.items.get(id);
@@ -755,8 +947,69 @@ export class UserDesktop {
         throw error;
       }
 
-      planned.push({ id, updates: filteredUpdates });
+      planned.push({ index, id, updates: filteredUpdates });
     }
+
+    // Validate parentId targets against the batch's projected trash state so
+    // moving into a missing, non-folder, or trashed parent rejects with 400
+    // (while a batch restoring a folder and moving a child into it succeeds).
+    const projectedTrashed = new Map<string, boolean>();
+    for (const { id, updates } of planned) {
+      if (updates.isTrashed !== undefined) {
+        projectedTrashed.set(id, updates.isTrashed === true);
+      }
+    }
+    for (const { index, updates } of planned) {
+      if (updates.parentId !== undefined) {
+        try {
+          this.assertValidParent(updates.parentId, projectedTrashed);
+        } catch (error) {
+          if (error instanceof HttpError) {
+            throw new HttpError(400, `Patch entry ${index}: ${error.message}`);
+          }
+          throw error;
+        }
+      }
+    }
+
+    // Folder-cycle check against the state the whole batch would produce
+    // (a batch can move A into B and B into A in two entries — each entry
+    // alone looks fine against the current map). Any cycle rejects the whole
+    // batch with a 400 rather than silently skipping the move.
+    const projectedParent = new Map<string, string | null | undefined>();
+    for (const { id, updates } of planned) {
+      if (updates.parentId !== undefined) projectedParent.set(id, updates.parentId);
+    }
+    if (projectedParent.size > 0) {
+      const parentOf = (itemId: string): string | null | undefined =>
+        projectedParent.has(itemId) ? projectedParent.get(itemId) : this.items.get(itemId)?.parentId;
+      for (const { index, id, updates } of planned) {
+        if (updates.parentId === undefined || updates.parentId === null) continue;
+        let ancestor: string | null | undefined = updates.parentId;
+        const visited = new Set<string>();
+        while (ancestor) {
+          if (ancestor === id) {
+            throw new HttpError(
+              400,
+              `Patch entry ${index}: cannot move folder '${id}' into itself or one of its subfolders`,
+            );
+          }
+          if (visited.has(ancestor)) break; // pre-existing cycle elsewhere: stop walking
+          visited.add(ancestor);
+          ancestor = parentOf(ancestor);
+        }
+      }
+    }
+
+    // Uploaded custom icons are R2 objects the upload route writes without
+    // telling the DO their size; a patch that points customIcon at one means
+    // the stored usage total is stale.
+    const touchesUploadedIcon = planned.some(({ id, updates }) =>
+      updates.customIcon !== undefined && (
+        String(updates.customIcon).startsWith('upload:') ||
+        String(this.items.get(id)?.customIcon ?? '').startsWith('upload:')
+      )
+    );
 
     // Apply pass: every client-input validator has already run, so nothing
     // below can throw between the first and last mutation.
@@ -765,33 +1018,6 @@ export class UserDesktop {
     for (const { id, updates: filteredUpdates } of planned) {
       const item = this.items.get(id);
       if (!item) continue;
-
-      // Prevent circular folder references: if parentId is being changed,
-      // walk up the target parent's ancestor chain and ensure this item
-      // doesn't appear (which would create a cycle).
-      if (
-        filteredUpdates.parentId !== undefined &&
-        filteredUpdates.parentId !== null &&
-        item.type === 'folder'
-      ) {
-        let ancestor: string | null | undefined = filteredUpdates.parentId as string;
-        let isCycle = false;
-        const visited = new Set<string>();
-        while (ancestor) {
-          if (ancestor === id) {
-            isCycle = true;
-            break;
-          }
-          if (visited.has(ancestor)) break; // safety against existing cycles
-          visited.add(ancestor);
-          const parentItem = this.items.get(ancestor);
-          ancestor = parentItem?.parentId;
-        }
-        if (isCycle) {
-          // Skip this update — moving a folder into its own descendant
-          continue;
-        }
-      }
 
       const updatedItem = {
         ...item,
@@ -805,6 +1031,9 @@ export class UserDesktop {
     if (updated.length > 0) {
       await this.saveItems();
       this.broadcastItems();
+    }
+    if (touchesUploadedIcon) {
+      await this.invalidateQuotaUsage();
     }
 
     return updated;
@@ -820,6 +1049,7 @@ export class UserDesktop {
     }
 
     const r2Keys: string[] = [];
+    const removed: DesktopItem[] = [item];
 
     // Collect this item's r2Key
     if (item.r2Key) {
@@ -833,6 +1063,7 @@ export class UserDesktop {
           if (child.r2Key) {
             r2Keys.push(child.r2Key);
           }
+          removed.push(child);
           collectChildren(childId); // recurse into subfolders
           this.items.delete(childId);
         }
@@ -846,6 +1077,7 @@ export class UserDesktop {
 
     this.items.delete(id);
     await this.saveItems();
+    await this.releaseItemsFromQuota(removed);
     this.broadcastItems();
     this.broadcastWindows();
 
@@ -867,13 +1099,16 @@ export class UserDesktop {
   /**
    * Compute visitor-visible data (items, windows, profile) without side effects
    */
-  private getVisitorData(): { items: DesktopItem[]; windows: SavedWindowState[]; profile: UserProfile | null } {
+  private getVisitorData(): { items: DesktopItem[]; windows: SavedWindowState[]; profile: VisitorProfile | null } {
     const items = this.getPublicItemsFiltered();
     const publicItemIds = new Set(items.map((i) => i.id));
     const windows = this.windows.filter(
       (w) => !w.contentId || publicItemIds.has(w.contentId)
     );
-    return { items, windows, profile: this.profile };
+    // SECURITY: visitors (WebSocket snapshot, KV public snapshot,
+    // /public-snapshot) only ever receive the visitor-safe profile — never
+    // uid, createdAt, isNewUser, or analyticsEnabled.
+    return { items, windows, profile: toVisitorProfile(this.profile) };
   }
 
   /**
@@ -884,7 +1119,7 @@ export class UserDesktop {
    */
   private async getPublicSnapshot(): Promise<{
     items: DesktopItem[];
-    profile: UserProfile | null;
+    profile: VisitorProfile | null;
     windows: SavedWindowState[];
   }> {
     const data = this.getVisitorData();
@@ -899,7 +1134,11 @@ export class UserDesktop {
    * Set user profile (full replace)
    */
   private async setProfile(profile: UserProfile): Promise<void> {
+    const wallpaperChanged = this.profile?.wallpaper !== profile.wallpaper;
     this.profile = profile;
+    if (wallpaperChanged) {
+      await this.invalidateQuotaUsage();
+    }
     await this.state.storage.put('profile', profile);
     await this.syncPublicSnapshot();
     this.broadcastProfile();
@@ -1100,11 +1339,11 @@ export class UserDesktop {
     if (filteredUpdates.designTokens !== undefined && filteredUpdates.designTokens !== null) {
       const dt = filteredUpdates.designTokens;
       if (typeof dt !== 'object' || dt === null || Array.isArray(dt)) {
-        throw new Error('Invalid designTokens format');
+        throw new HttpError(400, 'Invalid designTokens format');
       }
       const dtStr = JSON.stringify(dt);
       if (dtStr.length > 20 * 1024) {
-        throw new Error('designTokens exceeds 20KB limit');
+        throw new HttpError(400, 'designTokens exceeds 20KB limit');
       }
       // Validate each value is a safe primitive (string, number, or boolean)
       const dangerousTokenPatterns = [
@@ -1122,20 +1361,20 @@ export class UserDesktop {
       for (const [key, value] of Object.entries(dt)) {
         // Keys must be dot-path identifiers (alphanumeric + dots + hyphens)
         if (!/^[a-zA-Z][a-zA-Z0-9.\-]*$/.test(key) || key.length > 100) {
-          throw new Error(`Invalid designToken key: ${key}`);
+          throw new HttpError(400, `Invalid designToken key: ${key}`);
         }
         // Values must be string, number, or boolean
         if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
-          throw new Error(`Invalid designToken value type for ${key}`);
+          throw new HttpError(400, `Invalid designToken value type for ${key}`);
         }
         // String values: check for dangerous patterns, url() references, and enforce length
         if (typeof value === 'string') {
           if (value.length > 500) {
-            throw new Error(`designToken value too long for ${key}`);
+            throw new HttpError(400, `designToken value too long for ${key}`);
           }
           for (const pattern of dangerousTokenPatterns) {
             if (pattern.test(value)) {
-              throw new Error(`designToken value contains disallowed pattern for ${key}`);
+              throw new HttpError(400, `designToken value contains disallowed pattern for ${key}`);
             }
           }
           // SECURITY: Reject CSS rule-terminating characters. The client
@@ -1144,7 +1383,7 @@ export class UserDesktop {
           // an attacker inject arbitrary top-level CSS (UI redressing, fake
           // overlays). No registered token legitimately uses these chars.
           if (/[{};]/.test(value)) {
-            throw new Error(`designToken value contains disallowed CSS punctuation for ${key}`);
+            throw new HttpError(400, `designToken value contains disallowed CSS punctuation for ${key}`);
           }
           // SECURITY: For keys whose compiler wraps the value in url(...)
           // (cursor.image.*), the value is a bare URL so the url() scan below
@@ -1299,6 +1538,7 @@ export class UserDesktop {
     // Apply the update. `null` values (gated above to the clearable
     // appearance fields) REMOVE the field from the stored profile, so
     // GET /profile reports it gone rather than echoing a stored null.
+    const previousWallpaper = this.profile.wallpaper;
     const nextProfile = { ...this.profile } as UserProfile & Record<string, unknown>;
     for (const [field, value] of Object.entries(filteredUpdates)) {
       if (value === null) {
@@ -1310,6 +1550,9 @@ export class UserDesktop {
     this.profile = nextProfile;
 
     await this.state.storage.put('profile', this.profile);
+    if (previousWallpaper !== this.profile.wallpaper) {
+      await this.invalidateQuotaUsage();
+    }
     if (typeof filteredUpdates.customCSS === 'string' && filteredUpdates.customCSS !== currentCustomCSS) {
       await this.recordCustomCSSVersion(filteredUpdates.customCSS, 'manual');
     }
@@ -1412,23 +1655,124 @@ export class UserDesktop {
   }
 
   /**
-   * Save window state to DO storage
-   * Only stores essential fields, max 20 windows to prevent abuse.
+   * Save window state to DO storage.
+   * Validates the entire payload before mutating state (all-or-nothing, 400 on
+   * invalid shapes or non-finite numbers) and caps stored windows at MAX_WINDOWS.
    */
-  private async saveWindows(windowData: SavedWindowState[]): Promise<void> {
-    // Limit to 20 windows to prevent storage abuse
-    this.windows = windowData.slice(0, 20).map((w) => ({
-      id: w.id,
-      title: String(w.title || '').slice(0, 200),
-      position: { x: Number(w.position?.x) || 0, y: Number(w.position?.y) || 0 },
-      size: { width: Number(w.size?.width) || 300, height: Number(w.size?.height) || 200 },
-      zIndex: Number(w.zIndex) || 1,
-      minimized: Boolean(w.minimized),
-      maximized: Boolean(w.maximized),
-      collapsed: w.collapsed ? true : undefined,
-      contentType: String(w.contentType || 'folder'),
-      contentId: w.contentId ? String(w.contentId) : undefined,
-    }));
+  private async saveWindows(windowData: unknown): Promise<void> {
+    if (!Array.isArray(windowData)) {
+      throw new HttpError(400, 'Windows payload must be a JSON array');
+    }
+
+    const validated: SavedWindowState[] = [];
+    for (let index = 0; index < windowData.length; index++) {
+      const entry: unknown = windowData[index];
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+        throw new HttpError(400, `Window entry ${index}: expected an object`);
+      }
+      const w = entry as Record<string, unknown>;
+
+      if (typeof w.id !== 'string' || w.id.trim().length === 0 || w.id.length > 200) {
+        throw new HttpError(400, `Window entry ${index}: "id" must be a non-empty string`);
+      }
+      if (typeof w.title !== 'string') {
+        throw new HttpError(400, `Window entry ${index}: "title" must be a string`);
+      }
+
+      if (typeof w.position !== 'object' || w.position === null || Array.isArray(w.position)) {
+        throw new HttpError(400, `Window entry ${index}: "position" must be an object with finite x and y`);
+      }
+      const pos = w.position as Record<string, unknown>;
+      if (
+        typeof pos.x !== 'number' || !Number.isFinite(pos.x) ||
+        typeof pos.y !== 'number' || !Number.isFinite(pos.y)
+      ) {
+        throw new HttpError(400, `Window entry ${index}: "position" x and y must be finite numbers`);
+      }
+
+      if (typeof w.size !== 'object' || w.size === null || Array.isArray(w.size)) {
+        throw new HttpError(400, `Window entry ${index}: "size" must be an object with positive finite width and height`);
+      }
+      const size = w.size as Record<string, unknown>;
+      if (
+        typeof size.width !== 'number' || !Number.isFinite(size.width) || size.width <= 0 ||
+        typeof size.height !== 'number' || !Number.isFinite(size.height) || size.height <= 0
+      ) {
+        throw new HttpError(400, `Window entry ${index}: "size" width and height must be positive finite numbers`);
+      }
+
+      if (typeof w.zIndex !== 'number' || !Number.isFinite(w.zIndex)) {
+        throw new HttpError(400, `Window entry ${index}: "zIndex" must be a finite number`);
+      }
+      if (typeof w.minimized !== 'boolean') {
+        throw new HttpError(400, `Window entry ${index}: "minimized" must be a boolean`);
+      }
+      if (typeof w.maximized !== 'boolean') {
+        throw new HttpError(400, `Window entry ${index}: "maximized" must be a boolean`);
+      }
+      if (w.collapsed !== undefined && typeof w.collapsed !== 'boolean') {
+        throw new HttpError(400, `Window entry ${index}: "collapsed" must be a boolean`);
+      }
+      if (typeof w.contentType !== 'string' || w.contentType.trim().length === 0 || w.contentType.length > 64) {
+        throw new HttpError(400, `Window entry ${index}: "contentType" must be a non-empty string`);
+      }
+      if (w.contentId !== undefined && w.contentId !== null && (typeof w.contentId !== 'string' || w.contentId.length > 200)) {
+        throw new HttpError(400, `Window entry ${index}: "contentId" must be a string`);
+      }
+
+      let styleOverride: WindowStyleOverride | undefined;
+      if (w.styleOverride !== undefined && w.styleOverride !== null) {
+        if (typeof w.styleOverride !== 'object' || Array.isArray(w.styleOverride)) {
+          throw new HttpError(400, `Window entry ${index}: "styleOverride" must be an object`);
+        }
+        const so = w.styleOverride as Record<string, unknown>;
+        const allowedFrames = new Set([
+          'default', 'frameless', 'polaroid', 'hearts', 'bows', 'stars', 'lace', 'checker', 'sparkles',
+        ]);
+        const nextOverride: WindowStyleOverride = {};
+        if (so.frame !== undefined) {
+          if (typeof so.frame !== 'string' || !allowedFrames.has(so.frame)) {
+            throw new HttpError(400, `Window entry ${index}: invalid styleOverride.frame`);
+          }
+          nextOverride.frame = so.frame as WindowStyleOverride['frame'];
+        }
+        if (so.sticker !== undefined) {
+          if (
+            typeof so.sticker !== 'string' ||
+            so.sticker.length > 64 ||
+            !(so.sticker === 'default' || so.sticker === 'none' || /^builtin:[a-z0-9-]+$/i.test(so.sticker))
+          ) {
+            throw new HttpError(400, `Window entry ${index}: invalid styleOverride.sticker`);
+          }
+          nextOverride.sticker = so.sticker;
+        }
+        if (so.tilt !== undefined) {
+          if (typeof so.tilt !== 'number' || !Number.isFinite(so.tilt) || so.tilt < -12 || so.tilt > 12) {
+            throw new HttpError(400, `Window entry ${index}: styleOverride.tilt must be between -12 and 12`);
+          }
+          nextOverride.tilt = so.tilt;
+        }
+        if (Object.keys(nextOverride).length > 0) {
+          styleOverride = nextOverride;
+        }
+      }
+
+      validated.push({
+        id: w.id,
+        title: w.title.slice(0, 200),
+        position: { x: pos.x, y: pos.y },
+        size: { width: size.width, height: size.height },
+        zIndex: w.zIndex,
+        minimized: w.minimized,
+        maximized: w.maximized,
+        collapsed: w.collapsed ? true : undefined,
+        contentType: w.contentType,
+        contentId: typeof w.contentId === 'string' && w.contentId.length > 0 ? w.contentId : undefined,
+        ...(styleOverride ? { styleOverride } : {}),
+      });
+    }
+
+    this.windows = validated.slice(0, MAX_WINDOWS);
     await this.state.storage.put('windows', this.windows);
     await this.syncPublicSnapshot();
     this.broadcastWindows();
@@ -1482,6 +1826,7 @@ export class UserDesktop {
 
     if (deletedCount > 0) {
       await this.saveItems();
+      await this.releaseItemsFromQuota(trashedItems);
       this.broadcastItems();
     }
 
@@ -1509,6 +1854,9 @@ export class UserDesktop {
     this.soundAssets = [];
     this.cursorAssets = [];
     this.pendingUploadBytes = 0;
+    this.quotaUsage = null;
+    this.quotaGeneration++;
+    this.quotaRebuild = null;
     // Keep `initialized = true`: storage is now authoritatively empty, so there
     // is nothing to re-read, and we must not resurrect state from a stale load.
     this.initialized = true;
@@ -1535,43 +1883,137 @@ export class UserDesktop {
 
     if (deletedCount > 0) {
       await this.saveItems();
+      await this.releaseItemsFromQuota(oldTrashedItems);
       this.broadcastItems();
     }
 
     return { deleted: deletedCount, r2Keys };
   }
 
-  /**
-   * Get storage quota usage
-   * Calculates total bytes used by summing fileSize of ALL items (including trashed).
-   * Trashed items still consume R2 storage until permanently deleted, so they must
-   * count toward the quota to prevent the trash-cycling bypass.
-   */
-  private async getQuota(): Promise<QuotaInfo> {
-    if (this.profile?.uid) {
-      let usedBytes = 0;
-      let itemCount = 0;
+  // --- Running storage-quota counter helpers ---
+
+  private isUidScopedR2Key(r2Key: string | undefined): boolean {
+    if (!r2Key) return false;
+    if (!this.profile?.uid) return true;
+    return r2Key.startsWith(`${this.profile.uid}/`);
+  }
+
+  private async adjustQuotaUsage(deltaBytes: number, deltaObjects: number): Promise<void> {
+    this.quotaGeneration++;
+    if (!this.quotaUsage) return;
+    this.quotaUsage = {
+      used: Math.max(0, this.quotaUsage.used + deltaBytes),
+      objects: Math.max(0, this.quotaUsage.objects + deltaObjects),
+      computedAt: this.quotaUsage.computedAt,
+    };
+    await this.state.storage.put(QUOTA_USAGE_KEY, this.quotaUsage);
+  }
+
+  private async invalidateQuotaUsage(): Promise<void> {
+    this.quotaGeneration++;
+    if (this.quotaUsage === null) return;
+    this.quotaUsage = null;
+    await this.state.storage.delete(QUOTA_USAGE_KEY);
+  }
+
+  private async recordCreatedItemInQuota(item: DesktopItem): Promise<void> {
+    if (!this.isUidScopedR2Key(item.r2Key)) return;
+    if (typeof item.fileSize === 'number' && Number.isFinite(item.fileSize) && item.fileSize >= 0) {
+      await this.adjustQuotaUsage(item.fileSize, 1);
+    } else {
+      await this.invalidateQuotaUsage();
+    }
+  }
+
+  private async releaseItemsFromQuota(items: DesktopItem[]): Promise<void> {
+    let bytes = 0;
+    let objects = 0;
+    for (const item of items) {
+      if (!this.isUidScopedR2Key(item.r2Key)) continue;
+      if (typeof item.fileSize === 'number' && Number.isFinite(item.fileSize) && item.fileSize >= 0) {
+        bytes += item.fileSize;
+        objects++;
+      } else {
+        await this.invalidateQuotaUsage();
+        return;
+      }
+    }
+    if (objects > 0) {
+      await this.adjustQuotaUsage(-bytes, -objects);
+    }
+  }
+
+  private async adjustQuotaForAssetDelta(size: unknown, objectDelta: 1 | -1): Promise<void> {
+    if (typeof size === 'number' && Number.isFinite(size) && size >= 0) {
+      await this.adjustQuotaUsage(size * objectDelta, objectDelta);
+    } else {
+      await this.invalidateQuotaUsage();
+    }
+  }
+
+  private async rebuildQuotaUsage(uid: string): Promise<QuotaUsage> {
+    if (this.quotaRebuild) return this.quotaRebuild;
+    const gen = this.quotaGeneration;
+    const run = (async (): Promise<QuotaUsage> => {
+      let used = 0;
+      let objects = 0;
       let cursor: string | undefined;
 
       do {
         const result = await this.env.ETERNALOS_FILES.list({
-          prefix: `${this.profile.uid}/`,
+          prefix: `${uid}/`,
           cursor,
         });
 
         for (const object of result.objects) {
-          usedBytes += object.size;
-          itemCount++;
+          used += object.size;
+          objects++;
         }
 
         cursor = result.truncated ? result.cursor : undefined;
       } while (cursor);
 
+      const computed: QuotaUsage = { used, objects, computedAt: Date.now() };
+      if (this.quotaGeneration === gen && this.profile?.uid === uid) {
+        this.quotaUsage = computed;
+        await this.state.storage.put(QUOTA_USAGE_KEY, computed);
+      }
+      return computed;
+    })();
+    this.quotaRebuild = run;
+    try {
+      return await run;
+    } finally {
+      if (this.quotaRebuild === run) {
+        this.quotaRebuild = null;
+      }
+    }
+  }
+
+  /**
+   * Get storage quota usage.
+   * Uses the persisted running counter (updated in place on uploads, deletes,
+   * trash empties, and asset add/remove) and lists R2 only on demand (first
+   * read when unset, after an unsized mutation invalidates the counter, on
+   * explicit recompute, or after QUOTA_RECOMPUTE_MS).
+   */
+  private async getQuota(forceRecompute = false): Promise<QuotaInfo> {
+    if (this.profile?.uid) {
+      let usage = this.quotaUsage;
+      const stale = !usage || (Date.now() - usage.computedAt) >= QUOTA_RECOMPUTE_MS;
+      if (forceRecompute || stale) {
+        if (forceRecompute) {
+          this.quotaGeneration++;
+          this.quotaRebuild = null;
+        }
+        usage = await this.rebuildQuotaUsage(this.profile.uid);
+      }
+
       return {
-        used: usedBytes,
+        used: usage!.used,
         limit: DEFAULT_QUOTA_BYTES,
-        remaining: Math.max(0, DEFAULT_QUOTA_BYTES - usedBytes),
-        itemCount,
+        remaining: Math.max(0, DEFAULT_QUOTA_BYTES - usage!.used),
+        itemCount: usage!.objects,
       };
     }
 
@@ -1714,7 +2156,7 @@ export class UserDesktop {
   /** Broadcast profile to all visitors */
   private broadcastProfile(): void {
     if (this.state.getWebSockets().length === 0) return;
-    this.broadcastToVisitors({ type: 'profile', profile: this.profile });
+    this.broadcastToVisitors({ type: 'profile', profile: toVisitorProfile(this.profile) });
   }
 
   // --- WebSocket hibernation handlers ---

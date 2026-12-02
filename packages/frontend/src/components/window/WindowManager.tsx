@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Window } from './Window';
+import { SnapGuidesOverlay } from './SnapGuidesOverlay';
 import { useWindowStore } from '../../stores/windowStore';
 import { useDesktopStore } from '../../stores/desktopStore';
 import { slugify } from '../../utils/slugify';
@@ -89,6 +90,8 @@ export function WindowManager({ isVisitorMode = false, visitorItems, folderWindo
           eosType={eosType}
           eosExtension={eosExtension}
           eosFolder={eosFolder}
+          styleOverride={win.styleOverride}
+          isVisitorMode={isVisitorMode}
         >
           {/* Window content will be rendered based on contentType */}
           <Suspense fallback={<WindowContentFallback />}>
@@ -105,6 +108,7 @@ export function WindowManager({ isVisitorMode = false, visitorItems, folderWindo
         </Window>
         );
       })}
+      <SnapGuidesOverlay />
     </>
   );
 }

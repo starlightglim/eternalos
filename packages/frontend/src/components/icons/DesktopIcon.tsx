@@ -206,6 +206,7 @@ function DesktopIconInner({
       className={iconClasses}
       data-item-id={item.id}
       data-item-type={item.type}
+      data-selected={isSelected ? 'true' : undefined}
       eos-name={slugify(item.name)}
       eos-type={item.type}
       {...(itemExtension ? { 'eos-extension': itemExtension } : {})}
@@ -213,7 +214,7 @@ function DesktopIconInner({
         left: pixelX,
         top: pixelY,
         width: gridCellSize,
-        height: gridCellSize,
+        minHeight: gridCellSize,
         touchAction: 'none', // Prevent browser handling of touch gestures during drag
       }}
       onPointerDown={handlePointerDown}
@@ -227,9 +228,9 @@ function DesktopIconInner({
       <div className={styles.iconImage} eos-part="icon" style={{ position: 'relative' }}>
         {!item.isPublic && (
           <div className={styles.privateBadge} title="Private">
-            <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-              <rect x="1" y="4" width="8" height="6" rx="1" fill="#333"/>
-              <path d="M3 4V3a2 2 0 1 1 4 0v1" stroke="#333" strokeWidth="1.5" fill="none"/>
+            <svg width="9" height="9" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+              <rect x="2" y="5.2" width="8" height="5.8" rx="1.6" fill="currentColor" />
+              <path d="M4 5.2V3.8a2 2 0 1 1 4 0v1.4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" fill="none" />
             </svg>
           </div>
         )}
@@ -240,52 +241,67 @@ function DesktopIconInner({
             <img
               src={getCustomIconUrl(item.customIcon)}
               alt={item.name}
-              width={32}
-              height={32}
+              width={44}
+              height={44}
               className={styles.uploadedIcon}
             />
           ) : CUSTOM_ICON_LIBRARY[item.customIcon as CustomIconId] ? (
-            renderCustomIcon(item.customIcon, 32)
+            renderCustomIcon(item.customIcon, 44)
           ) : null
         ) : (
           <>
-            {item.type === 'folder' && <FolderIcon size={32} />}
-            {item.type === 'text' && <TextFileIcon size={32} />}
-            {/* Images with r2Key show pixelated thumbnail preview */}
+            {item.type === 'folder' && <FolderIcon size={44} />}
+            {item.type === 'text' && (
+              <TextFileIcon
+                size={44}
+                variant={
+                  itemExtension === 'md' || itemExtension === 'markdown'
+                    ? 'markdown'
+                    : itemExtension === 'css' || itemExtension === 'json' || itemExtension === 'js' || itemExtension === 'ts' || itemExtension === 'html'
+                      ? 'code'
+                      : 'text'
+                }
+              />
+            )}
+            {/* Images with r2Key show crisp gallery thumbnail preview */}
             {item.type === 'image' && item.r2Key ? (
               <ThumbnailIcon
                 r2Key={item.r2Key}
                 thumbnailKey={item.thumbnailKey}
                 alt={item.name}
-                size={32}
+                size={44}
                 isSelected={isSelected}
               />
             ) : item.type === 'image' ? (
-              <ImageFileIcon size={32} />
+              <ImageFileIcon size={44} />
             ) : null}
-            {item.type === 'link' && <LinkIcon size={32} />}
-            {item.type === 'audio' && <AudioFileIcon size={32} />}
-            {item.type === 'video' && <VideoFileIcon size={32} />}
-            {item.type === 'pdf' && <PDFFileIcon size={32} />}
-            {item.type === 'widget' && <WidgetIcon size={32} />}
-            {item.type === 'app' && <AppIcon size={32} />}
+            {item.type === 'link' && <LinkIcon size={44} />}
+            {item.type === 'audio' && <AudioFileIcon size={44} />}
+            {item.type === 'video' && <VideoFileIcon size={44} />}
+            {item.type === 'pdf' && <PDFFileIcon size={44} />}
+            {item.type === 'widget' && <WidgetIcon size={44} />}
+            {item.type === 'app' && <AppIcon size={44} />}
             {/* Cartridges show their bazaar cover art when available */}
             {item.type === 'cartridge' && (item.cartridgeRef?.coverUrl ? (
               <img
                 src={item.cartridgeRef.coverUrl.startsWith('/') ? getApiUrl(item.cartridgeRef.coverUrl) : item.cartridgeRef.coverUrl}
                 alt={item.name}
-                width={32}
-                height={32}
+                width={44}
+                height={44}
                 className={styles.uploadedIcon}
-                style={{ imageRendering: 'pixelated', background: '#000' }}
+                style={{ background: '#000' }}
               />
             ) : (
-              <AppIcon size={32} />
+              <AppIcon size={44} />
             ))}
           </>
         )}
       </div>
-      <div className={`${styles.iconLabel} iconLabel ${isSelected ? styles.labelSelected : ''}`} eos-part="label">
+      <div
+        className={`${styles.iconLabel} iconLabel ${isSelected ? styles.labelSelected : ''}`}
+        eos-part="label"
+        data-selected={isSelected ? 'true' : undefined}
+      >
         <span>{item.name}</span>
       </div>
     </div>

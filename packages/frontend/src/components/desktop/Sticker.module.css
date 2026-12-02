@@ -82,3 +82,61 @@
   right: 0;
   cursor: se-resize;
 }
+
+/* Floating on-canvas Sticker Studio toolbar */
+.floatingToolbar {
+  position: absolute;
+  left: 50%;
+  top: -38px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface, #ffffff) 94%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid color-mix(in srgb, var(--control-border, #666) 55%, transparent);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  z-index: 10020;
+  white-space: nowrap;
+}
+
+.tbBtn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--window-text-color, var(--text, #111));
+  font-family: 'Inter', -apple-system, sans-serif;
+  font-size: 12px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.tbBtn:hover {
+  background: color-mix(in srgb, var(--accent, #3b82f6) 18%, transparent);
+}
+
+.tbBtnActive {
+  background: var(--accent, #3b82f6);
+  color: var(--selection-text, #ffffff);
+}
+
+.tbDanger:hover {
+  background: rgba(225, 29, 72, 0.16);
+  color: #e11d48;
+}
+
+.tbSlider {
+  width: 48px;
+  height: 14px;
+  accent-color: var(--accent, #3b82f6);
+  cursor: pointer;
+}

@@ -31,6 +31,7 @@ import {
   type RateLimitConfig,
   type RateLimitResult,
 } from '../middleware/rateLimit';
+import { logStructured, resolveRequestId } from '../utils/logger';
 
 /**
  * Returned by a handler whose inner conditions exclude this request;
@@ -92,6 +93,8 @@ export interface RoutePolicy {
 export interface RouteContext {
   /** Route name (for diagnostics). */
   route: string;
+  /** Correlation ID echoed back in X-Request-Id and structured logs. */
+  requestId: string;
   request: Request;
   env: Env;
   ctx: ExecutionContext;
@@ -150,6 +153,20 @@ export function requireAuthContext(c: RouteContext): AuthContext {
   return c.auth;
 }
 
+function attachRequestId(response: Response, requestId: string): Response {
+  // Never re-wrap WebSocket 101 Switching Protocols responses.
+  if (response.status === 101 || (response as Response & { webSocket?: unknown }).webSocket) {
+    return response;
+  }
+  const headers = new Headers(response.headers);
+  headers.set('X-Request-Id', requestId);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 /**
  * Walk the route table and apply the matched entry's policy. See the module
  * comment for the exact legacy semantics being preserved.
@@ -161,8 +178,31 @@ export async function dispatchRequest(
   routes: RouteDefinition[],
   options: DispatchOptions = {}
 ): Promise<Response> {
+  const startedAt = Date.now();
+  const requestId = resolveRequestId(request);
   const url = new URL(request.url);
   const corsHeaders = getCorsHeaders(request, env);
+
+  // Incident kill-switch (design/07-observability-ops.md): return 503 for all
+  // non-health routes when MAINTENANCE_MODE=true.
+  if (env.MAINTENANCE_MODE === 'true' && url.pathname !== '/api/health') {
+    const maintenanceRes = Response.json(
+      {
+        error: 'EternalOS is temporarily down for maintenance. Please try again shortly.',
+        maintenance: true,
+      },
+      {
+        status: 503,
+        headers: {
+          'Retry-After': '300',
+          'Cache-Control': 'no-store',
+        },
+      },
+    );
+    return attachRequestId(withCors(maintenanceRes, corsHeaders), requestId);
+  }
+
+  let matchedRoute = 'unmatched';
 
   try {
     let rateLimitChecked = false;
@@ -171,6 +211,7 @@ export async function dispatchRequest(
       if (route.method !== '*' && route.method !== request.method) continue;
       const params = route.match(url.pathname);
       if (!params) continue;
+      matchedRoute = route.name;
 
       // --- middleware: rate limit (the entry's bucket) ---
       let rateLimitResult: RateLimitResult | null = null;
@@ -178,19 +219,20 @@ export async function dispatchRequest(
         rateLimitResult = await checkRateLimit(request, env, route.policy.rateLimit);
         rateLimitChecked = true;
         if (!rateLimitResult.allowed) {
-          return withCors(rateLimitResponse(rateLimitResult), corsHeaders);
+          return attachRequestId(withCors(rateLimitResponse(rateLimitResult), corsHeaders), requestId);
         }
       }
 
       // --- middleware: auth (the entry's credential mode) ---
       const auth = await resolveRouteAuth(route.policy.auth, request, env, corsHeaders);
       if (auth instanceof Response) {
-        return withCors(auth, corsHeaders);
+        return attachRequestId(withCors(auth, corsHeaders), requestId);
       }
 
       // --- dispatch: handler ---
       const result = await route.handler({
         route: route.name,
+        requestId,
         request,
         env,
         ctx,
@@ -199,7 +241,10 @@ export async function dispatchRequest(
         auth,
         corsHeaders,
       });
-      if (result === ROUTE_FALLTHROUGH) continue;
+      if (result === ROUTE_FALLTHROUGH) {
+        matchedRoute = 'unmatched';
+        continue;
+      }
 
       // --- decoration (per the entry's policy) ---
       let response: Response = result;
@@ -209,7 +254,16 @@ export async function dispatchRequest(
       if (route.decorate !== false) {
         response = withCors(response, corsHeaders);
       }
-      return response;
+      if (response.status >= 500) {
+        logStructured('error', 'request.5xx', {
+          requestId,
+          route: route.name,
+          method: request.method,
+          status: response.status,
+          durationMs: Date.now() - startedAt,
+        });
+      }
+      return attachRequestId(response, requestId);
     }
 
     // --- no route matched: the legacy unmatched-path policy ---
@@ -220,17 +274,31 @@ export async function dispatchRequest(
       if (config) {
         const result = await checkRateLimit(request, env, config);
         if (!result.allowed) {
-          return withCors(rateLimitResponse(result), corsHeaders);
+          return attachRequestId(withCors(rateLimitResponse(result), corsHeaders), requestId);
         }
       }
     }
-    return Response.json({ error: 'Not found' }, { status: 404, headers: corsHeaders });
+    return attachRequestId(
+      Response.json({ error: 'Not found' }, { status: 404, headers: corsHeaders }),
+      requestId,
+    );
   } catch (error) {
     // Canonical error mapping (legacy catch-block shape: CORS-only headers).
-    console.error('Worker error:', error);
-    return Response.json(
-      { error: 'Internal server error' },
-      { status: 500, headers: corsHeaders }
+    logStructured('error', 'request.exception', {
+      requestId,
+      route: matchedRoute,
+      method: request.method,
+      status: 500,
+      durationMs: Date.now() - startedAt,
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+      errorMessage: error instanceof Error ? error.message : String(error),
+    });
+    return attachRequestId(
+      Response.json(
+        { error: 'Internal server error', requestId },
+        { status: 500, headers: corsHeaders },
+      ),
+      requestId,
     );
   }
 }

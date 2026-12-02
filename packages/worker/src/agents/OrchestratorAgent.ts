@@ -365,6 +365,7 @@ function getSystemPrompt(route: ChatRoute): string {
 }
 
 export class OrchestratorAgent extends AIChatAgent<Env, OrchestratorState> {
+  static options = { hibernate: true, sendIdentityOnConnect: true };
   maxPersistedMessages = 100;
   initialState: OrchestratorState = {
     lastMatchedItemIds: [],
@@ -808,9 +809,10 @@ export class OrchestratorAgent extends AIChatAgent<Env, OrchestratorState> {
     try {
       const response = await this.getUserDesktopStub().fetch(new Request('http://internal/items'));
       if (!response.ok) return { appNames: [], appDataTerms: [] };
-      const { items } = await response.json<{
-        items: Array<{ type?: string; name?: string; isTrashed?: boolean; appManifest?: { name?: string; appId?: string } }>;
+      const payload = await response.json<{
+        items?: Array<{ type?: string; name?: string; isTrashed?: boolean; appManifest?: { name?: string; appId?: string } }>;
       }>();
+      const items = Array.isArray(payload?.items) ? payload.items : [];
       const apps = items.filter((item) => item.type === 'app' && !item.isTrashed);
       const appNames = apps.map((item) => item.appManifest?.name || item.name || '').filter(Boolean);
       const ownerUid = this.getOwnerUid();

@@ -1,15 +1,17 @@
 /**
- * @eternalos/contracts — domain types shared by the frontend and the worker.
+ * @eternalos/contracts — domain types and shared runtime constants for the
+ * EternalOS frontend and worker.
  *
- * Single source of truth for the common domain types that both deployables
- * exchange over the wire or persist in shared stores. `packages/frontend`
- * re-exports them from `src/types/index.ts` and `packages/worker` from
- * `src/types.ts` (plus `utils/jwt.ts` for `AppGrantedPermissions`), so
- * existing import sites keep working.
+ * Single source of truth for the common domain types and limits that both
+ * deployables exchange over the wire or persist in shared stores.
+ * `packages/frontend` re-exports them from `src/types/index.ts` and
+ * `packages/worker` from `src/types.ts` (plus `utils/jwt.ts` for
+ * `AppGrantedPermissions` and `utils/cartridge.ts` for cartridge contracts),
+ * so existing import sites keep working.
  *
- * Types only — no runtime code and no zod schemas (yet). Runtime validation
- * at network boundaries is planned follow-up work (design/RELEASE-READINESS.md,
- * "Structure" item 1).
+ * Pure types plus zero-dependency runtime constants (e.g. `CARTRIDGE_LIMITS`)
+ * — no zod schemas yet. Runtime validation at network boundaries is planned
+ * follow-up work (design/RELEASE-READINESS.md, "Structure" item 1).
  *
  * Reconciliation of the previously independent frontend/worker declarations
  * (2026-11) — every difference is listed here, none was changed silently:
@@ -105,6 +107,28 @@ export interface StickerConfig {
   height: number;
   rotation: number; // degrees
   opacity: number; // 0-1
+  flipX?: boolean;
+  zIndex?: number; // 1-200
+}
+
+export type WindowFrameOverride =
+  | 'default'
+  | 'frameless'
+  | 'polaroid'
+  | 'hearts'
+  | 'bows'
+  | 'stars'
+  | 'lace'
+  | 'checker'
+  | 'sparkles';
+
+/** Optional per-window collage styling persisted for owner and visitors */
+export interface WindowStyleOverride {
+  frame?: WindowFrameOverride;
+  /** 'default' = inherit global theme sticker, 'none' = hide, or 'builtin:*' */
+  sticker?: string;
+  /** Subtle scrapbook tilt in degrees (-12..12) */
+  tilt?: number;
 }
 
 /** AI / metadata enrichment for uploaded images */
@@ -353,3 +377,118 @@ export interface UserProfile {
   // deliberately not constrained to a fixed enum here.
   soundPack?: { name: string; sounds: Partial<Record<string, string>> };
 }
+
+// ---------------------------------------------------------------------------
+// Sound & Cursor Skin System
+// ---------------------------------------------------------------------------
+
+/**
+ * All sound types available in the OS.
+ * Each can be mapped to a custom audio file via SoundPack.
+ */
+export type SoundType =
+  | 'click'
+  | 'windowOpen'
+  | 'windowClose'
+  | 'folderOpen'
+  | 'drop'
+  | 'trash'
+  | 'emptyTrash'
+  | 'alert'
+  | 'error'
+  | 'startup'
+  | 'select';
+
+/**
+ * A sound pack maps sound types to custom audio file URLs.
+ * Sounds not in the map fall back to built-in synthesized sounds.
+ */
+export interface SoundPack {
+  name: string; // e.g. "Custom", "Sci-Fi", "Retro"
+  sounds: Partial<Record<SoundType, string>>; // SoundType → URL path
+}
+
+/**
+ * Metadata for an uploaded sound asset stored in R2.
+ */
+export interface SoundAssetMeta {
+  soundId: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+  uploadedAt: number;
+  soundType?: SoundType; // Which sound slot this is assigned to
+}
+
+/**
+ * Cursor states that can be customized with images.
+ */
+export type CursorState =
+  | 'default'
+  | 'pointer'
+  | 'grab'
+  | 'grabbing'
+  | 'text'
+  | 'wait'
+  | 'move'
+  | 'nwse-resize';
+
+/**
+ * Metadata for an uploaded cursor asset stored in R2.
+ */
+export interface CursorAssetMeta {
+  cursorId: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+  uploadedAt: number;
+  cursorState?: CursorState; // Which cursor slot this is assigned to
+  hotspotX?: number; // Cursor hotspot X coordinate
+  hotspotY?: number; // Cursor hotspot Y coordinate
+}
+
+// ---------------------------------------------------------------------------
+// Custom CSS History
+// ---------------------------------------------------------------------------
+
+export interface CustomCSSVersion {
+  id: string;
+  css: string;
+  createdAt: number;
+  source: 'manual' | 'assistant' | 'revert';
+  summary?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Fantasy Console Cartridges
+// ---------------------------------------------------------------------------
+
+export interface CartridgeMeta {
+  name: string;
+  description?: string;
+  author: string;
+  version: string;
+}
+
+export interface Cartridge {
+  formatVersion: 1;
+  meta: CartridgeMeta;
+  code: string;
+  /** 128 rows x 128 hex nibbles (one palette index per pixel), '\n'-joined */
+  spritesheet: string;
+  /** Optional 16-entry hex color palette override */
+  palette?: string[];
+  /** Optional 512 hex chars of per-sprite flags */
+  flags?: string;
+}
+
+export const CARTRIDGE_LIMITS = {
+  maxCodeBytes: 256 * 1024,
+  maxTotalBytes: 512 * 1024,
+  maxNameLength: 80,
+  maxDescriptionLength: 500,
+  maxVersionLength: 32,
+  screenSize: 128,
+  paletteSize: 16,
+  flagsHexLength: 512, // 256 sprites x 2 hex chars
+} as const;

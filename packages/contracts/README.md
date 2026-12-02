@@ -1,22 +1,31 @@
 # @eternalos/contracts
 
-Shared domain types for the EternalOS frontend (`@eternalos/frontend`) and
-worker (`@eternalos/worker`). **Types only — no runtime code, no zod schemas
-(yet).** Runtime validation at network boundaries is planned follow-up work
-(design/RELEASE-READINESS.md, "Structure" item 1).
+Shared domain types and small zero-dependency runtime constants for the
+EternalOS frontend (`@eternalos/frontend`) and worker (`@eternalos/worker`).
+**No zod schemas (yet).** Runtime validation at network boundaries is planned
+follow-up work (design/RELEASE-READINESS.md, "Structure" item 1).
 
-Both packages re-export these names from their own type modules
-(`packages/frontend/src/types/index.ts`, `packages/worker/src/types.ts`, and
-`utils/jwt.ts` for `AppGrantedPermissions`), so most imports don't change.
+Both packages re-export these names from their own type/utility modules
+(`packages/frontend/src/types/index.ts`, `packages/worker/src/types.ts`,
+`packages/worker/src/utils/jwt.ts` for `AppGrantedPermissions`, and
+`packages/worker/src/utils/cartridge.ts` for cartridge contracts), so most
+imports don't change.
 
 ## What lives here
 
-A common domain type belongs here when **both** deployables declare or use
-it. Today that is the `DesktopItem` graph (item types, widget configs,
-sticker/image-analysis metadata, app manifests and permission shapes) and
-`UserProfile`. Types used by only one package (worker auth records, bazaar
-types, sound/cursor asset metadata; frontend window state, cartridge types,
-menu types, `AuthUser`) stay in that package.
+A common domain type or limit belongs here when **both** deployables declare
+or use it. Today that includes:
+- The `DesktopItem` graph (item types, widget configs, sticker/image-analysis
+  metadata, app manifests and permission shapes) and `UserProfile`
+- Sound & cursor skin contracts (`SoundType`, `SoundPack`, `SoundAssetMeta`,
+  `CursorState`, `CursorAssetMeta`)
+- Custom CSS version history (`CustomCSSVersion`)
+- Fantasy console cartridge format and limits (`CartridgeMeta`, `Cartridge`,
+  `CARTRIDGE_LIMITS`)
+
+Types used by only one package (worker auth records, bazaar types; frontend
+window state, `CartridgeDraftSummary`, menu types, `AuthUser`) stay in that
+package.
 
 ## Reconciliation record (2026-11)
 

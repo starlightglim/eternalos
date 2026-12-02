@@ -133,20 +133,19 @@
    ============================================ */
 
 .itemIcon {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  /* Pixel-perfect icons */
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
 }
 
 .itemIcon svg {
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
+  width: 100%;
+  height: 100%;
+  display: block;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.16));
 }
 
 /* ============================================

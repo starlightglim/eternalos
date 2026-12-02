@@ -23,6 +23,12 @@ export interface AuthContext {
    *              history, image-proxy unfurlers, etc.
    */
   kind: 'session' | 'file';
+  /**
+   * When `kind === 'file'` and the `?ft=` token was minted for a specific
+   * item ID, `handleServeFile` enforces `fileScope === itemId` before granting
+   * owner access. Absent on session credentials and unscoped batch tokens.
+   */
+  fileScope?: string;
 }
 
 /**
@@ -75,25 +81,13 @@ async function authenticateSessionToken(token: string, env: Env): Promise<AuthCo
       return null;
     }
 
-    // Check if password was changed after session was issued
-    // This invalidates sessions when password changes
-    const userJson = await getUserByUid(env, payload.uid);
-
-    if (userJson) {
-      const user = JSON.parse(userJson) as UserRecord;
-      if (user.passwordChangedAt && session.issuedAt && session.issuedAt < user.passwordChangedAt) {
-        // Session was issued before password change - invalidate it
-        await env.AUTH_KV.delete(`session:${token}`);
-        return null;
-      }
-      // SECURITY: Reject sessions for soft-deleted accounts. This is defense
-      // in depth — the login/OAuth/recovery-code paths all check `deletedAt`
-      // before minting a token, but if any future code path forgets (as the
-      // original Google callback did), every `requireAuth` route still holds.
-      if (user.deletedAt) {
-        await env.AUTH_KV.delete(`session:${token}`);
-        return null;
-      }
+    // SECURITY: the account must still exist and be active. A missing uid
+    // index or user record (e.g. after a hard-delete purge) means 401 — a
+    // leftover session must never outlive its account.
+    const user = await loadActiveUser(env, payload.uid, session.issuedAt);
+    if (!user) {
+      await env.AUTH_KV.delete(`session:${token}`);
+      return null;
     }
 
     return {
@@ -121,13 +115,69 @@ export async function authenticateAgentChatWebSocket(
   if (!wsToken) return null;
 
   const payload = await verifyChatWebSocketToken(wsToken, env.JWT_SECRET);
-  if (!payload) return null;
+  if (!payload || !payload.jti || typeof payload.iat !== 'number') return null;
+
+  // The token carries no session, so apply the same account checks a session
+  // gets: the account must exist, not be soft-deleted, and the token must not
+  // predate a password change (iat is in seconds; round the change down so a
+  // token minted in the same second as the change is still rejected).
+  const user = await loadActiveUser(env, payload.uid, payload.iat * 1000, { iatSeconds: true });
+  if (!user) return null;
+
+  // One-time use: reject replayed wsTokens even inside their short lifetime.
+  // Recorded in AUTH_KV (`chatws-used:{jti}`) with a short TTL (>= 120s) and
+  // also atomically claimed via AuthCoordinator when available.
+  const claimed = await claimChatWebSocketJti(env, payload.jti, payload.exp);
+  if (!claimed) return null;
 
   return {
     uid: payload.uid,
-    username: '',
+    username: user.username,
     kind: 'session',
   };
+}
+
+const CHAT_WS_JTI_SLACK_SECONDS = 60;
+const CHAT_WS_JTI_MIN_TTL_SECONDS = 120;
+
+async function claimChatWebSocketJti(env: Env, jti: string, expSeconds: number): Promise<boolean> {
+  try {
+    const kvKey = `chatws-used:${jti}`;
+    const alreadyUsed = await env.AUTH_KV.get(kvKey);
+    if (alreadyUsed !== null) {
+      return false;
+    }
+
+    const now = Date.now();
+    const remainingMs = Math.max(1, expSeconds * 1000 - now);
+    const ttlSeconds = Math.max(
+      CHAT_WS_JTI_MIN_TTL_SECONDS,
+      Math.ceil(remainingMs / 1000) + CHAT_WS_JTI_SLACK_SECONDS,
+    );
+
+    // When AUTH_COORDINATOR is bound, serialize the claim atomically so two
+    // concurrent upgrades carrying the same wsToken cannot both slip through
+    // KV eventual consistency.
+    if (env.AUTH_COORDINATOR) {
+      const coordinator = env.AUTH_COORDINATOR.get(
+        env.AUTH_COORDINATOR.idFromName(`chat-ws-jti:${jti}`),
+      );
+      const response = await coordinator.fetch('https://auth-coordinator/claim-lock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: jti, now, ttlMs: ttlSeconds * 1000 }),
+      });
+      if (!response.ok) return false;
+      const result = await response.json<{ claimed: boolean }>();
+      if (result.claimed !== true) return false;
+    }
+
+    await env.AUTH_KV.put(kvKey, '1', { expirationTtl: ttlSeconds });
+    return true;
+  } catch {
+    // Fail closed: if the one-time use claim can't be recorded, reject the token.
+    return false;
+  }
 }
 
 /**
@@ -151,18 +201,25 @@ export async function authenticateFileRequest(
 
   const result = await verifyFileToken(fileToken, env.JWT_SECRET);
   if (!result) return null;
-  return { uid: result.uid, username: '', kind: 'file' };
+  return {
+    uid: result.uid,
+    username: '',
+    kind: 'file',
+    ...(result.scope ? { fileScope: result.scope } : {}),
+  };
 }
 
 /**
  * Issue a short-lived file token for the given auth context.
- * Called by the /api/file-token endpoint.
+ * Called by the /api/file-token endpoint. When `scope` is provided (an itemId),
+ * the token authorizes reads ONLY for that item.
  */
 export async function issueFileToken(
   env: Env,
-  uid: string
+  uid: string,
+  scope?: string
 ): Promise<string> {
-  return signFileToken(uid, env.JWT_SECRET);
+  return signFileToken(uid, env.JWT_SECRET, scope);
 }
 
 /**
@@ -179,6 +236,43 @@ async function getUserByUid(env: Env, uid: string): Promise<string | null> {
 
   // Fetch the actual user record
   return await env.AUTH_KV.get(`user:${email}`);
+}
+
+/**
+ * Load the user record for a credential and check it is still usable:
+ * the uid index and user record exist, the account is not soft-deleted, and
+ * the credential was not issued before the last password change.
+ * Returns null when any check fails.
+ *
+ * `issuedAtMs` is when the credential was issued. With `iatSeconds`, it came
+ * from a whole-second JWT `iat`, so a change within that same second also
+ * invalidates it.
+ */
+export async function loadActiveUser(
+  env: Env,
+  uid: string,
+  issuedAtMs: number | undefined,
+  options: { iatSeconds?: boolean } = {},
+): Promise<UserRecord | null> {
+  try {
+    const userJson = await getUserByUid(env, uid);
+    if (!userJson) return null;
+    const user = JSON.parse(userJson) as UserRecord;
+    if (user.uid && user.uid !== uid) return null;
+    // SECURITY: Reject credentials for soft-deleted accounts. Defense in depth —
+    // the login/OAuth/recovery-code paths all check `deletedAt` before minting a
+    // token, but if any future code path forgets, every credential check holds.
+    if (user.deletedAt) return null;
+    if (user.passwordChangedAt && issuedAtMs !== undefined) {
+      const changedAt = options.iatSeconds
+        ? Math.floor(user.passwordChangedAt / 1000) * 1000
+        : user.passwordChangedAt;
+      if (options.iatSeconds ? issuedAtMs <= changedAt : issuedAtMs < changedAt) return null;
+    }
+    return user;
+  } catch {
+    return null;
+  }
 }
 
 /**

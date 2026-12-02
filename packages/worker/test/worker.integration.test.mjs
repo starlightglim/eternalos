@@ -721,7 +721,8 @@ describe('worker integration', () => {
     };
 
     const first = await publish(createTestCartridge());
-    const installResults = await Promise.all(Array.from({ length: 32 }, () => fetchJson(
+    // Concurrent installs from the SAME user deduplicate to 1 install (never double-counted).
+    const installResults = await Promise.all(Array.from({ length: 8 }, () => fetchJson(
       `/api/bazaar/install/${encodeURIComponent(first.pack.packId)}`,
       {
         method: 'POST',
@@ -730,8 +731,18 @@ describe('worker integration', () => {
     )));
     assert.ok(installResults.every(({ response }) => response.status === 200));
 
+    const secondInstaller = await signupUser();
+    const secondInstall = await fetchJson(
+      `/api/bazaar/install/${encodeURIComponent(first.pack.packId)}`,
+      {
+        method: 'POST',
+        headers: authHeaders(secondInstaller.token),
+      },
+    );
+    assert.equal(secondInstall.response.status, 200);
+
     const installedPack = await expectOk(`/api/bazaar/pack/${encodeURIComponent(first.pack.packId)}`);
-    assert.equal(installedPack.pack.installs, 32);
+    assert.equal(installedPack.pack.installs, 2);
 
     const second = await publish({
       ...createTestCartridge('1.0.1'),
@@ -741,7 +752,7 @@ describe('worker integration', () => {
     assert.ok(first.pack.packId);
     assert.equal(second.pack.packId, first.pack.packId);
     assert.equal(second.pack.name, 'Updated Integration Game');
-    assert.equal(second.pack.installs, 32);
+    assert.equal(second.pack.installs, 2);
 
     const playResponse = await worker.fetch(
       `${BASE_URL}/api/games/play/${encodeURIComponent(first.pack.packId)}/cartridge.json`,
@@ -1387,16 +1398,18 @@ describe('worker integration', () => {
       'the regular note stays listable through the REST fs list',
     );
 
-    // Bridge fs list (Dynamic Worker service binding): same rule. Pass an
-    // explicit limit: the compiled worker's clampInt treats a missing limit
-    // as 1 (Number(null) is 0, not NaN), so a bare bridge list only ever
-    // returns the first item — not enough to observe the desktop.
+    // Bridge fs list (Dynamic Worker service binding): same rule, and omitting
+    // `limit` must use the default (100) rather than clamping Number(null) -> 1.
     const bridgeResponse = await worker.fetch(
-      `${BASE_URL}/api/apps/${encodeURIComponent(readerApp.appId)}/_eternal/fs/list?limit=500`,
+      `${BASE_URL}/api/apps/${encodeURIComponent(readerApp.appId)}/_eternal/fs/list`,
       { headers: bearer },
     );
     assert.equal(bridgeResponse.status, 200);
     const bridgeList = await readJson(bridgeResponse);
+    assert.ok(
+      bridgeList.items.length > 1,
+      `omitting limit should return all non-app desktop items (got ${bridgeList.items.length})`,
+    );
     assert.equal(
       bridgeList.items.filter((item) => item.type === 'app').length,
       0,
@@ -3478,19 +3491,19 @@ describe('worker integration', () => {
     const socket = await openAgentChatSocket(user, 'budget');
     try {
       // The test env caps accounts at 6 AI requests/day (test/worker.env).
-      // The first 6 turns are admitted — each fails at the (absent)
-      // provider but still consumes budget: attempts count.
-      for (let i = 0; i < 6; i++) {
+      // Uploading budget.png above already charged 1 request for async image
+      // analysis, so 5 more chat turns exhaust the 6-request daily budget.
+      for (let i = 0; i < 5; i++) {
         const turn = await sendChatTurn(socket, `budget-${i}`, `turn ${i}`, 'budget');
         assert.equal(turn.done, true, `budget turn ${i} must terminate`);
         assert.doesNotMatch(turn.errorText ?? '', BUDGET_REFUSAL,
           `budget turn ${i} should be admitted`);
       }
 
-      // The 7th turn is refused with the friendly budget message —
+      // The next turn is refused with the friendly budget message —
       // in-stream, since the WS transport has no HTTP status — and still
       // terminates like any other turn.
-      const refused = await sendChatTurn(socket, 'budget-6', 'one too many', 'budget');
+      const refused = await sendChatTurn(socket, 'budget-5', 'one too many', 'budget');
       assert.equal(refused.done, true, 'the refused turn must terminate');
       assert.match(refused.errorText ?? '', BUDGET_REFUSAL);
       assert.match(refused.errorText ?? '', /reset/i, 'the refusal explains when the budget resets');
@@ -4279,15 +4292,14 @@ describe('worker integration', () => {
       );
     }
 
-    // data: and javascript: values are also rejected (the pre-existing
-    // dangerous-pattern scan fires first, so assert "rejected", not a code).
+    // data: and javascript: values are also rejected with 400 (never 500).
     for (const updates of [
       { designTokens: { 'cursor.image.default': 'data:image/png;base64,AAAA|0|0' } },
       { designTokens: { 'cursor.image.default': 'javascript:alert(1)|0|0' } },
       { customCSS: '.x { background: url(data:image/png;base64,AAAA); }' },
     ]) {
       const { response } = await patchProfileRaw(updates);
-      assert.ok(response.status >= 400, `expected rejection for ${JSON.stringify(updates)}`);
+      assert.equal(response.status, 400, `expected 400 rejection for ${JSON.stringify(updates)}`);
     }
 
     // Absolute URLs on the API's own origin — what CursorEditor legitimately
@@ -4778,5 +4790,102 @@ describe('worker integration', () => {
       { method: 'POST', headers: ownerHeaders },
     );
     assert.equal(restored.restoredFrom, app.revision);
+  });
+
+  it('enforces scoped file tokens on private files and keeps security headers on 206 Range reads', async () => {
+    const user = await signupUser();
+
+    const formA = new UndiciFormData();
+    formA.set('file', new File(['secret alpha payload'], 'alpha.txt', { type: 'text/plain' }));
+    const uploadA = await expectOk('/api/upload', {
+      method: 'POST',
+      headers: authHeaders(user.token),
+      body: formA,
+    });
+
+    const formB = new UndiciFormData();
+    formB.set('file', new File(['secret beta payload'], 'beta.txt', { type: 'text/plain' }));
+    const uploadB = await expectOk('/api/upload', {
+      method: 'POST',
+      headers: authHeaders(user.token),
+      body: formB,
+    });
+
+    // Reject malformed traversal scope with 400
+    const badScope = await fetchJson('/api/file-token', {
+      method: 'POST',
+      headers: authHeaders(user.token, JSON_HEADERS),
+      body: JSON.stringify({ scope: '../escape' }),
+    });
+    assert.equal(badScope.response.status, 400);
+
+    // Mint a token scoped strictly to uploadA
+    const scoped = await expectOk('/api/file-token', {
+      method: 'POST',
+      headers: authHeaders(user.token, JSON_HEADERS),
+      body: JSON.stringify({ scope: uploadA.item.id }),
+    });
+    assert.ok(typeof scoped.ft === 'string' && scoped.ft.length > 10);
+
+    // Reading uploadA succeeds (including Range 206 with security headers)
+    const okFull = await worker.fetch(`${BASE_URL}/api/files/${uploadA.item.r2Key}?ft=${encodeURIComponent(scoped.ft)}`);
+    assert.equal(okFull.status, 200);
+    assert.equal(await okFull.text(), 'secret alpha payload');
+    assert.match(okFull.headers.get('vary') || '', /authorization/i);
+
+    const okRange = await worker.fetch(`${BASE_URL}/api/files/${uploadA.item.r2Key}?ft=${encodeURIComponent(scoped.ft)}`, {
+      headers: { Range: 'bytes=0-5' },
+    });
+    assert.equal(okRange.status, 206);
+    assert.equal(await okRange.text(), 'secret');
+    assert.match(okRange.headers.get('content-disposition') || '', /^attachment;/i);
+    assert.equal(okRange.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(okRange.headers.get('vary') || '', /authorization/i);
+
+    // Reusing that same scoped token on uploadB (same owner, private) must 403
+    const deniedOther = await worker.fetch(`${BASE_URL}/api/files/${uploadB.item.r2Key}?ft=${encodeURIComponent(scoped.ft)}`);
+    assert.equal(deniedOther.status, 403);
+  });
+
+  it('validates and persists signup legal consent and age confirmation in account export', async () => {
+    const email = `consent-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
+    const username = `cons_${Math.random().toString(36).slice(2, 8)}`;
+
+    // Explicitly declining Terms or 13+ age gate must return 400
+    const declinedTerms = await fetchJson('/api/auth/signup', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ email, password: 'Password123', username, acceptedTerms: false }),
+    });
+    assert.equal(declinedTerms.response.status, 400);
+
+    const declinedAge = await fetchJson('/api/auth/signup', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ email, password: 'Password123', username, acceptedTerms: true, confirmedAge: false }),
+    });
+    assert.equal(declinedAge.response.status, 400);
+
+    // Accepting both records timestamps and version in the account export
+    const signedUp = await expectOk('/api/auth/signup', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        email,
+        password: 'Password123',
+        username,
+        acceptedTerms: true,
+        confirmedAge: true,
+        policyVersion: '2026-11-26',
+      }),
+    });
+
+    const exported = await expectOk('/api/auth/export-data', {
+      headers: authHeaders(signedUp.token),
+    });
+    assert.equal(exported.user.tosVersionAccepted, '2026-11-26');
+    assert.equal(exported.user.privacyVersionAccepted, '2026-11-26');
+    assert.equal(typeof exported.user.tosAcceptedAt, 'number');
+    assert.equal(typeof exported.user.ageConfirmedAt, 'number');
   });
 });

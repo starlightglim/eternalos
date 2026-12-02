@@ -14,7 +14,7 @@
   height: 100%;
   font-family: var(--font-geneva);
   font-size: 12px;
-  color: var(--shadow);
+  color: var(--text-muted);
 }
 
 /* ============================================
@@ -28,11 +28,9 @@
   gap: 2px;
   padding: 4px 0 6px;
   margin-bottom: 4px;
-  border-bottom: 1px solid var(--shadow);
+  border-bottom: 1px solid var(--control-border);
   font-family: var(--font-geneva);
   font-size: 10px;
-  -webkit-font-smoothing: none;
-  -moz-osx-font-smoothing: unset;
   flex-wrap: wrap;
   min-height: 18px;
 }
@@ -46,8 +44,6 @@
   color: var(--text);
   cursor: pointer;
   text-decoration: underline;
-  -webkit-font-smoothing: none;
-  -moz-osx-font-smoothing: unset;
 }
 
 .breadcrumbLink:hover {
@@ -92,7 +88,7 @@
 }
 
 .item:hover {
-  background: var(--highlight);
+  background: color-mix(in srgb, var(--accent, var(--selection)) 14%, transparent);
 }
 
 .item.selected {
@@ -129,20 +125,19 @@
    ============================================ */
 
 .itemIcon {
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 4px;
-  /* Pixel-perfect icons */
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
+  margin-bottom: 5px;
 }
 
 .itemIcon svg {
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
+  width: 100%;
+  height: 100%;
+  display: block;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.18));
 }
 
 /* ============================================

@@ -612,4 +612,56 @@ describe('agent chat drop-and-replay transport', () => {
     // full generation either.
     assert.notEqual(textFromFrames(responseFrames(socketB, requestId)), FULL_TEXT);
   });
+
+  it('recovers cleanly on a follow-up turn after an explicit mid-stream stop', { timeout: TEST_TIMEOUT_MS }, async () => {
+    const threadId = 'replay-stop-then-followup';
+    const requestId1 = 'req-stop-1';
+    const requestId2 = 'req-stop-2';
+    const { agent, ctx, ai, connectRequest } = await buildAgent(threadId);
+
+    const socket = await connect(ctx, agent, connectRequest);
+    sendChatRequest(agent, socket, requestId1, 'Start a long answer.', threadId);
+    await firstTextDeltaSeen(socket, requestId1);
+
+    // User clicks Stop mid-stream on the live socket.
+    sendFrame(agent, socket, { id: requestId1, type: 'cf_agent_chat_request_cancel' });
+
+    await waitFor(async () => {
+      const rows = await getHistory(agent);
+      return rows.some((m) => m.role === 'assistant');
+    }, { pollMs: 100 });
+    assert.equal(ai.state.drained, false, 'first turn must be aborted before draining');
+
+    // A follow-up turn on the same thread must complete normally without stuck locks.
+    const priorMessages = await getHistory(agent);
+    sendFrame(agent, socket, {
+      id: requestId2,
+      init: {
+        method: 'POST',
+        body: JSON.stringify({
+          messages: [
+            ...priorMessages,
+            {
+              id: `user-${requestId2}`,
+              role: 'user',
+              parts: [{ type: 'text', text: 'Now give me the full answer.' }],
+            },
+          ],
+          threadId,
+        }),
+      },
+      type: 'cf_agent_use_chat_request',
+    });
+
+    await waitFor(() => responseFrames(socket, requestId2).some((f) => f.done === true));
+    assert.equal(ai.state.drained, true, 'follow-up turn must stream to completion');
+    assert.equal(textFromFrames(responseFrames(socket, requestId2)), FULL_TEXT);
+
+    const finalHistory = await getHistory(agent);
+    assert.deepEqual(
+      finalHistory.map((m) => m.role),
+      ['user', 'assistant', 'user', 'assistant'],
+    );
+    assert.equal(finalHistory[3].parts.find((p) => p.type === 'text').text, FULL_TEXT);
+  });
 });

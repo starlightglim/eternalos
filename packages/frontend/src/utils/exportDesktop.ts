@@ -308,47 +308,53 @@ function getTypeEmoji(type: string): string {
 function getIconSVG(type: string): string {
   switch (type) {
     case 'folder':
-      return `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M2 8V26H30V8H2Z" fill="#FFCC00"/>
-        <path d="M2 6V8H14L16 6H2Z" fill="#FFCC00"/>
-        <path d="M2 6H16L14 8H2V6Z" fill="#FFE066"/>
-        <path d="M2 8H30V26H2V8Z" stroke="black" stroke-width="2"/>
-        <path d="M2 6H16L14 8" stroke="black" stroke-width="2"/>
+      return `<svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M5.5 12.5C5.5 10.3 7.3 8.5 9.5 8.5H18.1C19.4 8.5 20.5 9.1 21.3 10.1L23.2 12.7H38.5C40.7 12.7 42.5 14.5 42.5 16.7V25H5.5V12.5Z" fill="#D97706"/>
+        <rect x="9.5" y="14" width="29" height="8" rx="2" fill="#FFFFFF"/>
+        <rect x="4" y="16.5" width="40" height="24.5" rx="4.8" fill="#FBBF24" stroke="rgba(120,53,15,0.42)" stroke-width="1.2"/>
+        <path d="M8.5 17.8H39.5" stroke="rgba(255,255,255,0.65)" stroke-width="1.2" stroke-linecap="round"/>
       </svg>`;
     case 'image':
-      return `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect x="4" y="4" width="24" height="24" fill="white" stroke="black" stroke-width="2"/>
-        <path d="M8 20L12 16L16 20L22 14L26 18" stroke="#00AA00" stroke-width="2"/>
-        <circle cx="12" cy="12" r="3" fill="#FFCC00"/>
+      return `<svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="5" y="7" width="38" height="34" rx="5.5" fill="#FFFFFF" stroke="rgba(51,65,85,0.34)" stroke-width="1.2"/>
+        <rect x="8.5" y="10.5" width="31" height="23.5" rx="3" fill="#38BDF8"/>
+        <circle cx="31.5" cy="17.5" r="3.2" fill="#FEF08A"/>
+        <path d="M8.5 34L19 20.5L29 30.5L34 25.5L39.5 34H8.5Z" fill="#0F766E"/>
       </svg>`;
     case 'text':
-      return `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect x="4" y="2" width="24" height="28" fill="white" stroke="black" stroke-width="2"/>
-        <path d="M8 8H24" stroke="black" stroke-width="1"/>
-        <path d="M8 12H24" stroke="black" stroke-width="1"/>
-        <path d="M8 16H20" stroke="black" stroke-width="1"/>
-        <path d="M8 20H22" stroke="black" stroke-width="1"/>
+      return `<svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M9 7C9 5.34 10.34 4 12 4H29.5L39 13.5V41C39 42.66 37.66 44 36 44H12C10.34 44 9 42.66 9 41V7Z" fill="#FFFFFF" stroke="rgba(51,65,85,0.34)" stroke-width="1.2"/>
+        <path d="M29.5 4V11C29.5 12.38 30.62 13.5 32 13.5H39L29.5 4Z" fill="#CBD5E1"/>
+        <rect x="14" y="14" width="12.5" height="3.2" rx="1.6" fill="#0EA5E9"/>
+        <rect x="14" y="21" width="20" height="2.2" rx="1.1" fill="#64748B"/>
+        <rect x="14" y="26" width="18" height="2.2" rx="1.1" fill="#94A3B8"/>
+        <rect x="14" y="31" width="20" height="2.2" rx="1.1" fill="#94A3B8"/>
       </svg>`;
     case 'audio':
-      return `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="16" cy="16" r="12" fill="#333" stroke="black" stroke-width="2"/>
-        <circle cx="16" cy="16" r="4" fill="#C0C0C0"/>
-        <circle cx="16" cy="16" r="1" fill="black"/>
+      return `<svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="30.5" cy="24" r="13.5" fill="#0F172A"/>
+        <circle cx="30.5" cy="24" r="4.8" fill="#F43F5E"/>
+        <rect x="4" y="8" width="27" height="32" rx="4.2" fill="#6366F1"/>
+        <path d="M15.5 28.5V17.8L24.5 15.8V26.2" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+        <ellipse cx="13.4" cy="29" rx="2.7" ry="2.1" fill="#FFFFFF"/>
+        <ellipse cx="22.4" cy="26.7" rx="2.7" ry="2.1" fill="#FFFFFF"/>
       </svg>`;
     case 'video':
-      return `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect x="2" y="6" width="28" height="20" fill="#333" stroke="black" stroke-width="2"/>
-        <path d="M13 11L21 16L13 21V11Z" fill="white"/>
+      return `<svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="4" y="8" width="40" height="32" rx="6" fill="#1E293B"/>
+        <rect x="8" y="13.5" width="32" height="21" rx="3.2" fill="#6366F1"/>
+        <circle cx="24" cy="24" r="6.8" fill="rgba(255,255,255,0.92)"/>
+        <path d="M22.2 20.8L27.8 24L22.2 27.2V20.8Z" fill="#312E81"/>
       </svg>`;
     case 'pdf':
-      return `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect x="4" y="2" width="24" height="28" fill="white" stroke="black" stroke-width="2"/>
-        <rect x="6" y="20" width="14" height="6" fill="#CC0000"/>
-        <text x="8" y="25" font-size="5" fill="white" font-weight="bold">PDF</text>
+      return `<svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M10 7C10 5.34 11.34 4 13 4H29.5L39 13.5V41C39 42.66 37.66 44 36 44H13C11.34 44 10 42.66 10 41V7Z" fill="#FFFFFF" stroke="rgba(51,65,85,0.34)" stroke-width="1.2"/>
+        <rect x="5.5" y="22.5" width="27.5" height="12.5" rx="3.5" fill="#E11D48"/>
+        <text x="19.2" y="31.3" text-anchor="middle" fill="#FFFFFF" font-size="8.5" font-weight="700" font-family="sans-serif">PDF</text>
       </svg>`;
     default:
-      return `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect x="4" y="2" width="24" height="28" fill="white" stroke="black" stroke-width="2"/>
+      return `<svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M9 7C9 5.34 10.34 4 12 4H29.5L39 13.5V41C39 42.66 37.66 44 36 44H12C10.34 44 9 42.66 9 41V7Z" fill="#FFFFFF" stroke="rgba(51,65,85,0.34)" stroke-width="1.2"/>
       </svg>`;
   }
 }

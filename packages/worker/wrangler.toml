@@ -6,6 +6,11 @@ main = "src/index.ts"
 compatibility_date = "2026-03-24"
 compatibility_flags = ["nodejs_compat"]
 
+# Cloudflare Workers Logs & Traces (first-party observability baseline)
+[observability]
+enabled = true
+head_sampling_rate = 1
+
 
 # Durable Objects
 [[durable_objects.bindings]]

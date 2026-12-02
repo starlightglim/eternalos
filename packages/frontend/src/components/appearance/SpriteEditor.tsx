@@ -224,6 +224,19 @@ export default function SpriteEditor({ showChrome, showTitleBar, showButtons, sh
           <div className={styles.sectionLabel}>Title Bar Sprite</div>
           <div className={styles.hint}>Upload a texture that stretches to fill the title bar.</div>
           {TITLEBAR_SLOTS.map(renderSpriteRow)}
+          <div className={styles.sliceInputs}>
+            <label>
+              Title Text Color:
+              <input
+                type="color"
+                value={String(getTokenValue('titlebar.sprite.textColor', appearance) ?? '#FFFFFF')}
+                onChange={(e) => {
+                  const update = buildTokenUpdate('titlebar.sprite.textColor', e.target.value, appearance);
+                  updateAppearance(update);
+                }}
+              />
+            </label>
+          </div>
         </div>
       )}
 
@@ -232,6 +245,28 @@ export default function SpriteEditor({ showChrome, showTitleBar, showButtons, sh
           <div className={styles.sectionLabel}>Button Sprites</div>
           <div className={styles.hint}>Upload images for each button state. Hover/Active are optional.</div>
           {BUTTON_SLOTS.map(renderSpriteRow)}
+          <div className={styles.sliceInputs}>
+            <label>
+              W:
+              <input
+                type="number"
+                min={8}
+                max={32}
+                value={Number(getTokenValue('buttons.sprite.width', appearance) ?? 16)}
+                onChange={(e) => handleSliceChange('buttons.sprite.width', Number(e.target.value))}
+              />
+            </label>
+            <label>
+              H:
+              <input
+                type="number"
+                min={8}
+                max={32}
+                value={Number(getTokenValue('buttons.sprite.height', appearance) ?? 16)}
+                onChange={(e) => handleSliceChange('buttons.sprite.height', Number(e.target.value))}
+              />
+            </label>
+          </div>
         </div>
       )}
 

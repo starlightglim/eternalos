@@ -1,0 +1,148 @@
+/* DesktopDock — Switchable Classic Minimized Strip & Floating Glass Dock */
+
+.classicDock {
+  position: absolute;
+  bottom: 4px;
+  left: 4px;
+  right: 80px;
+  display: flex;
+  flex-wrap: wrap-reverse;
+  gap: 2px;
+  z-index: 9000;
+  pointer-events: auto;
+}
+
+.classicItem {
+  display: flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 8px;
+  background: var(--platinum, #c0c0c0);
+  color: var(--window-text-color, var(--text, #000));
+  border: 1px solid;
+  border-color: var(--white, #ffffff) var(--shadow, #808080) var(--shadow, #808080) var(--white, #ffffff);
+  box-shadow: inset 1px 1px 0 var(--highlight, #dfdfdf);
+  font-family: var(--font-chicago, 'Chicago', sans-serif);
+  font-size: 11px;
+  cursor: pointer;
+  max-width: 160px;
+  overflow: hidden;
+}
+
+.classicItem:hover {
+  background: var(--highlight, #dfdfdf);
+}
+
+.classicTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Floating Glass Dock */
+.floatingWrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 10px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 9500;
+  padding: 0 76px;
+}
+
+.floatingDock {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 5px 8px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface, var(--window-bg, #ffffff)) 74%, transparent);
+  backdrop-filter: blur(16px) saturate(165%);
+  -webkit-backdrop-filter: blur(16px) saturate(165%);
+  border: 1px solid color-mix(in srgb, var(--control-border, var(--border, #888)) 46%, transparent);
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.24),
+    inset 0 1px 0 color-mix(in srgb, #ffffff 35%, transparent);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.dockAction,
+.dockWindow {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--surface-chrome, var(--platinum)) 35%, transparent);
+  color: var(--window-text-color, var(--text, #111));
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.dockAction:hover,
+.dockWindow:hover {
+  transform: translateY(-3px);
+  background: color-mix(in srgb, var(--accent, var(--selection)) 18%, var(--surface, #fff));
+  border-color: color-mix(in srgb, var(--accent, var(--selection)) 50%, transparent);
+}
+
+.dockWindowActive {
+  background: color-mix(in srgb, var(--accent, var(--selection)) 22%, var(--surface, #fff));
+  border-color: color-mix(in srgb, var(--accent, var(--selection)) 60%, transparent);
+}
+
+.dockWindowMin {
+  opacity: 0.62;
+}
+
+.dockGlyph {
+  font-size: 12px;
+  line-height: 1;
+}
+
+.dockLabel {
+  font-size: 11px;
+}
+
+.dockWinTitle {
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dockDot {
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--accent, var(--selection));
+  opacity: 0;
+}
+
+.dockWindowActive .dockDot {
+  opacity: 1;
+}
+
+.divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 3px;
+  background: color-mix(in srgb, var(--control-border, var(--border, #888)) 45%, transparent);
+  flex-shrink: 0;
+}

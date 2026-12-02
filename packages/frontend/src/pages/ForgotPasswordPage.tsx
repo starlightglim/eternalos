@@ -2,6 +2,7 @@
 import { useState, type FormEvent, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { isApiConfigured, forgotPassword } from '../services/api'
+import { Turnstile, TURNSTILE_ENABLED } from '../components/ui/Turnstile'
 import styles from './AuthPage.module.css'
 
 export function ForgotPasswordPage() {
@@ -10,6 +11,7 @@ export function ForgotPasswordPage() {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
   const [resetUrl, setResetUrl] = useState<string | null>(null)
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
 
   // Set document title
   useEffect(() => {
@@ -20,10 +22,16 @@ export function ForgotPasswordPage() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setError(null)
+
+    if (TURNSTILE_ENABLED && !turnstileToken) {
+      setError('Please complete the CAPTCHA before continuing.')
+      return
+    }
+
     setLoading(true)
 
     try {
-      const response = await forgotPassword(email)
+      const response = await forgotPassword(email, turnstileToken)
       setSuccess(true)
       // In development mode, we get the reset URL directly
       if (response.resetUrl) {
@@ -130,10 +138,12 @@ export function ForgotPasswordPage() {
               />
             </div>
 
+            <Turnstile onToken={setTurnstileToken} action="forgot-password" />
+
             <button
               type="submit"
               className={styles.submitButton}
-              disabled={loading}
+              disabled={loading || (TURNSTILE_ENABLED && !turnstileToken)}
             >
               {loading ? 'Sending...' : 'Send Reset Link'}
             </button>

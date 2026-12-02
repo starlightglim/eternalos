@@ -2965,6 +2965,7 @@ function getContentType(path) {
 }
 
 function clampInt(value, min, max, fallback) {
+  if (value === null || value === undefined || value === '') return fallback;
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, Math.floor(n)));

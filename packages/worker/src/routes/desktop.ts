@@ -45,7 +45,21 @@ const SERVER_MANAGED_ITEM_FIELDS = [
   'grantedPermissions',
   'permissionGrantedAt',
   'grantedPermissionApprovals',
+  'imageAnalysis',
 ] as const;
+
+/** Cloudflare R2 batch delete accepts at most 1,000 keys per call. */
+const R2_DELETE_BATCH_SIZE = 1000;
+
+async function deleteR2KeysBatched(bucket: R2Bucket, keys: string[]): Promise<void> {
+  const uniqueKeys = Array.from(
+    new Set(keys.filter((key): key is string => typeof key === 'string' && key.length > 0)),
+  );
+  for (let i = 0; i < uniqueKeys.length; i += R2_DELETE_BATCH_SIZE) {
+    const chunk = uniqueKeys.slice(i, i + R2_DELETE_BATCH_SIZE);
+    await bucket.delete(chunk);
+  }
+}
 
 /**
  * Which server-managed fields a client item payload tries to set. A create
@@ -106,7 +120,7 @@ function rejectInvalidItemBody(body: string, patch: boolean): Response | null {
   if (fields.length === 0) return null;
   return Response.json(
     {
-      error: `Item writes may not set ${fields.join(', ')}; app manifests and grants are managed by the app install and permissions routes`,
+      error: `Item writes may not set ${fields.join(', ')}; app manifests, grants, and image analysis metadata are managed by the server`,
     },
     { status: 400 },
   );
@@ -150,6 +164,7 @@ export async function handleUpdateDesktopItems(c: RouteContext): Promise<Respons
   if (rejection) return rejection;
   return userDesktopStub(c.env, auth.uid).fetch(new Request('http://internal/items', {
     method: 'PATCH',
+    headers: { 'X-Client-Request': '1' },
     body,
   }));
 }
@@ -161,11 +176,15 @@ export async function handleDeleteDesktopItem(c: RouteContext): Promise<Response
   const doResponse = await userDesktopStub(c.env, auth.uid)
     .fetch(new Request(`http://internal/items/${itemId}`, { method: 'DELETE' }));
 
-  // Clean up R2 files (including cascaded children)
+  if (!doResponse.ok) {
+    return doResponse;
+  }
+
+  // Clean up R2 files (including cascaded children) in batches of ≤1000
   const result = await doResponse.json() as { deleted: boolean; r2Key?: string; r2Keys?: string[] };
   const keysToDelete = result.r2Keys || (result.r2Key ? [result.r2Key] : []);
   if (keysToDelete.length > 0) {
-    await Promise.all(keysToDelete.map((key) => c.env.ETERNALOS_FILES.delete(key)));
+    await deleteR2KeysBatched(c.env.ETERNALOS_FILES, keysToDelete);
   }
 
   return Response.json(result);
@@ -175,6 +194,15 @@ export async function handleDeleteDesktopItem(c: RouteContext): Promise<Response
 export async function handlePutWindows(c: RouteContext): Promise<Response> {
   const auth = requireAuthContext(c);
   const body = await c.request.text();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return Response.json({ error: 'Request body must be valid JSON' }, { status: 400 });
+  }
+  if (!Array.isArray(parsed)) {
+    return Response.json({ error: 'Windows payload must be a JSON array' }, { status: 400 });
+  }
   return userDesktopStub(c.env, auth.uid).fetch(new Request('http://internal/windows', {
     method: 'PUT',
     body,
@@ -251,10 +279,15 @@ export async function handleEmptyTrash(c: RouteContext): Promise<Response> {
   const doResponse = await userDesktopStub(c.env, auth.uid)
     .fetch(new Request('http://internal/trash', { method: 'DELETE' }));
 
-  // Clean up R2 files for deleted items
-  const result = await doResponse.json() as { deleted: number; r2Keys: string[] };
-  if (result.r2Keys.length > 0) {
-    await Promise.all(result.r2Keys.map((key) => c.env.ETERNALOS_FILES.delete(key)));
+  if (!doResponse.ok) {
+    return doResponse;
+  }
+
+  // Clean up R2 files for deleted items in batches of ≤1000
+  const result = await doResponse.json() as { deleted: number; r2Keys?: string[] };
+  const keysToDelete = result.r2Keys ?? [];
+  if (keysToDelete.length > 0) {
+    await deleteR2KeysBatched(c.env.ETERNALOS_FILES, keysToDelete);
   }
 
   return Response.json(result);
@@ -289,7 +322,20 @@ export async function handleVisitorWebSocket(c: RouteContext): Promise<RouteHand
 
   // Look up uid by username (stored as JSON { uid })
   const usernameData = await c.env.AUTH_KV.get<{ uid: string }>(`username:${wsUsername}`, 'json');
-  if (!usernameData) {
+  if (!usernameData?.uid) {
+    return new Response('User not found', { status: 404 });
+  }
+
+  // Refuse visitor WebSockets for soft-deleted or missing accounts: a
+  // soft-deleted user keeps their username reservation during the 14-day
+  // cooling-off window, so username:{name} still resolves while user:{email}
+  // carries deletedAt.
+  const uidIndex = await c.env.AUTH_KV.get<{ email?: string }>(`uid:${usernameData.uid}`, 'json');
+  if (!uidIndex?.email) {
+    return new Response('User not found', { status: 404 });
+  }
+  const userRecord = await c.env.AUTH_KV.get<{ deletedAt?: number }>(`user:${uidIndex.email}`, 'json');
+  if (!userRecord || userRecord.deletedAt) {
     return new Response('User not found', { status: 404 });
   }
 

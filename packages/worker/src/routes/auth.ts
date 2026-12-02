@@ -24,12 +24,20 @@ import { generateRecoveryCodes, hashRecoveryCodes, findMatchingRecoveryHash, bur
 import { verifyTurnstile } from '../utils/turnstile';
 import { markPendingDeletion, clearPendingDeletion } from '../utils/accountPurge';
 
+const CURRENT_POLICY_VERSION = '2026-11-26';
+
 interface SignupBody {
   email: string;
   password: string;
   username: string;
   /** Optional Turnstile token; verifier is no-op when TURNSTILE_SECRET is unset. */
   turnstileToken?: string;
+  /** Explicit Terms of Service & Privacy Policy acceptance at signup. */
+  acceptedTerms?: boolean;
+  /** Explicit 13+ age confirmation at signup. */
+  confirmedAge?: boolean;
+  /** Policy version string accepted by the user (YYYY-MM-DD). */
+  policyVersion?: string;
 }
 
 interface LoginBody {
@@ -99,7 +107,11 @@ function validateUsername(username: string): string | null {
  * POST /api/auth/signup
  * Create a new user account
  */
-export async function handleSignup(request: Request, env: Env): Promise<Response> {
+export async function handleSignup(
+  request: Request,
+  env: Env,
+  ctx?: ExecutionContext,
+): Promise<Response> {
   let body: SignupBody;
   try {
     body = await request.json() as SignupBody;
@@ -107,11 +119,19 @@ export async function handleSignup(request: Request, env: Env): Promise<Response
     return Response.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
 
-  const { email, password, username, turnstileToken } = body;
+  const { email, password, username, turnstileToken, acceptedTerms, confirmedAge, policyVersion } = body;
 
   // Validate inputs
   if (!email || !password || !username) {
     return Response.json({ error: 'Email, password, and username are required' }, { status: 400 });
+  }
+
+  if (acceptedTerms === false) {
+    return Response.json({ error: 'You must accept the Terms of Service and Privacy Policy' }, { status: 400 });
+  }
+
+  if (confirmedAge === false) {
+    return Response.json({ error: 'You must be at least 13 years old to create an account' }, { status: 400 });
   }
 
   // Turnstile verification — no-op when TURNSTILE_SECRET is unset (dev mode).
@@ -211,6 +231,11 @@ export async function handleSignup(request: Request, env: Env): Promise<Response
       return Response.json({ error: 'Signup failed. Please try again.' }, { status: 500 });
     }
 
+    const acceptedPolicyVersion =
+      typeof policyVersion === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(policyVersion)
+        ? policyVersion
+        : CURRENT_POLICY_VERSION;
+
     // Create user record
     const userRecord: UserRecord = {
       uid,
@@ -220,6 +245,15 @@ export async function handleSignup(request: Request, env: Env): Promise<Response
       createdAt: now,
       recoveryCodesHashed,
       recoveryCodesGeneratedAt: now,
+      ...(acceptedTerms === true
+        ? {
+            tosAcceptedAt: now,
+            tosVersionAccepted: acceptedPolicyVersion,
+            privacyAcceptedAt: now,
+            privacyVersionAccepted: acceptedPolicyVersion,
+          }
+        : {}),
+      ...(confirmedAge === true ? { ageConfirmedAt: now } : {}),
     };
 
     // Store user data in KV
@@ -286,17 +320,15 @@ export async function handleSignup(request: Request, env: Env): Promise<Response
         textContent: `Welcome to EternalOS!
 
 • Double-click items to open them
-• Drag files here to upload
-• Right-click for options
-• Right-click the desktop → Change Wallpaper
+• Drag files here to upload (photos, Markdown, audio, video, PDFs)
+• Right-click the desktop to add folders, notes, links, stickers, or widgets
+• Everything you create starts private — open Get Info to publish items
 
-✦ Meet Ask Eternal (Special → Ask Eternal…)
-  Your assistant can build apps, change their data and
-  tidy your desktop. You see every change before it
-  happens and can undo it after. Open it and click
-  "Try the 30-second demo".
+✦ Make it yours (Special → Appearance…)
+  Pick themes, generate palettes from your wallpaper or any color,
+  turn on frosted glass or tiling layouts, and browse packs in Bazaar.
 
-Your page: eternalos.app/@${normalizedUsername}
+Your page: eternalos.me/@${normalizedUsername}
 
 Happy computing! — EternalOS`,
       },
@@ -382,9 +414,10 @@ Try saying:
       // Desk Assistant widget is already handled separately
     ];
 
-    // Create each default item
+    // Create each default item via /items-internal so the Getting Started
+    // folder keeps its pre-generated ID and its child items reference it cleanly.
     for (const item of defaultItems) {
-      await stub.fetch(new Request('http://internal/items', {
+      await stub.fetch(new Request('http://internal/items-internal', {
         method: 'POST',
         body: JSON.stringify(item),
       }));
@@ -419,6 +452,7 @@ Try saying:
   try {
     await env.AUTH_KV.put(`session:${token}`, JSON.stringify(sessionRecord), {
       expirationTtl: accessExpiry,
+      metadata: { uid },
     });
   } catch (e) {
     console.error('Signup: store session failed:', e);
@@ -437,14 +471,17 @@ Try saying:
   try {
     await env.AUTH_KV.put(`refresh:${refreshToken}`, JSON.stringify(refreshData), {
       expirationTtl: refreshExpiry,
+      metadata: { uid },
     });
   } catch (e) {
     console.error('Signup: store refresh token failed:', e);
     return Response.json({ error: 'Signup failed. Please try again.' }, { status: 500 });
   }
 
-  // Send verification email on signup (non-blocking)
-  if (env.RESEND_API_KEY && env.FROM_EMAIL) {
+  // Send verification email on signup without delaying the response.
+  // ctx.waitUntil keeps the worker alive until the send finishes (a floating
+  // promise can be cut off once the response is returned).
+  if ((env.SEND_EMAIL || env.RESEND_API_KEY) && env.FROM_EMAIL) {
     const verifyToken = crypto.randomUUID() + '-' + crypto.randomUUID();
     const verifyTtlSeconds = 24 * 60 * 60;
     const verificationRecord: EmailVerificationRecord = {
@@ -453,7 +490,7 @@ Try saying:
       createdAt: now,
       expiresAt: now + (verifyTtlSeconds * 1000),
     };
-    env.AUTH_KV.put(`verify:${verifyToken}`, JSON.stringify(verificationRecord), {
+    const verifyEmailWork = env.AUTH_KV.put(`verify:${verifyToken}`, JSON.stringify(verificationRecord), {
       expirationTtl: verifyTtlSeconds,
     }).then(() => {
       const appUrl = env.APP_URL || 'https://eternalos.app';
@@ -466,6 +503,7 @@ Try saying:
         text,
       });
     }).catch((err) => console.error('Failed to send verification email:', err));
+    ctx?.waitUntil(verifyEmailWork);
   }
 
     return Response.json({
@@ -611,6 +649,7 @@ export async function handleLogin(request: Request, env: Env): Promise<Response>
   try {
     await env.AUTH_KV.put(`session:${token}`, JSON.stringify(sessionRecord), {
       expirationTtl: accessExpiry,
+      metadata: { uid: userRecord.uid },
     });
   } catch (sessionError) {
     console.error('Session storage error:', sessionError);
@@ -629,6 +668,7 @@ export async function handleLogin(request: Request, env: Env): Promise<Response>
   try {
     await env.AUTH_KV.put(`refresh:${refreshToken}`, JSON.stringify(refreshData), {
       expirationTtl: refreshExpiry,
+      metadata: { uid: userRecord.uid },
     });
   } catch (refreshError) {
     console.error('Refresh token storage error:', refreshError);
@@ -792,32 +832,45 @@ export async function handleRefreshToken(request: Request, env: Env): Promise<Re
   // Check if password was changed after refresh token was issued.
   // Uses issuedAt from the refresh token record directly — does NOT depend
   // on the access token session existing (which expires after 15 min).
+  //
+  // SECURITY: the account must also still exist and be active. A missing uid
+  // index or user record (e.g. after a hard-delete purge) means 401 — a
+  // leftover refresh token must never mint a session for a purged account.
+  let user: UserRecord | null = null;
   const uidIndexJson = await env.AUTH_KV.get(`uid:${refreshData.uid}`);
   if (uidIndexJson) {
-    const { email } = JSON.parse(uidIndexJson) as { email: string };
-    const userJson = await env.AUTH_KV.get(`user:${email}`);
-    if (userJson) {
-      const user = JSON.parse(userJson) as UserRecord;
-      // Use refresh token's own issuedAt (reliable), fall back to old session check
-      const tokenIssuedAt = refreshData.issuedAt;
-      if (tokenIssuedAt && user.passwordChangedAt && tokenIssuedAt < user.passwordChangedAt) {
-        // Password was changed after this refresh token was issued — invalidate
+    try {
+      const { email } = JSON.parse(uidIndexJson) as { email: string };
+      const userJson = await env.AUTH_KV.get(`user:${email}`);
+      if (userJson) user = JSON.parse(userJson) as UserRecord;
+    } catch {
+      user = null;
+    }
+  }
+  if (!user || (user.uid && user.uid !== refreshData.uid) || user.deletedAt) {
+    await env.AUTH_KV.delete(`refresh:${refreshToken}`);
+    await env.AUTH_KV.delete(`session:${refreshData.accessToken}`);
+    return Response.json({ error: 'Invalid or expired refresh token' }, { status: 401 });
+  }
+
+  // Use refresh token's own issuedAt (reliable), fall back to old session check
+  const tokenIssuedAt = refreshData.issuedAt;
+  if (tokenIssuedAt && user.passwordChangedAt && tokenIssuedAt < user.passwordChangedAt) {
+    // Password was changed after this refresh token was issued — invalidate
+    await env.AUTH_KV.delete(`refresh:${refreshToken}`);
+    await env.AUTH_KV.delete(`session:${refreshData.accessToken}`);
+    return Response.json({ error: 'Session invalidated due to password change' }, { status: 401 });
+  }
+
+  // Fallback for old refresh tokens that don't have issuedAt yet
+  if (!tokenIssuedAt && user.passwordChangedAt) {
+    const oldSessionJson = await env.AUTH_KV.get(`session:${refreshData.accessToken}`);
+    if (oldSessionJson) {
+      const oldSession = JSON.parse(oldSessionJson) as SessionRecord;
+      if (oldSession.issuedAt < user.passwordChangedAt) {
         await env.AUTH_KV.delete(`refresh:${refreshToken}`);
         await env.AUTH_KV.delete(`session:${refreshData.accessToken}`);
         return Response.json({ error: 'Session invalidated due to password change' }, { status: 401 });
-      }
-
-      // Fallback for old refresh tokens that don't have issuedAt yet
-      if (!tokenIssuedAt && user.passwordChangedAt) {
-        const oldSessionJson = await env.AUTH_KV.get(`session:${refreshData.accessToken}`);
-        if (oldSessionJson) {
-          const oldSession = JSON.parse(oldSessionJson) as SessionRecord;
-          if (oldSession.issuedAt < user.passwordChangedAt) {
-            await env.AUTH_KV.delete(`refresh:${refreshToken}`);
-            await env.AUTH_KV.delete(`session:${refreshData.accessToken}`);
-            return Response.json({ error: 'Session invalidated due to password change' }, { status: 401 });
-          }
-        }
       }
     }
   }
@@ -847,6 +900,7 @@ export async function handleRefreshToken(request: Request, env: Env): Promise<Re
   const consumedData = { ...refreshData, consumed: true };
   await env.AUTH_KV.put(`refresh:${refreshToken}`, JSON.stringify(consumedData), {
     expirationTtl: 60, // Keep for 60s to detect concurrent reuse, then auto-expire
+    metadata: { uid: refreshData.uid },
   });
   // Delete old access token session
   await env.AUTH_KV.delete(`session:${refreshData.accessToken}`);
@@ -869,6 +923,7 @@ export async function handleRefreshToken(request: Request, env: Env): Promise<Re
   };
   await env.AUTH_KV.put(`session:${newAccessToken}`, JSON.stringify(sessionRecord), {
     expirationTtl: accessExpiry,
+    metadata: { uid: refreshData.uid },
   });
 
   // Store new refresh token (includes familyId for reuse detection)
@@ -882,6 +937,7 @@ export async function handleRefreshToken(request: Request, env: Env): Promise<Re
   };
   await env.AUTH_KV.put(`refresh:${newRefreshToken}`, JSON.stringify(newRefreshData), {
     expirationTtl: refreshExpiry,
+    metadata: { uid: refreshData.uid },
   });
 
   return Response.json({
@@ -893,13 +949,19 @@ export async function handleRefreshToken(request: Request, env: Env): Promise<Re
 
 interface ForgotPasswordBody {
   email: string;
+  /** Optional Turnstile token; verifier is no-op when TURNSTILE_SECRET is unset. */
+  turnstileToken?: string;
 }
 
 /**
  * POST /api/auth/forgot-password
  * Request a password reset token
  */
-export async function handleForgotPassword(request: Request, env: Env): Promise<Response> {
+export async function handleForgotPassword(
+  request: Request,
+  env: Env,
+  ctx?: ExecutionContext,
+): Promise<Response> {
   let body: ForgotPasswordBody;
   try {
     body = await request.json() as ForgotPasswordBody;
@@ -907,10 +969,20 @@ export async function handleForgotPassword(request: Request, env: Env): Promise<
     return Response.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
 
-  const { email } = body;
+  const { email, turnstileToken } = body;
 
   if (!email) {
     return Response.json({ error: 'Email is required' }, { status: 400 });
+  }
+
+  // Turnstile verification — bypassed only when TURNSTILE_SECRET is unset in dev mode.
+  // Protects the outbound email reset channel from distributed spraying.
+  const turnstileOk = await verifyTurnstile(request, env, {
+    token: turnstileToken,
+    expectedAction: 'forgot-password',
+  });
+  if (!turnstileOk) {
+    return Response.json({ error: 'CAPTCHA verification failed. Please try again.' }, { status: 400 });
   }
 
   if (!validateEmail(email)) {
@@ -918,95 +990,92 @@ export async function handleForgotPassword(request: Request, env: Env): Promise<
   }
 
   const normalizedEmail = sanitizeEmail(email);
+  const isDev = env.ENVIRONMENT === 'development';
+  const genericResponse = {
+    success: true,
+    message: 'If an account with that email exists, a reset link has been generated.',
+  };
 
-  // SECURITY: Per-address email rate limit — max 3 reset emails per hour
-  // Prevents email bombing and abuse of the email-sending endpoint
+  // SECURITY: Always return the same response, after the same work, whether
+  // or not the email belongs to an account (no enumeration by body OR by
+  // timing). The request path does only the two reads every request does;
+  // everything that happens only for a real account (rate-limit write, reset
+  // token, email send) runs after the response via ctx.waitUntil.
+  //
+  // Per-address email rate limit — max 3 reset emails per hour. Prevents
+  // email bombing and abuse of the email-sending endpoint.
   const emailRateLimitKey = `email-ratelimit:${normalizedEmail}`;
-  const emailRateData = await env.AUTH_KV.get<number[]>(emailRateLimitKey, 'json');
+  const [emailRateData, userJson] = await Promise.all([
+    env.AUTH_KV.get<number[]>(emailRateLimitKey, 'json'),
+    env.AUTH_KV.get(`user:${normalizedEmail}`),
+  ]);
   const oneHourAgo = Date.now() - 60 * 60 * 1000;
   const recentSends = (emailRateData || []).filter(ts => ts > oneHourAgo);
-  if (recentSends.length >= 3) {
-    // Still return success to prevent email enumeration
-    return Response.json({
-      success: true,
-      message: 'If an account with that email exists, a reset link has been generated.',
-    });
+  if (recentSends.length >= 3 || !userJson) {
+    return Response.json(genericResponse);
   }
-
-  // Look up user by email
-  const userJson = await env.AUTH_KV.get(`user:${normalizedEmail}`);
-
-  // Always return success to prevent email enumeration attacks
-  // Even if user doesn't exist, we return the same response
-  if (!userJson) {
-    return Response.json({
-      success: true,
-      message: 'If an account with that email exists, a reset link has been generated.',
-    });
-  }
-
-  // Track the email send
-  recentSends.push(Date.now());
-  await env.AUTH_KV.put(emailRateLimitKey, JSON.stringify(recentSends), { expirationTtl: 3600 });
 
   const userRecord = JSON.parse(userJson) as UserRecord;
 
-  // OAuth-only users have no password — silently return success
-  // (consistent with the non-enumeration pattern above)
-  if (!userRecord.passwordHash && userRecord.oauthProviders?.length) {
-    return Response.json({
-      success: true,
-      message: 'If an account with that email exists, a reset link has been generated.',
-    });
-  }
-
   // Generate a secure reset token
   const resetToken = crypto.randomUUID() + '-' + crypto.randomUUID();
-  const now = Date.now();
-  const ttlSeconds = 60 * 60; // 1 hour TTL
-
-  const resetRecord: PasswordResetRecord = {
-    uid: userRecord.uid,
-    email: normalizedEmail,
-    createdAt: now,
-    expiresAt: now + (ttlSeconds * 1000),
-  };
-
-  // Store reset token in KV with TTL
-  await env.AUTH_KV.put(`reset:${resetToken}`, JSON.stringify(resetRecord), {
-    expirationTtl: ttlSeconds,
-  });
-
-  // Build the reset URL
   const appUrl = env.APP_URL || 'https://eternalos.app';
   const resetUrl = `${appUrl}/reset-password?token=${resetToken}`;
+  // OAuth-only users have no password — no reset link (same response).
+  const isOAuthOnly = !userRecord.passwordHash && !!userRecord.oauthProviders?.length;
 
-  const isDev = env.ENVIRONMENT === 'development';
+  const work = (async () => {
+    // Track the email send
+    recentSends.push(Date.now());
+    await env.AUTH_KV.put(emailRateLimitKey, JSON.stringify(recentSends), { expirationTtl: 3600 });
+    if (isOAuthOnly) return;
 
-  // Send password reset email — sendEmail() picks CF binding or Resend automatically
-  const emailConfigured = (env.SEND_EMAIL || env.RESEND_API_KEY) && env.FROM_EMAIL;
-  if (emailConfigured) {
-    const { html, text } = getPasswordResetEmail(resetUrl, userRecord.username);
-    const sent = await sendEmail(env, {
-      to: normalizedEmail,
-      subject: 'Reset your EternalOS password',
-      html,
-      text,
+    const now = Date.now();
+    const ttlSeconds = 60 * 60; // 1 hour TTL
+    const resetRecord: PasswordResetRecord = {
+      uid: userRecord.uid,
+      email: normalizedEmail,
+      createdAt: now,
+      expiresAt: now + (ttlSeconds * 1000),
+    };
+
+    // Store reset token in KV with TTL
+    await env.AUTH_KV.put(`reset:${resetToken}`, JSON.stringify(resetRecord), {
+      expirationTtl: ttlSeconds,
     });
 
-    if (!sent) {
-      console.error(`Failed to send password reset email to ${normalizedEmail}`);
+    // Send password reset email — sendEmail() picks CF binding or Resend automatically
+    const emailConfigured = (env.SEND_EMAIL || env.RESEND_API_KEY) && env.FROM_EMAIL;
+    if (emailConfigured) {
+      const { html, text } = getPasswordResetEmail(resetUrl, userRecord.username);
+      const sent = await sendEmail(env, {
+        to: normalizedEmail,
+        subject: 'Reset your EternalOS password',
+        html,
+        text,
+      });
+
+      if (!sent) {
+        console.error('Failed to send password reset email');
+      }
+    } else if (isDev) {
+      // In development without email configured, log the reset URL
+      console.log(`[DEV] Password reset URL: ${resetUrl}`);
     }
-  } else if (isDev) {
-    // In development without email configured, log the reset URL
-    console.log(`[DEV] Password reset URL: ${resetUrl}`);
+  })().catch((err) => console.error('Password reset background work failed:', err));
+
+  if (!isDev) {
+    ctx?.waitUntil(work);
+    return Response.json(genericResponse);
   }
 
+  // Development only: the response carries the reset token (so local flows
+  // and tests can use it right away), so wait for it to be stored first.
+  // Production never returns the token and never waits.
+  await work;
   return Response.json({
-    success: true,
-    message: 'If an account with that email exists, a reset link has been generated.',
-    // Only include token in development mode — NEVER in production
-    ...(isDev ? { resetToken, resetUrl } : {}),
+    ...genericResponse,
+    ...(isOAuthOnly ? {} : { resetToken, resetUrl }),
   });
 }
 
@@ -1173,6 +1242,7 @@ export async function handleChangePassword(request: Request, env: Env, auth: Aut
 
   await env.AUTH_KV.put(`session:${token}`, JSON.stringify(sessionRecord), {
     expirationTtl: accessExpiry,
+    metadata: { uid: auth.uid },
   });
 
   await env.AUTH_KV.put(`refresh:${refreshToken}`, JSON.stringify({
@@ -1183,6 +1253,7 @@ export async function handleChangePassword(request: Request, env: Env, auth: Aut
     issuedAt: now,
   }), {
     expirationTtl: refreshExpiry,
+    metadata: { uid: auth.uid },
   });
 
   return Response.json({
@@ -1205,7 +1276,12 @@ interface ChangeUsernameBody {
  * POST /api/auth/change-username
  * Change username for authenticated user (requires password confirmation)
  */
-export async function handleChangeUsername(request: Request, env: Env, auth: AuthContext): Promise<Response> {
+export async function handleChangeUsername(
+  request: Request,
+  env: Env,
+  auth: AuthContext,
+  ctx?: ExecutionContext,
+): Promise<Response> {
   let body: ChangeUsernameBody;
   try {
     body = await request.json() as ChangeUsernameBody;
@@ -1320,6 +1396,7 @@ export async function handleChangeUsername(request: Request, env: Env, auth: Aut
 
     await env.AUTH_KV.put(`session:${token}`, JSON.stringify(sessionRecord), {
       expirationTtl: accessExpiry,
+      metadata: { uid: auth.uid },
     });
 
     await env.AUTH_KV.put(`refresh:${refreshToken}`, JSON.stringify({
@@ -1330,17 +1407,20 @@ export async function handleChangeUsername(request: Request, env: Env, auth: Aut
       issuedAt: now,
     }), {
       expirationTtl: refreshExpiry,
+      metadata: { uid: auth.uid },
     });
 
-    // Send notification email (non-blocking) — sendEmail picks CF or Resend
+    // Send notification email without delaying the response (waitUntil keeps
+    // the worker alive until it finishes) — sendEmail picks CF or Resend
     if ((env.SEND_EMAIL || env.RESEND_API_KEY) && env.FROM_EMAIL) {
       const { html, text } = getUsernameChangeEmail(oldUsername, normalizedNewUsername);
-      sendEmail(env, {
+      const notifyWork = sendEmail(env, {
         to: email,
         subject: 'Your EternalOS username has been changed',
         html,
         text,
       }).catch((err) => console.error('Failed to send username change email:', err));
+      ctx?.waitUntil(notifyWork);
     }
 
     return Response.json({
@@ -1426,7 +1506,7 @@ export async function handleSendVerification(request: Request, env: Env, auth: A
     });
 
     if (!sent) {
-      console.error(`Failed to send verification email to ${email}`);
+      console.error('Failed to send verification email');
     }
   } else if (isDev) {
     console.log(`[DEV] Email verification URL: ${verifyUrl}`);
@@ -1646,83 +1726,130 @@ export async function handleGoogleCallback(request: Request, env: Env): Promise<
         await env.AUTH_KV.put(`oauth:google:${googleUser.id}`, JSON.stringify({ uid: userRecord.uid }));
       }
     } else {
-      // New user via Google OAuth — create account
-      isNewUser = true;
-      const uid = crypto.randomUUID();
-
-      // Generate username from Google name
-      let baseUsername = (googleUser.given_name || googleUser.name || 'user')
-        .toLowerCase()
-        .replace(/[^a-z0-9_]/g, '')
-        .slice(0, 15);
-      if (baseUsername.length < 3) baseUsername = 'user';
-
-      // Ensure uniqueness
-      let username = baseUsername;
-      let suffix = 1;
-      while (await env.AUTH_KV.get(`username:${username}`)) {
-        username = `${baseUsername}${suffix}`;
-        suffix++;
-        if (suffix > 100) {
-          username = `user_${crypto.randomUUID().slice(0, 8)}`;
-          break;
-        }
+      // New user via Google OAuth — create account.
+      // SECURITY: Serialize email + username claim via AuthCoordinator locks
+      // (matching regular signup / username change) so concurrent OAuth or
+      // password signups cannot race on the same email or username.
+      const LOCK_TTL_SECONDS = 60;
+      const lockValue = crypto.randomUUID();
+      const emailLockResource = `signup:email:${normalizedEmail}`;
+      if (!await claimAuthLock(env, emailLockResource, lockValue, LOCK_TTL_SECONDS)) {
+        return Response.json({ error: 'Signup in progress for this email. Please try again.' }, { status: 409 });
       }
 
-      const oauthProvider: OAuthProvider = {
-        provider: 'google',
-        providerId: googleUser.id,
-        connectedAt: now,
-        email: normalizedEmail,
-      };
+      let usernameLockResource: string | null = null;
+      try {
+        // Re-check email under lock in case a concurrent signup just completed.
+        if (await env.AUTH_KV.get(`user:${normalizedEmail}`)) {
+          return Response.json({ error: 'Signup in progress for this email. Please try again.' }, { status: 409 });
+        }
 
-      userRecord = {
-        uid,
-        email: normalizedEmail,
-        // No passwordHash — OAuth-only account
-        username,
-        createdAt: now,
-        emailVerified: true,
-        emailVerifiedAt: now,
-        oauthProviders: [oauthProvider],
-      };
+        isNewUser = true;
+        const uid = crypto.randomUUID();
 
-      // Store user data
-      await env.AUTH_KV.put(`user:${normalizedEmail}`, JSON.stringify(userRecord));
-      await env.AUTH_KV.put(`username:${username}`, JSON.stringify({ uid }));
-      await env.AUTH_KV.put(`uid:${uid}`, JSON.stringify({ email: normalizedEmail }));
-      await env.AUTH_KV.put(`oauth:google:${googleUser.id}`, JSON.stringify({ uid }));
-      await env.AUTH_KV.put(`user_index:${uid}`, normalizedEmail);
+        // Generate username from Google name
+        let baseUsername = (googleUser.given_name || googleUser.name || 'user')
+          .toLowerCase()
+          .replace(/[^a-z0-9_]/g, '')
+          .slice(0, 15);
+        if (baseUsername.length < 3) baseUsername = 'user';
 
-      // Initialize Durable Object with profile and default items
-      const doId = env.USER_DESKTOP.idFromName(uid);
-      const stub = env.USER_DESKTOP.get(doId);
+        // Ensure uniqueness atomically under AuthCoordinator username lock
+        let username = '';
+        for (let suffix = 0; suffix <= 101; suffix++) {
+          const candidate = suffix === 0
+            ? baseUsername
+            : suffix <= 100
+              ? `${baseUsername}${suffix}`
+              : `user_${crypto.randomUUID().slice(0, 8)}`;
 
-      const displayName = googleUser.name || username;
-      await stub.fetch(new Request('http://internal/profile', {
-        method: 'POST',
-        body: JSON.stringify({
+          if (await env.AUTH_KV.get(`username:${candidate}`)) {
+            continue;
+          }
+
+          const candidateLock = `signup:username:${candidate}`;
+          if (!await claimAuthLock(env, candidateLock, lockValue, LOCK_TTL_SECONDS)) {
+            continue;
+          }
+
+          // Double-check KV after acquiring the lock
+          if (await env.AUTH_KV.get(`username:${candidate}`)) {
+            await releaseAuthLock(env, candidateLock, lockValue).catch(() => {});
+            continue;
+          }
+
+          username = candidate;
+          usernameLockResource = candidateLock;
+          break;
+        }
+
+        if (!username || !usernameLockResource) {
+          return Response.json({ error: 'Unable to claim a username. Please try again.' }, { status: 409 });
+        }
+
+        const oauthProvider: OAuthProvider = {
+          provider: 'google',
+          providerId: googleUser.id,
+          connectedAt: now,
+          email: normalizedEmail,
+        };
+
+        userRecord = {
           uid,
+          email: normalizedEmail,
+          // No passwordHash — OAuth-only account
           username,
-          displayName,
-          wallpaper: 'default',
           createdAt: now,
-          isNewUser: true,
-        }),
-      }));
+          emailVerified: true,
+          emailVerifiedAt: now,
+          oauthProviders: [oauthProvider],
+        };
 
-      // Create a default welcome item
-      await stub.fetch(new Request('http://internal/items', {
-        method: 'POST',
-        body: JSON.stringify({
-          type: 'text',
-          name: 'Welcome.txt',
-          parentId: null,
-          position: { x: 0, y: 0 },
-          isPublic: true,
-          textContent: `Welcome to EternalOS, ${displayName}!\n\nYour personal desktop is ready.\n\n• Double-click items to open them\n• Right-click for context menus\n• Drop files to upload\n• Special menu → Appearance for customization\n\nYour public URL: eternalos.app/@${username}`,
-        }),
-      }));
+        // Store user data
+        await env.AUTH_KV.put(`user:${normalizedEmail}`, JSON.stringify(userRecord));
+        await env.AUTH_KV.put(`username:${username}`, JSON.stringify({ uid }));
+        await env.AUTH_KV.put(`uid:${uid}`, JSON.stringify({ email: normalizedEmail }));
+        await env.AUTH_KV.put(`oauth:google:${googleUser.id}`, JSON.stringify({ uid }));
+        await env.AUTH_KV.put(`user_index:${uid}`, normalizedEmail);
+
+        // Initialize Durable Object with profile and default items
+        const doId = env.USER_DESKTOP.idFromName(uid);
+        const stub = env.USER_DESKTOP.get(doId);
+
+        const displayName = googleUser.name || username;
+        await stub.fetch(new Request('http://internal/profile', {
+          method: 'POST',
+          body: JSON.stringify({
+            uid,
+            username,
+            displayName,
+            wallpaper: 'default',
+            createdAt: now,
+            isNewUser: true,
+          }),
+        }));
+
+        // Create a default welcome item
+        await stub.fetch(new Request('http://internal/items', {
+          method: 'POST',
+          body: JSON.stringify({
+            type: 'text',
+            name: 'Welcome.txt',
+            parentId: null,
+            position: { x: 0, y: 0 },
+            isPublic: true,
+            textContent: `Welcome to EternalOS, ${displayName}!\n\nYour personal desktop is ready.\n\n• Double-click items to open them\n• Right-click for context menus\n• Drop files to upload\n• Special menu → Appearance for customization\n\nYour public URL: eternalos.app/@${username}`,
+          }),
+        }));
+      } finally {
+        const releases: Promise<unknown>[] = [
+          releaseAuthLock(env, emailLockResource, lockValue).catch(() => {}),
+        ];
+        if (usernameLockResource) {
+          releases.push(releaseAuthLock(env, usernameLockResource, lockValue).catch(() => {}));
+        }
+        await Promise.all(releases);
+      }
     }
   }
 
@@ -1780,6 +1907,7 @@ export async function handleGoogleCallback(request: Request, env: Env): Promise<
 
   await env.AUTH_KV.put(`session:${token}`, JSON.stringify(sessionRecord), {
     expirationTtl: accessExpiry,
+    metadata: { uid: userRecord.uid },
   });
 
   await env.AUTH_KV.put(`refresh:${refreshTokenValue}`, JSON.stringify({
@@ -1790,6 +1918,7 @@ export async function handleGoogleCallback(request: Request, env: Env): Promise<
     issuedAt: now,
   }), {
     expirationTtl: refreshExpiry,
+    metadata: { uid: userRecord.uid },
   });
 
   return Response.json({
@@ -2139,6 +2268,7 @@ export async function handleUseRecoveryCode(request: Request, env: Env): Promise
 
   await env.AUTH_KV.put(`session:${token}`, JSON.stringify(sessionRecord), {
     expirationTtl: accessExpiry,
+    metadata: { uid: user.uid },
   });
 
   await env.AUTH_KV.put(`refresh:${refreshToken}`, JSON.stringify({
@@ -2147,7 +2277,7 @@ export async function handleUseRecoveryCode(request: Request, env: Env): Promise
     accessToken: token,
     expiresAt: now + refreshExpiry * 1000,
     issuedAt: now,
-  }), { expirationTtl: refreshExpiry });
+  }), { expirationTtl: refreshExpiry, metadata: { uid: user.uid } });
 
   return Response.json({
     success: true,

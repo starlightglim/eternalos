@@ -60,6 +60,23 @@ describe('compileTokensToCSS — CSS variables', () => {
   });
 });
 
+describe('compileTokensToCSS — numeric CSS variable units', () => {
+  test('appends px units so --menu-bar-height and --icon-size produce valid CSS lengths', () => {
+    const { cssVars } = compileTokensToCSS({
+      'menuBar.height': 26,
+      'window.titleBar.height': 28,
+      'window.border.width': 3,
+      'icon.size': 42,
+      'icon.labelSize': 11,
+    });
+    expect(cssVars.get('--menu-bar-height')).toBe('26px');
+    expect(cssVars.get('--eos-titlebar-height')).toBe('28px');
+    expect(cssVars.get('--eos-window-border-width')).toBe('3px');
+    expect(cssVars.get('--icon-size')).toBe('42px');
+    expect(cssVars.get('--eos-icon-label-size')).toBe('11px');
+  });
+});
+
 describe('compileTokensToCSS — body styles (font smoothing)', () => {
   test('enabled → antialiased', () => {
     const { bodyStyles } = compileTokensToCSS({ 'typography.fontSmoothing': true });
@@ -102,6 +119,134 @@ describe('compileTokensToCSS — title bar', () => {
     expect(joined).toContain('.user-desktop [eos-part="titlebar"]');
     expect(joined).toContain('background: #222222;');
     expect(joined).toContain('.user-desktop [eos-part="title"] { color: #ffffff; }');
+  });
+
+  test('does not clobber gradient or sprite title bars with titleBar.background', () => {
+    const grad = compileTokensToCSS(
+      {
+        'window.titleBar.background': '#222222',
+        'window.titleBar.gradientStart': '#4080C0',
+        'window.titleBar.gradientEnd': '#1A3050',
+      },
+      { 'window.titleBar': 'gradient' }
+    );
+    expect(grad.rules.join('\n')).not.toContain('background: #222222;');
+
+    const sprite = compileTokensToCSS(
+      {
+        'window.titleBar.background': '#222222',
+        'titlebar.sprite.url': '/api/css-assets/u1/a1/tb.png',
+      },
+      { 'window.titleBar': 'sprite' }
+    );
+    expect(sprite.rules.join('\n')).not.toContain('background: #222222;');
+  });
+
+  test('compiles stripes toggle and title text shadow explicitly', () => {
+    const off = compileTokensToCSS({ 'window.titleBar.stripes': false });
+    expect(off.rules.join('\n')).toContain('.user-desktop .titleBarStripes { display: none; }');
+    expect(off.rules.join('\n')).toContain('.user-desktop .titleText { background: transparent; }');
+
+    const on = compileTokensToCSS({
+      'window.titleBar.stripes': true,
+      'window.titleBar.textShadow': '0 1px 2px rgba(0,0,0,0.5)',
+    });
+    expect(on.rules.join('\n')).toContain('.user-desktop .titleBarStripes { display: block; opacity: 0.45; }');
+    expect(on.rules.join('\n')).toContain('text-shadow: 0 1px 2px rgba(0,0,0,0.5);');
+  });
+});
+
+describe('compileTokensToCSS — rounded corners and corner stickers', () => {
+  test('clips rounded corners on .windowInner instead of .window so stickers overhang cleanly', () => {
+    const { rules, cssVars } = compileTokensToCSS({
+      'window.border.radius': 12,
+      'window.sticker': 'builtin:kitty',
+    });
+    const joined = rules.join('\n');
+    expect(cssVars.get('--eos-window-inner-radius')).toBe('11px');
+    expect(joined).toContain('.user-desktop .windowInner { border-radius: 11px; overflow: hidden; }');
+    expect(joined).not.toContain('.user-desktop .window { border-radius: 12px; overflow: hidden;');
+    expect(joined).toContain('.user-desktop .window[data-has-sticker="true"] { overflow: visible !important; }');
+  });
+
+  test('decorative repeating frame flattens inner radius and shifts sticker outward', () => {
+    const { rules } = compileTokensToCSS({
+      'window.border.radius': 14,
+      'window.frame.pattern': 'hearts',
+      'window.frame.width': 16,
+      'window.sticker': 'builtin:bow',
+    });
+    const joined = rules.join('\n');
+    expect(joined).toContain('border-radius: 0 !important;');
+    expect(joined).toContain('--eos-sticker-offset: -25px;');
+    expect(joined).toContain('.windowInner, .user-desktop .window:not([data-frameless]) .titleBar { border-radius: 0 !important; }');
+  });
+});
+
+describe('compileTokensToCSS — cross-feature composition matrix', () => {
+  test('title bar motif layers on ::before so gradient title bars stay intact without invalid color-mix', () => {
+    const { rules } = compileTokensToCSS(
+      {
+        'window.titleBar.gradientStart': '#FF4D8D',
+        'window.titleBar.gradientEnd': '#4F46E5',
+        'window.titleBar.motif': 'hearts',
+      },
+      { 'window.titleBar': 'gradient' }
+    );
+    const joined = rules.join('\n');
+    expect(joined).toContain('.user-desktop [eos-part="titlebar"]::before');
+    expect(joined).not.toContain('.user-desktop [eos-part="titlebar"] { background-image:');
+    expect(joined).toContain('color-mix(in srgb, #FF4D8D 76%, transparent)');
+  });
+
+  test('explicit closeButton.shape is not overridden by controls.borderRadius', () => {
+    const { rules } = compileTokensToCSS({
+      'controls.borderRadius': 14,
+      'window.closeButton.shape': 'square',
+    });
+    const joined = rules.join('\n');
+    expect(joined).toContain('border-radius: 0 !important;');
+    expect(joined).not.toContain('[eos-part="close"], .user-desktop [eos-part="zoom"], .user-desktop [eos-part="collapse"] { border-radius: 14px;');
+  });
+
+  test('frosted glass composes with window.opacity and surface.content without dimming inner text', () => {
+    const { rules } = compileTokensToCSS({
+      'window.backdropBlur': 16,
+      'window.opacity': 70,
+      'surface.content': '#1E1E2E',
+    });
+    const joined = rules.join('\n');
+    expect(joined).toContain('backdrop-filter: blur(16px)');
+    expect(joined).toContain('color-mix(in srgb, #1E1E2E 45%, transparent)');
+    expect(joined).not.toContain('.windowInner { opacity:');
+  });
+
+  test('floating chrome obeys explicit border style and radius 0', () => {
+    const { rules, cssVars } = compileTokensToCSS(
+      {
+        'window.border.style': 'double',
+        'window.border.radius': 0,
+      },
+      { 'window.chrome': 'floating' }
+    );
+    const joined = rules.join('\n');
+    expect(cssVars.get('--eos-window-inner-radius')).toBe('0px');
+    expect(joined).toContain('border-style: double; border-width: var(--eos-window-border-width, 2px);');
+  });
+
+  test('empty string resets omit CSS variables, wallpaper blur isolates behind icons, and floating bar reserves top space', () => {
+    const { cssVars, rules } = compileTokensToCSS({
+      'surface.content': '',
+      'scrollbar.track': '',
+      'desktop.wallpaper.blur': 8,
+      'bar.style': 'floating',
+    });
+    expect(cssVars.has('--eos-surface-content')).toBe(false);
+    expect(cssVars.has('--eos-scrollbar-track')).toBe(false);
+    expect(cssVars.get('--eos-bar-extra-top')).toBe('6px');
+    const joined = rules.join('\n');
+    expect(joined).toContain('.user-desktop { isolation: isolate; }');
+    expect(joined).toContain('position: absolute; inset: 0; pointer-events: none; z-index: -1;');
   });
 });
 
