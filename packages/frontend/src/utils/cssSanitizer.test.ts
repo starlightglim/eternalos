@@ -5,6 +5,7 @@ import {
   scopeCSSToUserDesktop,
   sanitizeCustomCSS,
   validateCustomCSS,
+  inspectCustomCSSRules,
   formatCustomCSS,
   ALLOWED_CSS_URL_PREFIXES,
 } from './cssSanitizer';
@@ -262,5 +263,27 @@ describe('formatCustomCSS', () => {
   test('indents nested blocks consistently with 2 spaces', () => {
     const formatted = formatCustomCSS('.window {\ncolor: red;\n  border: 1px solid #000;\n}');
     expect(formatted).toBe('.window {\n  color: red;\n  border: 1px solid #000;\n}');
+  });
+});
+
+describe('menubar variable cascade & live rule inspection', () => {
+  test('mirrors --eos-menubar-* variables from :root onto .menuBar[eos-name="menubar"]', () => {
+    const out = sanitizeCustomCSS(
+      ':root { --accent: #ff00aa; --eos-menubar-bg: #111; --eos-menubar-text: #fff; }'
+    );
+    expect(out).toContain('.user-desktop { --accent: #ff00aa; --eos-menubar-bg: #111; --eos-menubar-text: #fff; }');
+    expect(out).toContain('.menuBar[eos-name="menubar"] { --eos-menubar-bg: #111; --eos-menubar-text: #fff; }');
+  });
+
+  test('inspectCustomCSSRules strips pseudo-elements and :hover for safe live DOM probing', () => {
+    const rules = inspectCustomCSSRules(`
+      .menu-bar { background: #000; }
+      .desktop-icon:hover::after { content: ""; }
+    `);
+    expect(rules).toHaveLength(2);
+    expect(rules[0].scopedSelector).toBe('.menuBar[eos-name="menubar"]');
+    expect(rules[0].probeSelector).toBe('.menuBar[eos-name="menubar"]');
+    expect(rules[1].scopedSelector).toBe('.user-desktop .desktopIcon:hover::after');
+    expect(rules[1].probeSelector).toBe('.user-desktop .desktopIcon');
   });
 });

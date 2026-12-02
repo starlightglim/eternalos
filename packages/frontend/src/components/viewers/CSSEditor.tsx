@@ -30,16 +30,28 @@ import {
   applyCSSRevertProfile,
 } from '../../stores/appearanceStore';
 import { useWindowStore } from '../../stores/windowStore';
+import { useDesktopStore } from '../../stores/desktopStore';
 import { useCSSPickerStore } from '../../stores/cssPickerStore';
 import {
   MAX_CUSTOM_CSS_BYTES,
   validateCustomCSS,
   formatCustomCSS,
+  sanitizeCustomCSS,
+  inspectCustomCSSRules,
 } from '../../utils/cssSanitizer';
 import { CSS_EDITOR_LOAD_EVENT } from '../../utils/openCSSEditor';
 import { getMenuBarHeight } from '../../utils/layout';
+import { findNextGridPosition } from '../../utils/onboardingPresets';
+import { slugify } from '../../utils/slugify';
 import { useUnsavedGuard } from '../../hooks/useUnsavedGuard';
 import { CSSAssetPanel } from './CSSAssetPanel';
+import { CSSQuickBuilder } from './CSSQuickBuilder';
+import {
+  getCSSAutocompleteContext,
+  getCSSAutocompleteSuggestions,
+  type AutocompleteContext,
+  type AutocompleteItem,
+} from './cssAutocomplete';
 import {
   CSS_SELECTOR_CATALOG,
   CSS_SNIPPETS,
@@ -48,12 +60,13 @@ import {
 } from './cssStudioCatalog';
 import styles from './CSSEditor.module.css';
 
-type DrawerTab = 'snippets' | 'inspect' | 'assets' | 'history';
+type DrawerTab = 'builder' | 'snippets' | 'inspect' | 'assets' | 'history';
 type SaveState = 'idle' | 'unsaved' | 'saving' | 'saved' | 'error';
 
 const DRAWER_TABS: Array<{ id: DrawerTab; label: string }> = [
+  { id: 'builder', label: 'Quick Style' },
   { id: 'snippets', label: 'Snippets' },
-  { id: 'inspect', label: 'Selectors & Vars' },
+  { id: 'inspect', label: 'Inspect & Vars' },
   { id: 'assets', label: 'Assets' },
   { id: 'history', label: 'History' },
 ];
@@ -143,6 +156,10 @@ export function CSSEditor() {
     deactivate: deactivatePicker,
   } = useCSSPickerStore();
 
+  const desktopItems = useDesktopStore((s) => s.items);
+  const addDesktopItem = useDesktopStore((s) => s.addItem);
+  const updateDesktopItem = useDesktopStore((s) => s.updateItem);
+
   const savedCSS = appearance.customCSS ?? '';
 
   // Initialize from an active preview (e.g., opened from a `.css` file or AI preview)
@@ -158,7 +175,13 @@ export function CSSEditor() {
   const [activeDrawer, setActiveDrawer] = useState<DrawerTab | null>(null);
   const [snippetCategory, setSnippetCategory] = useState<SnippetCategory>('all');
   const [inspectQuery, setInspectQuery] = useState('');
+  const [showCompiledCSS, setShowCompiledCSS] = useState(false);
   const [themeVars, setThemeVars] = useState<ResolvedThemeVar[]>(() => readLiveThemeVars());
+
+  // Context-aware autocomplete state
+  const [autocompleteCtx, setAutocompleteCtx] = useState<AutocompleteContext | null>(null);
+  const [autocompleteIdx, setAutocompleteIdx] = useState(0);
+  const [savingDesktopFile, setSavingDesktopFile] = useState(false);
 
   const [saveState, setSaveState] = useState<SaveState>(() =>
     customCSSPreview !== undefined ? 'unsaved' : 'idle'
@@ -202,6 +225,46 @@ export function CSSEditor() {
 
   const validation = useMemo(() => validateCustomCSS(cssInput), [cssInput]);
   const lines = useMemo(() => cssInput.split('\n'), [cssInput]);
+
+  const desktopItemSlugs = useMemo(
+    () =>
+      desktopItems
+        .filter((item) => !item.isTrashed)
+        .map((item) => ({
+          slug: slugify(item.name),
+          name: item.name,
+          type: item.type,
+        }))
+        .filter((entry) => entry.slug.length > 0),
+    [desktopItems]
+  );
+
+  const autocompleteItems = useMemo<AutocompleteItem[]>(() => {
+    if (!autocompleteCtx) return [];
+    return getCSSAutocompleteSuggestions(autocompleteCtx, desktopItemSlugs, themeVars);
+  }, [autocompleteCtx, desktopItemSlugs, themeVars]);
+
+  const compiledCSS = useMemo(() => sanitizeCustomCSS(cssInput), [cssInput]);
+
+  const ruleMatches = useMemo(() => {
+    const inspected = inspectCustomCSSRules(cssInput);
+    if (typeof document === 'undefined') {
+      return inspected.map((r) => ({ ...r, matchCount: -1 }));
+    }
+    return inspected.map((r) => {
+      if (!r.probeSelector) return { ...r, matchCount: 0 };
+      try {
+        return { ...r, matchCount: document.querySelectorAll(r.probeSelector).length };
+      } catch {
+        return { ...r, matchCount: -1 };
+      }
+    });
+  }, [cssInput]);
+
+  const unmatchedRuleCount = useMemo(
+    () => ruleMatches.filter((r) => r.matchCount === 0).length,
+    [ruleMatches]
+  );
 
   const diagnosticsByLine = useMemo(() => {
     const map = new Map<number, 'error' | 'warning'>();
@@ -389,6 +452,67 @@ export function CSSEditor() {
       announce('CSS already formatted');
     }
   }, [announce, cssInput, markDirty]);
+
+  const handleSaveDesktopCSSFile = useCallback(async () => {
+    if (savingDesktopFile) return;
+    setSavingDesktopFile(true);
+    try {
+      const targetName = 'Custom Style.css';
+      const existing = useDesktopStore
+        .getState()
+        .items.find(
+          (item) =>
+            item.type === 'text' &&
+            item.parentId === null &&
+            !item.isTrashed &&
+            item.name.toLowerCase() === targetName.toLowerCase()
+        );
+      if (existing) {
+        await updateDesktopItem(existing.id, { textContent: cssInput });
+        setExternalBanner(`Updated "${existing.name}" on your desktop`);
+        announce(`Updated ${existing.name} on desktop`);
+      } else {
+        const now = Date.now();
+        await addDesktopItem({
+          id: `css-file-${now}`,
+          type: 'text',
+          name: targetName,
+          parentId: null,
+          position: findNextGridPosition(useDesktopStore.getState().items, null),
+          isPublic: false,
+          textContent: cssInput,
+          createdAt: now,
+          updatedAt: now,
+        });
+        setExternalBanner(`Saved "${targetName}" to your desktop`);
+        announce(`Saved ${targetName} to desktop`);
+      }
+    } catch {
+      announce('Failed to save CSS file to desktop');
+    } finally {
+      setSavingDesktopFile(false);
+    }
+  }, [addDesktopItem, announce, cssInput, savingDesktopFile, updateDesktopItem]);
+
+  const applyAutocompleteItem = useCallback(
+    (item: AutocompleteItem) => {
+      const textarea = textareaRef.current;
+      if (!textarea || !autocompleteCtx) return;
+      const start = autocompleteCtx.tokenStart;
+      const end = textarea.selectionEnd;
+      const nextValue = cssInput.slice(0, start) + item.insertText + cssInput.slice(end);
+      const nextPos = start + item.insertText.length;
+      markDirty(nextValue);
+      setAutocompleteCtx(null);
+      setAutocompleteIdx(0);
+      window.setTimeout(() => {
+        textarea.focus();
+        textarea.setSelectionRange(nextPos, nextPos);
+        setCursor(computeCursorLineCol(nextValue, nextPos));
+      }, 0);
+    },
+    [autocompleteCtx, cssInput, markDirty]
+  );
 
   const handleExportCSS = useCallback(() => {
     const blob = new Blob([cssInput], { type: 'text/css;charset=utf-8' });
@@ -588,13 +712,47 @@ export function CSSEditor() {
     [lines]
   );
 
-  // Code editor keyboard ergonomics: Tab, Shift+Tab, Enter auto-indent, ⌘S, ⌘/
+  // Code editor keyboard ergonomics: Autocomplete, Tab, Shift+Tab, Enter auto-indent, ⌘S, ⌘/
   const handleTextareaKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
       const textarea = e.currentTarget;
       const value = textarea.value;
       const start = textarea.selectionStart;
       const end = textarea.selectionEnd;
+
+      // Ctrl + Space → Force open autocomplete suggestions
+      if (e.ctrlKey && e.code === 'Space') {
+        e.preventDefault();
+        setThemeVars(readLiveThemeVars());
+        setAutocompleteCtx(getCSSAutocompleteContext(value, start, true));
+        setAutocompleteIdx(0);
+        return;
+      }
+
+      // Active autocomplete keyboard navigation
+      if (autocompleteCtx && autocompleteItems.length > 0) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          setAutocompleteIdx((i) => (i + 1) % autocompleteItems.length);
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          setAutocompleteIdx((i) => (i - 1 + autocompleteItems.length) % autocompleteItems.length);
+          return;
+        }
+        if (e.key === 'Enter' || e.key === 'Tab') {
+          e.preventDefault();
+          const chosen = autocompleteItems[Math.min(autocompleteIdx, autocompleteItems.length - 1)];
+          if (chosen) applyAutocompleteItem(chosen);
+          return;
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setAutocompleteCtx(null);
+          return;
+        }
+      }
 
       // Cmd/Ctrl + S → Save
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
@@ -722,7 +880,18 @@ export function CSSEditor() {
         }
       }
     },
-    [handleApply, hasUnsavedChanges, isLoading, markDirty, updateCursorFromElement, validation.valid]
+    [
+      applyAutocompleteItem,
+      autocompleteCtx,
+      autocompleteItems,
+      autocompleteIdx,
+      handleApply,
+      hasUnsavedChanges,
+      isLoading,
+      markDirty,
+      updateCursorFromElement,
+      validation.valid,
+    ]
   );
 
   // Roving-tabindex keyboard fallback for role="toolbar" when native focusgroup is unsupported
@@ -901,6 +1070,20 @@ export function CSSEditor() {
           >
             Export
           </button>
+          <button
+            type="button"
+            className={styles.toolBtn}
+            tabIndex={tbTabIndex(4)}
+            aria-disabled={savingDesktopFile || !cssInput ? 'true' : undefined}
+            onClick={() => {
+              if (!savingDesktopFile && cssInput) {
+                void handleSaveDesktopCSSFile();
+              }
+            }}
+            title="Save a copy of this stylesheet as Custom Style.css on your desktop"
+          >
+            {savingDesktopFile ? 'Saving…' : 'To Desktop'}
+          </button>
         </div>
 
         <span role="separator" aria-orientation="vertical" className={styles.toolbarSeparator} />
@@ -910,7 +1093,7 @@ export function CSSEditor() {
             type="button"
             className={styles.liveBtn}
             aria-pressed={livePreview}
-            tabIndex={tbTabIndex(4)}
+            tabIndex={tbTabIndex(5)}
             onClick={() => {
               const next = !livePreview;
               setLivePreview(next);
@@ -925,7 +1108,7 @@ export function CSSEditor() {
             type="button"
             className={styles.toolBtn}
             aria-pressed={isDocked}
-            tabIndex={tbTabIndex(5)}
+            tabIndex={tbTabIndex(6)}
             onClick={toggleDockedDrawer}
             title={isDocked ? 'Restore floating window' : 'Dock to right side so you can watch your desktop update live'}
           >
@@ -993,6 +1176,15 @@ export function CSSEditor() {
           className={styles.drawerPanel}
         >
           <div className={styles.drawerInner}>
+            {activeDrawer === 'builder' && (
+              <CSSQuickBuilder
+                onInsertCSS={(css) => {
+                  insertAtCursor(css, undefined, true);
+                  announce('Added Quick Style rule to stylesheet');
+                }}
+              />
+            )}
+
             {activeDrawer === 'snippets' && (
               <div className={styles.snippetsPane}>
                 <div className={styles.pillRow}>
@@ -1061,7 +1253,51 @@ export function CSSEditor() {
                   >
                     ↻ Refresh
                   </button>
+                  <button
+                    type="button"
+                    className={showCompiledCSS ? styles.miniBtnAccent : styles.miniBtn}
+                    aria-pressed={showCompiledCSS}
+                    onClick={() => setShowCompiledCSS((prev) => !prev)}
+                    title="View exact sanitized & scoped CSS injected into the DOM"
+                  >
+                    Compiled
+                  </button>
                 </div>
+
+                {showCompiledCSS && (
+                  <pre className={styles.historyPreview}>
+                    {compiledCSS || '/* No compiled rules active */'}
+                  </pre>
+                )}
+
+                {ruleMatches.length > 0 && !normalizedQuery && (
+                  <>
+                    <div className={styles.inspectSectionTitle}>
+                      Active Rules ({ruleMatches.length})
+                    </div>
+                    <div className={styles.matchList}>
+                      {ruleMatches.map((rule, idx) => (
+                        <div key={`${rule.selector}-${idx}`} className={styles.matchRow}>
+                          <code className={styles.selectorCode}>{rule.selector}</code>
+                          <span
+                            className={
+                              rule.matchCount === 0
+                                ? styles.matchBadgeZero
+                                : styles.matchBadgeOk
+                            }
+                            title={`Scoped as: ${rule.scopedSelector}`}
+                          >
+                            {rule.matchCount < 0
+                              ? 'checked'
+                              : rule.matchCount === 0
+                                ? '0 matched'
+                                : `${rule.matchCount} matched`}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
 
                 <div className={styles.inspectSectionTitle}>
                   Selectors (click to insert rule block)
@@ -1120,11 +1356,12 @@ export function CSSEditor() {
                           className={styles.miniBtn}
                           onClick={() => {
                             const val = v.value !== 'unset' ? v.value : '#ffffff';
-                            const block = `:root {\n  ${v.name}: ${val};\n}`;
+                            const target = v.name.startsWith('--eos-menubar-') ? '.menu-bar' : ':root';
+                            const block = `${target} {\n  ${v.name}: ${val};\n}`;
                             insertAtCursor(block, undefined, true);
                             announce(`Inserted override for ${v.name}`);
                           }}
-                          title={`Insert :root override for ${v.name}`}
+                          title={`Insert override for ${v.name}`}
                         >
                           Override
                         </button>
@@ -1295,12 +1532,22 @@ export function CSSEditor() {
             className={styles.codeTextarea}
             value={cssInput}
             onChange={(e) => {
-              markDirty(e.target.value);
+              const nextVal = e.target.value;
+              markDirty(nextVal);
               updateCursorFromElement(e.target);
+              const ctx = getCSSAutocompleteContext(nextVal, e.target.selectionStart);
+              setAutocompleteCtx(ctx);
+              setAutocompleteIdx(0);
             }}
             onKeyDown={handleTextareaKeyDown}
             onKeyUp={(e) => updateCursorFromElement(e.currentTarget)}
-            onClick={(e) => updateCursorFromElement(e.currentTarget)}
+            onClick={(e) => {
+              updateCursorFromElement(e.currentTarget);
+              setAutocompleteCtx(null);
+            }}
+            onBlur={() => {
+              window.setTimeout(() => setAutocompleteCtx(null), 140);
+            }}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
@@ -1308,6 +1555,53 @@ export function CSSEditor() {
           />
         </div>
       </div>
+
+      {/* Context-aware Autocomplete Popover */}
+      {autocompleteCtx && autocompleteItems.length > 0 && (
+        <div
+          className={styles.autocompleteBox}
+          role="listbox"
+          aria-label="CSS suggestions"
+        >
+          <div className={styles.autocompleteHeader}>
+            <span>
+              {autocompleteCtx.mode === 'class'
+                ? 'EternalOS Selectors'
+                : autocompleteCtx.mode === 'attr'
+                  ? 'Elements & Attributes'
+                  : 'Theme Variables'}
+            </span>
+            <span className={styles.autocompleteKeys}>↑↓ · Tab/Enter · Esc</span>
+          </div>
+          <div className={styles.autocompleteList}>
+            {autocompleteItems.map((item, idx) => (
+              <button
+                key={item.id}
+                type="button"
+                role="option"
+                aria-selected={idx === autocompleteIdx}
+                className={styles.autocompleteItem}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  applyAutocompleteItem(item);
+                }}
+              >
+                <span className={styles.autocompleteLeft}>
+                  {item.swatch && (
+                    <span
+                      className={styles.varSwatch}
+                      style={{ background: item.swatch }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <code className={styles.autocompleteLabel}>{item.label}</code>
+                </span>
+                <span className={styles.autocompleteDetail}>{item.detail}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Diagnostics Strip (clickable line jump!) */}
       {validation.diagnostics.length > 0 && (
@@ -1347,6 +1641,22 @@ export function CSSEditor() {
           <span>
             {validation.ruleCount} {validation.ruleCount === 1 ? 'rule' : 'rules'}
           </span>
+          {unmatchedRuleCount > 0 && (
+            <>
+              <span className={styles.metaDot} aria-hidden="true">·</span>
+              <button
+                type="button"
+                className={styles.metaWarnBtn}
+                onClick={() => {
+                  setThemeVars(readLiveThemeVars());
+                  setActiveDrawer('inspect');
+                }}
+                title="Click to inspect which selectors matched 0 elements on screen"
+              >
+                {unmatchedRuleCount} unmatched
+              </button>
+            </>
+          )}
           {(errorCount > 0 || warningCount > 0) && (
             <>
               <span className={styles.metaDot} aria-hidden="true">·</span>

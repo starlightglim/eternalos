@@ -319,16 +319,41 @@ export function scopeCSSToUserDesktop(css: string): string {
       continue;
     }
 
-    // Drop @font-face and any other unrecognized at-rule blocks
     if (lowerSelector.startsWith('@')) continue;
 
-    const scopedSelectors = splitSelectorList(selector)
+    const rawSelectors = splitSelectorList(selector);
+    const scopedSelectors = rawSelectors
       .map(scopeSingleSelector)
       .filter(Boolean)
       .join(', ');
 
     if (!scopedSelectors) continue;
     scopedRules.push(`${scopedSelectors} { ${body} }`);
+
+    // If a root-level rule sets `--eos-menubar-*` or `--menu-bar-*` variables,
+    // mirror those variable declarations onto `.menuBar[eos-name="menubar"]`
+    // (which renders as a sibling above `.user-desktop`) so `:root` overrides
+    // reach the menu bar seamlessly.
+    const targetsDesktopRoot = rawSelectors.some((s) => {
+      const trimmed = s.trim();
+      return (
+        trimmed === ':root' ||
+        trimmed === 'body' ||
+        trimmed === 'html' ||
+        trimmed === '.user-desktop'
+      );
+    });
+    if (targetsDesktopRoot && /--(?:eos-menubar|menu-bar)-/i.test(body)) {
+      const menuBarVarDecls = body
+        .split(';')
+        .map((d) => d.trim())
+        .filter((d) => /^--(?:eos-menubar|menu-bar)-[a-z0-9-]+\s*:/i.test(d));
+      if (menuBarVarDecls.length > 0) {
+        scopedRules.push(
+          `.menuBar[eos-name="menubar"] { ${menuBarVarDecls.join('; ')}; }`
+        );
+      }
+    }
   }
 
   return scopedRules.join('\n');
@@ -511,6 +536,71 @@ export function validateCustomCSS(css: string): CSSValidationResult {
     diagnostics,
     ruleCount,
   };
+}
+
+export interface InspectedCSSRule {
+  /** Author-written selector */
+  selector: string;
+  /** Final scoped selector injected into the DOM */
+  scopedSelector: string;
+  /** Safe DOM probe selector (pseudo-elements & dynamic pseudo-classes stripped) */
+  probeSelector: string;
+}
+
+function toProbeSelector(scopedSelector: string): string {
+  return splitSelectorList(scopedSelector)
+    .map((part) =>
+      part
+        .replace(/::[a-z-]+(?:\([^)]*\))?/gi, '')
+        .replace(/:(?:hover|active|focus|focus-visible|focus-within|visited|target)\b/gi, '')
+        .trim()
+    )
+    .filter(Boolean)
+    .join(', ');
+}
+
+/**
+ * Inspect top-level (and @media/@supports-nested) style rules so the Studio
+ * can display live DOM match counts and warn on 0-match selector typos.
+ */
+export function inspectCustomCSSRules(css: string): InspectedCSSRule[] {
+  if (!css.trim()) return [];
+  const normalized = normalizeCSSSelectorAliases(css);
+  const out: InspectedCSSRule[] = [];
+
+  const collect = (source: string) => {
+    for (const { selector, body } of parseTopLevelRules(source)) {
+      const lower = selector.toLowerCase();
+      if (lower.startsWith('@keyframes') || lower.startsWith('@-webkit-keyframes')) {
+        continue;
+      }
+      if (
+        lower.startsWith('@media') ||
+        lower.startsWith('@supports') ||
+        lower.startsWith('@container') ||
+        lower.startsWith('@layer')
+      ) {
+        collect(body);
+        continue;
+      }
+      if (lower.startsWith('@')) continue;
+
+      const scopedSelector = splitSelectorList(selector)
+        .map(scopeSingleSelector)
+        .filter(Boolean)
+        .join(', ');
+      if (!scopedSelector) continue;
+
+      out.push({
+        selector,
+        scopedSelector,
+        probeSelector: toProbeSelector(scopedSelector),
+      });
+    }
+  };
+
+  collect(normalized);
+  return out;
 }
 
 /**
