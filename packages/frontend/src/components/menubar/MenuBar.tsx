@@ -1,4 +1,5 @@
 import { openAppearance } from '../../utils/openAppearance';
+import { openCSSEditor } from '../../utils/openCSSEditor';
 import { BarModules } from './BarModules';
 import { barFromTokens } from '../../utils/riceInfo';
 import { useAppearanceStore } from '../../stores/appearanceStore';
@@ -315,17 +316,9 @@ export function MenuBar() {
   }, [openWindow]);
 
   const handleOpenCSSEditor = useCallback(() => {
-    openWindow({
-      id: 'css-editor',
-      title: 'Custom CSS',
-      position: { x: 80, y: 50 },
-      size: { width: 520, height: 500 },
-      minimized: false,
-      maximized: false,
-      contentType: 'css-editor',
-    });
+    openCSSEditor();
     setActiveMenu(null);
-  }, [openWindow]);
+  }, []);
 
   const handleOpenGameConsole = useCallback(() => {
     openWindow({
@@ -961,6 +954,7 @@ export function MenuBar() {
     <div
       className={`${styles.menuBar} menuBar ${barStyle === 'floating' ? styles.floatingBar : barStyle === 'transparent' ? styles.transparentBar : ''}`}
       eos-name="menubar"
+      eos-part="menubar"
       role="menubar"
       aria-label="Main menu"
       ref={menuBarRef}

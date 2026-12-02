@@ -172,3 +172,19 @@
   background: var(--accent, var(--selection));
   color: var(--selection-text, var(--white));
 }
+
+.customCssButton {
+  font-family: var(--font-geneva);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 3px;
+  background: var(--accent, var(--selection));
+  color: var(--selection-text, var(--white));
+  border: 1px solid color-mix(in srgb, var(--accent, var(--selection)) 70%, #000);
+  cursor: pointer;
+}
+
+.customCssButton:hover {
+  filter: brightness(1.08);
+}

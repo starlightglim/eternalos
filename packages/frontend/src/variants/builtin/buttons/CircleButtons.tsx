@@ -18,7 +18,7 @@ export function CircleButtons({
   return (
     <div className={`${styles.buttonGroup} ${wrapperClass ?? ''}`}>
       <div
-        className={`${styles.btn} ${styles.close}`}
+        className={`${styles.btn} ${styles.close} closeBox`}
         eos-part="close"
         title="Close"
         role="button"
@@ -31,7 +31,7 @@ export function CircleButtons({
         ×
       </div>
       <div
-        className={`${styles.btn} ${styles.collapse}`}
+        className={`${styles.btn} ${styles.collapse} collapseBox`}
         eos-part="collapse"
         title="Collapse"
         role="button"
@@ -44,7 +44,7 @@ export function CircleButtons({
         −
       </div>
       <div
-        className={`${styles.btn} ${styles.zoom}`}
+        className={`${styles.btn} ${styles.zoom} zoomBox`}
         eos-part="zoom"
         title="Zoom"
         role="button"

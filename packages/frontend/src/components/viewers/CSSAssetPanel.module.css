@@ -1,55 +1,54 @@
-/* CSSAssetPanel - Image assets for custom CSS */
+/* CSSAssetPanel - Studio-styled image asset uploader for Custom CSS */
 
 .panel {
-  padding: 10px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--control-border);
-  max-height: 260px;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .panelHeader {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 6px;
 }
 
 .panelTitle {
-  font-family: var(--font-chicago);
   font-size: 11px;
-  color: var(--text);
+  font-weight: 600;
+  color: var(--studio-text, #e6edf3);
 }
 
 .assetCount {
-  font-family: var(--font-monaco);
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
   font-size: 10px;
-  color: var(--text-muted);
-  padding: 2px 6px;
-  background: var(--surface-chrome);
-  border: 1px solid var(--control-border);
+  color: var(--studio-muted, #94a0b8);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--studio-chip-bg, rgba(255, 255, 255, 0.06));
+  border: 1px solid var(--studio-border, rgba(255, 255, 255, 0.1));
 }
 
-.panelNote {
-  font-size: 10px;
-  color: var(--text-muted);
-  margin-bottom: 8px;
-  line-height: 1.4;
+.dropZone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 6px;
+  border: 1px dashed var(--studio-border-strong, rgba(255, 255, 255, 0.22));
+  background: var(--studio-elevated, #1a1f2c);
+  text-align: center;
 }
 
-.panelNote code {
-  font-family: var(--font-monaco);
-  background: var(--control-bg);
-  padding: 1px 3px;
-  font-size: 9px;
+.dropZoneActive {
+  border-color: var(--studio-accent, #7cc4ff);
+  background: rgba(124, 196, 255, 0.1);
 }
 
-/* ============================================
-   UPLOAD
-   ============================================ */
-
-.uploadSection {
-  margin-bottom: 8px;
+.dropCopy {
+  font-size: 11px;
+  color: var(--studio-muted, #94a0b8);
+  line-height: 1.35;
 }
 
 .fileInput {
@@ -57,100 +56,89 @@
 }
 
 .uploadButton {
-  width: 100%;
-  padding: 6px 12px;
-  font-family: var(--font-geneva);
-  font-size: 10px;
-  background: var(--control-bg);
-  border: 1px solid var(--control-border);
+  padding: 4px 12px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--studio-accent, #7cc4ff);
+  color: #0b101a;
+  border: 1px solid transparent;
   cursor: pointer;
-  color: var(--control-text);
-  box-shadow:
-    inset 1px 1px 0 var(--highlight),
-    inset -1px -1px 0 var(--shadow);
 }
 
 .uploadButton:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 12%, var(--control-bg));
-}
-
-.uploadButton:active:not(:disabled) {
-  background: var(--selection);
-  color: var(--selection-text, var(--white));
-  box-shadow:
-    inset -1px -1px 0 var(--highlight),
-    inset 1px 1px 0 var(--shadow);
+  filter: brightness(1.08);
 }
 
 .uploadButton:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
 .progressBar {
+  width: 100%;
   height: 4px;
-  background: var(--surface-chrome);
-  border: 1px solid var(--control-border);
-  margin-top: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
 }
 
 .progressFill {
   height: 100%;
-  background: var(--accent, var(--selection));
-  transition: width 0.2s;
+  background: var(--studio-accent, #7cc4ff);
+  transition: width 0.15s ease;
 }
-
-/* ============================================
-   ERROR
-   ============================================ */
 
 .error {
   padding: 6px 8px;
-  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
-  border: 1px solid var(--danger);
-  color: var(--danger);
-  font-size: 10px;
-  margin-bottom: 8px;
+  border-radius: 5px;
+  background: rgba(248, 113, 113, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+  font-size: 11px;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
 }
-
-/* ============================================
-   ASSET GRID
-   ============================================ */
 
 .assetGrid {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
 .loadingText,
 .emptyText {
-  font-family: var(--font-geneva);
-  font-size: 10px;
-  color: var(--text-muted);
+  font-size: 11px;
+  color: var(--studio-muted, #94a0b8);
   text-align: center;
-  padding: 12px 0;
+  padding: 12px 6px;
+  line-height: 1.45;
+}
+
+.emptyText code {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  color: var(--studio-accent, #7cc4ff);
 }
 
 .assetItem {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 6px;
-  background: var(--surface-chrome);
-  border: 1px solid var(--control-border);
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: var(--studio-elevated, #1a1f2c);
+  border: 1px solid var(--studio-border, rgba(255, 255, 255, 0.1));
 }
 
 .assetThumbnail {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   object-fit: cover;
-  border: 1px solid var(--control-border);
-  background: var(--surface);
-  image-rendering: auto;
+  border-radius: 4px;
+  border: 1px solid var(--studio-border, rgba(255, 255, 255, 0.12));
+  background: #0e1118;
   flex-shrink: 0;
 }
 
@@ -163,60 +151,55 @@
 }
 
 .assetName {
-  font-family: var(--font-geneva);
-  font-size: 10px;
-  color: var(--text);
+  font-size: 11px;
+  color: var(--studio-text, #e6edf3);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .assetSize {
-  font-family: var(--font-monaco);
-  font-size: 9px;
-  color: var(--text-muted);
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  color: var(--studio-muted, #94a0b8);
 }
 
 .assetActions {
   display: flex;
-  gap: 3px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
+.insertButton,
 .copyButton,
-.insertButton {
-  padding: 3px 6px;
-  font-family: var(--font-geneva);
-  font-size: 9px;
-  background: var(--control-bg);
-  border: 1px solid var(--control-border);
+.deleteButton {
+  padding: 3px 7px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 500;
   cursor: pointer;
-  color: var(--control-text);
-  white-space: nowrap;
+  border: 1px solid var(--studio-border, rgba(255, 255, 255, 0.14));
+  background: var(--studio-chip-bg, rgba(255, 255, 255, 0.06));
+  color: var(--studio-text, #e6edf3);
 }
 
-.copyButton:hover,
-.insertButton:hover {
-  background: color-mix(in srgb, var(--accent) 12%, var(--control-bg));
+.insertButton {
+  background: rgba(124, 196, 255, 0.16);
+  border-color: rgba(124, 196, 255, 0.35);
+  color: #bae0ff;
 }
 
-.copyButton:active,
-.insertButton:active {
-  background: var(--selection);
-  color: var(--selection-text, var(--white));
+.insertButton:hover,
+.copyButton:hover {
+  background: rgba(255, 255, 255, 0.14);
 }
 
 .deleteButton {
-  padding: 3px 5px;
-  font-size: 9px;
-  background: var(--control-bg);
-  border: 1px solid var(--control-border);
-  cursor: pointer;
-  color: var(--danger);
-  line-height: 1;
+  color: #fca5a5;
+  padding: 3px 6px;
 }
 
 .deleteButton:hover {
-  background: color-mix(in srgb, var(--danger) 14%, var(--control-bg));
-  border-color: var(--danger);
+  background: rgba(248, 113, 113, 0.18);
+  border-color: rgba(248, 113, 113, 0.45);
 }

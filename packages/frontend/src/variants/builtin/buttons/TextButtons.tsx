@@ -27,7 +27,7 @@ export function TextButtons({
   return (
     <div className={`${styles.buttonGroup} ${wrapperClass ?? ''}`}>
       <div
-        className={styles.btn}
+        className={`${styles.btn} collapseBox`}
         eos-part="collapse"
         role="button"
         tabIndex={0}
@@ -39,7 +39,7 @@ export function TextButtons({
         {collapseLabel}
       </div>
       <div
-        className={styles.btn}
+        className={`${styles.btn} zoomBox`}
         eos-part="zoom"
         role="button"
         tabIndex={0}
@@ -51,7 +51,7 @@ export function TextButtons({
         {zoomLabel}
       </div>
       <div
-        className={styles.btn}
+        className={`${styles.btn} closeBox`}
         eos-part="close"
         role="button"
         tabIndex={0}

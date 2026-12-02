@@ -15,7 +15,7 @@ export function HiddenButtons({
   return (
     <div className={styles.buttonGroup}>
       <div
-        className={styles.btn}
+        className={`${styles.btn} closeBox`}
         eos-part="close"
         role="button"
         tabIndex={0}
@@ -25,7 +25,7 @@ export function HiddenButtons({
         onKeyDown={(e) => activateButton(e, onClose)}
       />
       <div
-        className={styles.btn}
+        className={`${styles.btn} collapseBox`}
         eos-part="collapse"
         role="button"
         tabIndex={0}
@@ -35,7 +35,7 @@ export function HiddenButtons({
         onKeyDown={(e) => activateButton(e, onCollapse)}
       />
       <div
-        className={styles.btn}
+        className={`${styles.btn} zoomBox`}
         eos-part="zoom"
         role="button"
         tabIndex={0}

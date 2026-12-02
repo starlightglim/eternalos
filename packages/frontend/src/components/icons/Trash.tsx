@@ -86,6 +86,8 @@ export function Trash({
   return (
     <div
       className={`${trashClasses} desktopIcon`}
+      eos-name="trash"
+      eos-type="trash"
       data-selected={isSelected ? 'true' : undefined}
       onClick={handleClick}
       onDragOver={onDragOver}
@@ -106,7 +108,7 @@ export function Trash({
         )}
       </div>
       <div
-        className={`${styles.iconLabel} ${isSelected ? styles.labelSelected : ''}`}
+        className={`${styles.iconLabel} iconLabel ${isSelected ? styles.labelSelected : ''}`}
         eos-part="label"
         data-selected={isSelected ? 'true' : undefined}
       >

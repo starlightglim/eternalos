@@ -4,8 +4,11 @@ import {
   sanitizeCSSUrls,
   scopeCSSToUserDesktop,
   sanitizeCustomCSS,
+  validateCustomCSS,
+  formatCustomCSS,
   ALLOWED_CSS_URL_PREFIXES,
 } from './cssSanitizer';
+import { normalizeCSSSelectorAliases } from './cssSelectorAliases';
 
 describe('isAllowedCSSUrl', () => {
   test('accepts every first-party asset prefix', () => {
@@ -170,7 +173,94 @@ describe('sanitizeCustomCSS (full pipeline)', () => {
       '.user-desktop { background: url(/api/wallpaper/sky.png); } .title-bar { color: #fff; }'
     );
     expect(out).toContain("url('/api/wallpaper/sky.png')");
-    // `.title-bar` is a kebab alias normalized to the hashed-module class name.
+    // `.title-bar` is a kebab alias normalized to the plain hook class name.
     expect(out).toContain('.user-desktop .titleBar { color: #fff; }');
+  });
+
+  test('menu bar selectors anchor cleanly to .menuBar[eos-name="menubar"]', () => {
+    expect(sanitizeCustomCSS('.menu-bar { background: #111; }')).toBe(
+      '.menuBar[eos-name="menubar"] { background: #111; }'
+    );
+    expect(sanitizeCustomCSS('.menuBar:hover { opacity: 0.9; }')).toBe(
+      '.menuBar[eos-name="menubar"]:hover { opacity: 0.9; }'
+    );
+    expect(sanitizeCustomCSS('[eos-part="menubar"] { border: none; }')).toBe(
+      '.menuBar[eos-name="menubar"] { border: none; }'
+    );
+    expect(sanitizeCustomCSS('.user-desktop .menuBar { color: pink; }')).toBe(
+      '.menuBar[eos-name="menubar"] { color: pink; }'
+    );
+  });
+
+  test('maps pseudo-elements and descendants on :root/body/html onto .user-desktop', () => {
+    expect(sanitizeCustomCSS('body::after { content: ""; }')).toBe(
+      '.user-desktop::after { content: ""; }'
+    );
+    expect(sanitizeCustomCSS('html .window { opacity: 0.95; }')).toBe(
+      '.user-desktop .window { opacity: 0.95; }'
+    );
+  });
+
+  test('preserves braces inside quoted strings and strips stray @import statements', () => {
+    const out = sanitizeCustomCSS(
+      '@import url(https://evil.example/a.css); .window::before { content: "{ }"; }'
+    );
+    expect(out).toBe('.user-desktop .window::before { content: "{ }"; }');
+  });
+
+  test('handles :is() / :not() comma lists and @container / @supports blocks', () => {
+    expect(sanitizeCustomCSS('.window:is(.a, .b) { color: red; }')).toBe(
+      '.user-desktop .window:is(.a, .b) { color: red; }'
+    );
+    expect(
+      sanitizeCustomCSS('@container (min-width: 400px) { .desktop-dock { gap: 8px; } }')
+    ).toBe('@container (min-width: 400px) { .user-desktop .desktopDock { gap: 8px; } }');
+  });
+});
+
+describe('normalizeCSSSelectorAliases', () => {
+  test('normalizes selector aliases without mutating quoted strings or urls', () => {
+    const css = `.title-bar::after { content: ".title-bar"; background: url(/api/css-assets/my.title-bar.png); } .desktop-dock { gap: 4px; }`;
+    const out = normalizeCSSSelectorAliases(css);
+    expect(out).toBe(
+      `.titleBar::after { content: ".title-bar"; background: url(/api/css-assets/my.title-bar.png); } .desktopDock { gap: 4px; }`
+    );
+  });
+});
+
+describe('validateCustomCSS', () => {
+  test('accepts valid CSS with allowed first-party asset URLs and counts rules', () => {
+    const res = validateCustomCSS(`
+      .menu-bar { background: #111; }
+      .window { background-image: url(/api/css-assets/u1/a1/bg.png); }
+    `);
+    expect(res.valid).toBe(true);
+    expect(res.ruleCount).toBe(2);
+    expect(res.diagnostics).toHaveLength(0);
+  });
+
+  test('reports exact line numbers for unbalanced braces and blocked urls', () => {
+    const missingClose = validateCustomCSS('.window {\n  color: red;\n');
+    expect(missingClose.valid).toBe(false);
+    expect(missingClose.error).toContain('Line 1');
+
+    const badUrl = validateCustomCSS('.window {\n  background: url(https://evil.example/x.png);\n}');
+    expect(badUrl.valid).toBe(false);
+    expect(badUrl.error).toContain('Line 2');
+  });
+
+  test('warns (without blocking) on @font-face', () => {
+    const res = validateCustomCSS('@font-face { font-family: X; }\n.window { color: red; }');
+    expect(res.valid).toBe(true);
+    expect(res.diagnostics).toHaveLength(1);
+    expect(res.diagnostics[0].severity).toBe('warning');
+    expect(res.diagnostics[0].line).toBe(1);
+  });
+});
+
+describe('formatCustomCSS', () => {
+  test('indents nested blocks consistently with 2 spaces', () => {
+    const formatted = formatCustomCSS('.window {\ncolor: red;\n  border: 1px solid #000;\n}');
+    expect(formatted).toBe('.window {\n  color: red;\n  border: 1px solid #000;\n}');
   });
 });

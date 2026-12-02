@@ -1,8 +1,5 @@
 /**
- * CSSAssetPanel - Upload and manage images for use in custom CSS
- *
- * Users can upload images (stickers, cursors, tiled patterns) that get
- * hosted on our CDN and can be referenced in custom CSS via url().
+ * CSSAssetPanel - Upload, drag-and-drop, and manage images for Custom CSS url()
  */
 
 import { useState, useCallback, useEffect, useRef } from 'react';
@@ -26,6 +23,7 @@ export function CSSAssetPanel({ onInsertUrl }: CSSAssetPanelProps) {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -43,12 +41,15 @@ export function CSSAssetPanel({ onInsertUrl }: CSSAssetPanelProps) {
     }
   }, []);
 
-  // Fetch assets on mount
   useEffect(() => {
-    loadAssets();
+    void loadAssets();
   }, [loadAssets]);
 
   const handleUpload = useCallback(async (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setError('Please upload an image file (PNG, JPG, GIF, or WebP).');
+      return;
+    }
     try {
       setUploading(true);
       setUploadProgress(0);
@@ -71,12 +72,37 @@ export function CSSAssetPanel({ onInsertUrl }: CSSAssetPanelProps) {
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
       if (file) {
-        handleUpload(file);
+        void handleUpload(file);
       }
-      // Reset input so same file can be selected again
       e.target.value = '';
     },
     [handleUpload]
+  );
+
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
+  }, []);
+
+  const handleDragLeave = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+  }, []);
+
+  const handleDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsDragging(false);
+      if (uploading || assets.length >= MAX_ASSETS) return;
+      const file = e.dataTransfer.files?.[0];
+      if (file) {
+        void handleUpload(file);
+      }
+    },
+    [assets.length, handleUpload, uploading]
   );
 
   const handleDelete = useCallback(async (assetId: string) => {
@@ -89,23 +115,19 @@ export function CSSAssetPanel({ onInsertUrl }: CSSAssetPanelProps) {
     }
   }, []);
 
-  const handleCopyUrl = useCallback(
-    (asset: CSSAsset) => {
-      const urlPath = asset.url;
-      // Copy the relative path for use in CSS url()
-      navigator.clipboard.writeText(`url(${urlPath})`).then(() => {
-        setCopiedId(asset.assetId);
-        setTimeout(() => setCopiedId(null), 1500);
-      });
-    },
-    []
-  );
+  const handleCopyUrl = useCallback(async (asset: CSSAsset) => {
+    try {
+      await navigator.clipboard.writeText(`url('${asset.url}')`);
+      setCopiedId(asset.assetId);
+      window.setTimeout(() => setCopiedId(null), 1500);
+    } catch {
+      setError('Clipboard access denied — use Insert instead.');
+    }
+  }, []);
 
   const handleInsertUrl = useCallback(
     (asset: CSSAsset) => {
-      if (onInsertUrl) {
-        onInsertUrl(asset.url);
-      }
+      onInsertUrl?.(asset.url);
     },
     [onInsertUrl]
   );
@@ -118,19 +140,18 @@ export function CSSAssetPanel({ onInsertUrl }: CSSAssetPanelProps) {
   return (
     <div className={styles.panel}>
       <div className={styles.panelHeader}>
-        <span className={styles.panelTitle}>CSS Assets</span>
+        <span className={styles.panelTitle}>Hosted CSS Images</span>
         <span className={styles.assetCount}>
           {assets.length}/{MAX_ASSETS}
         </span>
       </div>
 
-      <div className={styles.panelNote}>
-        Upload images to use in your CSS (backgrounds, stickers, cursors). Click an
-        asset to copy its <code>url()</code> snippet.
-      </div>
-
-      {/* Upload button */}
-      <div className={styles.uploadSection}>
+      <div
+        className={`${styles.dropZone} ${isDragging ? styles.dropZoneActive : ''}`}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
         <input
           ref={fileInputRef}
           type="file"
@@ -138,37 +159,36 @@ export function CSSAssetPanel({ onInsertUrl }: CSSAssetPanelProps) {
           onChange={handleFileSelect}
           className={styles.fileInput}
         />
+        <div className={styles.dropCopy}>
+          Drop an image here for backgrounds, stickers, or cursors — or
+        </div>
         <button
+          type="button"
           className={styles.uploadButton}
           onClick={() => fileInputRef.current?.click()}
           disabled={uploading || assets.length >= MAX_ASSETS}
         >
-          {uploading ? `Uploading... ${uploadProgress}%` : 'Upload Image'}
+          {uploading ? `Uploading… ${uploadProgress}%` : 'Choose Image'}
         </button>
         {uploading && (
           <div className={styles.progressBar}>
-            <div
-              className={styles.progressFill}
-              style={{ width: `${uploadProgress}%` }}
-            />
+            <div className={styles.progressFill} style={{ width: `${uploadProgress}%` }} />
           </div>
         )}
       </div>
 
-      {/* Error */}
       {error && (
-        <div className={styles.error}>
+        <div className={styles.error} role="alert">
           <span>⚠</span> {error}
         </div>
       )}
 
-      {/* Asset grid */}
       <div className={styles.assetGrid}>
         {loading ? (
-          <div className={styles.loadingText}>Loading assets...</div>
+          <div className={styles.loadingText}>Loading assets…</div>
         ) : assets.length === 0 ? (
           <div className={styles.emptyText}>
-            No assets yet. Upload images to use in your custom CSS.
+            No uploaded images yet. Assets get a first-party <code>/api/css-assets/...</code> URL allowed in <code>url()</code>.
           </div>
         ) : (
           assets.map((asset) => (
@@ -185,25 +205,29 @@ export function CSSAssetPanel({ onInsertUrl }: CSSAssetPanelProps) {
                 <span className={styles.assetSize}>{formatSize(asset.size)}</span>
               </div>
               <div className={styles.assetActions}>
-                <button
-                  className={styles.copyButton}
-                  onClick={() => handleCopyUrl(asset)}
-                  title="Copy url() to clipboard"
-                >
-                  {copiedId === asset.assetId ? 'Copied!' : 'Copy URL'}
-                </button>
                 {onInsertUrl && (
                   <button
+                    type="button"
                     className={styles.insertButton}
                     onClick={() => handleInsertUrl(asset)}
-                    title="Insert URL at cursor"
+                    title="Insert url() at cursor"
                   >
                     Insert
                   </button>
                 )}
                 <button
+                  type="button"
+                  className={styles.copyButton}
+                  onClick={() => void handleCopyUrl(asset)}
+                  title="Copy url() to clipboard"
+                >
+                  {copiedId === asset.assetId ? 'Copied' : 'Copy'}
+                </button>
+                <button
+                  type="button"
                   className={styles.deleteButton}
-                  onClick={() => handleDelete(asset.assetId)}
+                  onClick={() => void handleDelete(asset.assetId)}
+                  aria-label={`Delete ${asset.filename}`}
                   title="Delete asset"
                 >
                   ✕

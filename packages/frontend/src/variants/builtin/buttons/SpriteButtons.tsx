@@ -19,7 +19,7 @@ export function SpriteButtons({
   return (
     <div className={`${styles.buttonGroup} ${!isActive ? styles.inactive : ''}`}>
       <div
-        className={`${styles.btn} ${styles.close}`}
+        className={`${styles.btn} ${styles.close} closeBox`}
         eos-part="close"
         role="button"
         tabIndex={0}
@@ -29,7 +29,7 @@ export function SpriteButtons({
         onKeyDown={(e) => activateButton(e, onClose)}
       />
       <div
-        className={`${styles.btn} ${styles.zoom}`}
+        className={`${styles.btn} ${styles.zoom} zoomBox`}
         eos-part="zoom"
         role="button"
         tabIndex={0}
@@ -39,7 +39,7 @@ export function SpriteButtons({
         onKeyDown={(e) => activateButton(e, onZoom)}
       />
       <div
-        className={`${styles.btn} ${styles.collapse}`}
+        className={`${styles.btn} ${styles.collapse} collapseBox`}
         eos-part="collapse"
         role="button"
         tabIndex={0}

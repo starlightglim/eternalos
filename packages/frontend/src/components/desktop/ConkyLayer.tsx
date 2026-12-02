@@ -15,7 +15,7 @@ export function ConkyLayer() {
   const facts = useRiceInfo({ tickSeconds: conky.enabled && /\{(time|uptime)\}/.test(conky.text), clockFormat });
   if (!conky.enabled || !conky.text.trim()) return null;
   return (
-    <div className={`${styles.conky} ${styles[conky.position.replace('-', '_')] ?? ''}`} style={{ fontSize: conky.size }} aria-hidden="true" eos-part="conky">
+    <div className={`${styles.conky} conky ${styles[conky.position.replace('-', '_')] ?? ''}`} style={{ fontSize: conky.size }} aria-hidden="true" eos-name="conky" eos-part="conky">
       {fillTemplate(conky.text, riceValues(facts))}
     </div>
   );

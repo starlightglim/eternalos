@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Highlight, themes } from 'prism-react-renderer';
 import { useDesktopStore } from '../../stores/desktopStore';
 import { useWindowStore } from '../../stores/windowStore';
+import { openCSSEditor } from '../../utils/openCSSEditor';
 import { ContextMenu, type ContextMenuItem } from '../ui';
 import styles from './CodeViewer.module.css';
 
@@ -118,6 +119,15 @@ export function CodeViewer({
     [handleRename, name]
   );
 
+  const isCSSFile = detectedLanguage === 'css' || fileName.toLowerCase().endsWith('.css');
+
+  const handleOpenInCustomCSS = useCallback(() => {
+    openCSSEditor({
+      loadCSS: content,
+      summary: `Loaded from "${fileName}" — live previewing (unsaved)`,
+    });
+  }, [content, fileName]);
+
   const handleDownload = useCallback(() => {
     const blob = new Blob([content], { type: 'text/plain' });
     const downloadUrl = URL.createObjectURL(blob);
@@ -139,6 +149,15 @@ export function CodeViewer({
 
   const getContextMenuItems = useCallback((): ContextMenuItem[] => {
     return [
+      ...(isOwner && isCSSFile
+        ? [
+            {
+              id: 'edit-in-custom-css',
+              label: 'Edit in Custom CSS Studio',
+              action: handleOpenInCustomCSS,
+            },
+          ]
+        : []),
       ...(isOwner
         ? [
             {
@@ -150,7 +169,7 @@ export function CodeViewer({
         : []),
       { id: 'download', label: 'Download', shortcut: '⌘S', action: handleDownload },
     ];
-  }, [handleDownload, isOwner]);
+  }, [handleDownload, handleOpenInCustomCSS, isCSSFile, isOwner]);
 
   const lines = content.split('\n');
 
@@ -201,6 +220,16 @@ export function CodeViewer({
           <span className={styles.charCount}>{content.length} chars</span>
         </div>
         <div className={styles.toolbarRight}>
+          {isOwner && isCSSFile && (
+            <button
+              type="button"
+              className={styles.customCssButton}
+              onClick={handleOpenInCustomCSS}
+              title="Load this stylesheet into Custom CSS Studio for live preview & editing"
+            >
+              Edit in Custom CSS
+            </button>
+          )}
           <span className={styles.languageBadge}>{displayLanguage}</span>
           {!isOwner && <span className={styles.readOnly}>Read Only</span>}
         </div>

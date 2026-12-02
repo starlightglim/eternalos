@@ -50,7 +50,7 @@ export function DesktopDock({ isVisitorMode = false }: DesktopDockProps) {
   if (dockStyle === 'classic') {
     if (minimized.length === 0) return null;
     return (
-      <div className={styles.classicDock} data-theme-immune>
+      <div className={`${styles.classicDock} desktopDock`} eos-name="dock" eos-part="dock" data-theme-immune>
         {minimized.map((win) => (
           <button
             key={win.id}
@@ -112,7 +112,7 @@ export function DesktopDock({ isVisitorMode = false }: DesktopDockProps) {
 
   return (
     <div className={styles.floatingWrap} data-theme-immune data-dock="floating">
-      <div className={styles.floatingDock} role="toolbar" aria-label="Desktop dock">
+      <div className={`${styles.floatingDock} desktopDock`} eos-name="dock" eos-part="dock" role="toolbar" aria-label="Desktop dock">
         {!isVisitorMode && (
           <>
             <button

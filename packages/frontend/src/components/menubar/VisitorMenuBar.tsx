@@ -76,7 +76,7 @@ export function VisitorMenuBar({ username, visitorItems }: VisitorMenuBarProps) 
         : '';
 
   return (
-    <div className={`${styles.menuBar} ${barStyleClass} menuBar`} eos-name="menubar">
+    <div className={`${styles.menuBar} ${barStyleClass} menuBar`} eos-name="menubar" eos-part="menubar">
       <div className={styles.visitorIndicator}>
         {renderBrand(brandIconVal, true)}
         <span className={styles.visitorText}>

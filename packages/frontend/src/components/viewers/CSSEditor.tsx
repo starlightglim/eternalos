@@ -1,478 +1,289 @@
 /**
- * CSSEditor - Custom CSS editor for power users
+ * CSSEditor — EternalOS Custom CSS Studio
  *
- * Layer 4 of the customization engine. Allows users to write
- * custom CSS that transforms their desktop. All CSS is scoped
- * to .user-desktop to prevent breaking the app chrome.
- *
- * Features:
- * - Monospace textarea with good editing experience
- * - Live preview with "Apply" button
- * - CSS validation with smart url() allowlist for first-party assets
- * - CSS Reference showing available selectors + data attributes
- * - CSS Asset panel for uploading images to use in url()
- * - Auto-prefixes all rules with .user-desktop
+ * Full-featured live stylesheet studio for customizing desktop surfaces,
+ * windows, menu bar, dock, icons, and stickers:
+ *   - Syntax-highlighted code editor with synchronized line-number gutter
+ *   - Live-as-you-type preview unified on `sanitizeCustomCSS` / `applyCustomCSS`
+ *   - Real-time validation with clickable line-numbered errors & warnings
+ *   - Tab/Shift+Tab indent, Enter auto-indent, ⌘S save, ⌘/ comment toggle, Format
+ *   - Dock Right / Float drawer toggle for side-by-side live editing
+ *   - Pick Element integration (targets menu bar, dock, titlebars, eos-name, etc.)
+ *   - Curated verified Snippets, searchable Selectors & Live Theme Vars, Assets, History
+ *   - Import / Export `.css` files + live loading from desktop `.css` files
  */
 
-import { useState, useCallback, useEffect, useRef } from 'react';
+import {
+  useState,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useId,
+} from 'react';
+import { Highlight, themes } from 'prism-react-renderer';
 import { listCSSVersions, revertCSSVersion } from '../../services/api';
 import type { CustomCSSVersion } from '../../services/api';
-import { useAppearanceStore, applyCSSRevertProfile } from '../../stores/appearanceStore';
+import {
+  useAppearanceStore,
+  applyCustomCSS,
+  applyCSSRevertProfile,
+} from '../../stores/appearanceStore';
+import { useWindowStore } from '../../stores/windowStore';
 import { useCSSPickerStore } from '../../stores/cssPickerStore';
-import { normalizeCSSSelectorAliases } from '../../utils/cssSelectorAliases';
+import {
+  MAX_CUSTOM_CSS_BYTES,
+  validateCustomCSS,
+  formatCustomCSS,
+} from '../../utils/cssSanitizer';
+import { CSS_EDITOR_LOAD_EVENT } from '../../utils/openCSSEditor';
+import { getMenuBarHeight } from '../../utils/layout';
+import { useUnsavedGuard } from '../../hooks/useUnsavedGuard';
 import { CSSAssetPanel } from './CSSAssetPanel';
+import {
+  CSS_SELECTOR_CATALOG,
+  CSS_SNIPPETS,
+  THEME_VAR_DEFINITIONS,
+  type SnippetCategory,
+} from './cssStudioCatalog';
 import styles from './CSSEditor.module.css';
 
-// Maximum CSS size (50KB)
-const MAX_CSS_SIZE = 50 * 1024;
-
-// Dangerous patterns that could be used for injection
-// Note: url() is NOT blocked here — it's validated separately with an allowlist
-const DANGEROUS_PATTERNS = [
-  /@import/i,
-  /expression\s*\(/i,
-  /javascript:/i,
-  /behavior\s*:/i,
-  /-moz-binding/i,
-  /<script/i,
-  /<\/script/i,
-  // CSS comments (/* ... */) are intentionally allowed — they're a standard
-  // part of CSS authoring and don't pose an injection risk on their own.
-];
-
-// More specific dangerous patterns for XSS
-const XSS_PATTERNS = [
-  /javascript\s*:/i,
-  /vbscript\s*:/i,
-  /data\s*:/i,
-  /expression\s*\(/i,
-];
-
-// Allowed url() path prefixes (first-party assets only)
-const ALLOWED_URL_PREFIXES = [
-  '/api/css-assets/',
-  '/api/wallpaper/',
-  '/api/icon/',
-  '/api/bazaar/assets/',
-];
-
-/**
- * Check if a URL value in CSS is allowed
- */
-function isAllowedCSSUrl(urlValue: string): boolean {
-  return ALLOWED_URL_PREFIXES.some((prefix) => urlValue.startsWith(prefix));
-}
-
-interface ValidationResult {
-  valid: boolean;
-  error?: string;
-}
-
+type DrawerTab = 'snippets' | 'inspect' | 'assets' | 'history';
 type SaveState = 'idle' | 'unsaved' | 'saving' | 'saved' | 'error';
 
-/**
- * Validate CSS for dangerous patterns and url() values
- */
-function validateCSS(css: string): ValidationResult {
-  // Check size
-  if (css.length > MAX_CSS_SIZE) {
-    return {
-      valid: false,
-      error: `CSS exceeds maximum size of ${MAX_CSS_SIZE / 1024}KB`,
-    };
-  }
-
-  // Check for dangerous patterns
-  for (const pattern of DANGEROUS_PATTERNS) {
-    if (pattern.test(css)) {
-      const match = css.match(pattern);
-      return {
-        valid: false,
-        error: `Disallowed pattern detected: "${match?.[0] || pattern.source}"`,
-      };
-    }
-  }
-
-  // Check for XSS patterns
-  for (const pattern of XSS_PATTERNS) {
-    if (pattern.test(css)) {
-      return {
-        valid: false,
-        error: 'Potentially malicious content detected',
-      };
-    }
-  }
-
-  // Validate url() references — allow only first-party asset paths
-  const urlPattern = /url\s*\(\s*(['"]?)([^'")\s]+)\1\s*\)/gi;
-  let urlMatch: RegExpExecArray | null;
-  while ((urlMatch = urlPattern.exec(css)) !== null) {
-    const urlValue = urlMatch[2];
-    if (!isAllowedCSSUrl(urlValue)) {
-      return {
-        valid: false,
-        error: `External url() not allowed: "${urlValue.slice(0, 50)}". Upload images via Assets panel instead.`,
-      };
-    }
-  }
-
-  return { valid: true };
-}
-
-/**
- * Scope CSS to .user-desktop
- * Prepends .user-desktop to every selector
- */
-function scopeCSS(css: string): string {
-  if (!css.trim()) return '';
-
-  const rules = css.split('}');
-  const scopedRules: string[] = [];
-
-  for (let rule of rules) {
-    rule = rule.trim();
-    if (!rule) continue;
-
-    const braceIndex = rule.indexOf('{');
-    if (braceIndex === -1) continue;
-
-    const selectors = rule.slice(0, braceIndex).trim();
-    const declarations = rule.slice(braceIndex + 1).trim();
-
-    if (selectors.startsWith('@keyframes') || selectors.startsWith('@-webkit-keyframes')) {
-      scopedRules.push(`${rule}}`);
-      continue;
-    }
-
-    if (selectors.startsWith('@media') || selectors.startsWith('@supports')) {
-      const atRuleHeader = selectors;
-      const innerScoped = scopeCSS(declarations + '}');
-      const cleanInner = innerScoped.trim().replace(/}\s*$/, '');
-      scopedRules.push(`${atRuleHeader} { ${cleanInner} }}`);
-      continue;
-    }
-
-    // Skip @font-face
-    if (selectors.startsWith('@font-face')) {
-      continue;
-    }
-
-    const scopedSelectors = selectors
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .map((s) => {
-        if (s.startsWith('.user-desktop')) return s;
-        if (s === ':root') return '.user-desktop';
-        if (s === 'body' || s === 'html') return '.user-desktop';
-        return `.user-desktop ${s}`;
-      })
-      .join(', ');
-
-    scopedRules.push(`${scopedSelectors} { ${declarations} }`);
-  }
-
-  return scopedRules.join('\n');
-}
-
-// CSS Reference selectors
-const CSS_REFERENCE = [
-  { selector: '.user-desktop', description: 'The entire desktop area' },
-  { selector: '.window', description: 'Window containers' },
-  { selector: '[eos-part="titlebar"]', description: 'Window title bars' },
-  { selector: '[eos-part="title"]', description: 'Window title text' },
-  { selector: '[eos-part="close"]', description: 'Window close button' },
-  { selector: '[eos-part="zoom"]', description: 'Window zoom button' },
-  { selector: '[eos-part="collapse"]', description: 'Window collapse button' },
-  { selector: '[eos-part="content"]', description: 'Window content area' },
-  { selector: '[eos-part="icon"]', description: 'File or item icon artwork' },
-  { selector: '[eos-part="label"]', description: 'File or item labels' },
-  { selector: '.resizeHandle', description: 'Window resize corner' },
-  { selector: '.desktopIcon', description: 'Desktop icon containers' },
-  { selector: '.menuBar', description: 'The menu bar at top' },
-  { selector: '.sticker', description: 'Sticker decorations' },
-  { selector: '.folder-view', description: 'Folder window contents' },
-  { selector: '.selectionRect', description: 'Drag selection rectangle' },
-  // eos- attribute selectors (use Pick Element to find names)
-  { selector: '[eos-name="..."]', description: 'Target a specific item by name' },
-  { selector: '[eos-type="folder"]', description: 'All folders' },
-  { selector: '[eos-type="image"]', description: 'All images' },
-  { selector: '[eos-extension="gif"]', description: 'Files with a specific extension (if available)' },
-  { selector: '[eos-type="text"]', description: 'All text files' },
-  { selector: '[eos-type="link"]', description: 'All links' },
-  { selector: '[eos-type="sticker"]', description: 'All stickers' },
-  { selector: '[eos-folder="..."]', description: 'All items in a specific folder' },
-  // Legacy data attribute selectors
-  { selector: '.window[data-content-type="folder"]', description: 'Folder windows' },
-  { selector: '.window[data-content-type="image"]', description: 'Image windows' },
-  { selector: '.window[data-content-type="text"]', description: 'Text editor windows' },
-  { selector: '.window[data-content-type="widget"]', description: 'Widget windows' },
-  { selector: '.desktopIcon[data-item-type="folder"]', description: 'Folder icons' },
-  { selector: '.desktopIcon[data-item-type="image"]', description: 'Image file icons' },
-  { selector: '.desktopIcon[data-item-type="link"]', description: 'Link icons' },
+const DRAWER_TABS: Array<{ id: DrawerTab; label: string }> = [
+  { id: 'snippets', label: 'Snippets' },
+  { id: 'inspect', label: 'Selectors & Vars' },
+  { id: 'assets', label: 'Assets' },
+  { id: 'history', label: 'History' },
 ];
 
-// Example CSS snippets
-const CSS_EXAMPLES = [
-  {
-    name: 'Rounded Windows',
-    css: `.window {
-  border-radius: 8px;
-  overflow: hidden;
-}`,
-  },
-  {
-    name: 'Glowing Icons',
-    css: `.desktopIcon:hover {
-  filter: drop-shadow(0 0 8px var(--selection));
-}`,
-  },
-  {
-    name: 'Gradient Title Bars',
-    css: `.titleBar {
-  background: linear-gradient(180deg, #8080FF 0%, #4040CC 100%);
-}
-.titleText {
-  color: white;
-  text-shadow: 1px 1px 0 #000;
-}`,
-  },
-  {
-    name: 'Pink Folder Windows',
-    css: `.window[data-content-type="folder"] .titleBar {
-  background: linear-gradient(180deg, #FFB6C1 0%, #FF69B4 100%);
-}
-.window[data-content-type="folder"] .titleText {
-  color: white;
-  text-shadow: 1px 1px 0 #CC3366;
-}`,
-  },
-  {
-    name: 'CRT Scanlines',
-    css: `.user-desktop::after {
-  content: '';
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: repeating-linear-gradient(
-    0deg,
-    transparent,
-    transparent 2px,
-    rgba(0, 0, 0, 0.1) 2px,
-    rgba(0, 0, 0, 0.1) 4px
-  );
-  pointer-events: none;
-  z-index: 99999;
-}`,
-  },
-  {
-    name: 'Rainbow Icon Labels',
-    css: `.desktopIcon[data-item-type="folder"] .iconLabel {
-  color: #FF69B4;
-}
-.desktopIcon[data-item-type="image"] .iconLabel {
-  color: #87CEEB;
-}
-.desktopIcon[data-item-type="text"] .iconLabel {
-  color: #98FB98;
-}
-.desktopIcon[data-item-type="link"] .iconLabel {
-  color: #DDA0DD;
-}`,
-  },
-  {
-    name: 'Custom Cursor',
-    css: `/* Upload a cursor image via Assets, then paste its url() here */
-.user-desktop {
-  cursor: url(/api/css-assets/YOUR_UID/ASSET_ID/cursor.png) 0 0, auto;
-}`,
-  },
-  {
-    name: 'Floating Sticker',
-    css: `/* Upload a sticker image via Assets, then paste its url() here */
-.user-desktop::before {
-  content: '';
-  position: fixed;
-  top: 40px;
-  right: 20px;
-  width: 80px;
-  height: 80px;
-  background-image: url(/api/css-assets/YOUR_UID/ASSET_ID/sticker.png);
-  background-size: contain;
-  background-repeat: no-repeat;
-  pointer-events: none;
-  z-index: 99998;
-}`,
-  },
-  {
-    name: 'Style One Item',
-    css: `/* Use "Pick Element" to find the name of your item */
-[eos-name="my-item"] {
-  filter: drop-shadow(0 0 8px gold);
-  transform: scale(1.1);
-}`,
-  },
-  {
-    name: '✿ Y2K Kawaii',
-    css: `/* ✿ Y2K Kawaii Desktop ✿ */
+const SNIPPET_CATEGORIES: Array<{ id: SnippetCategory; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'windows', label: 'Windows' },
+  { id: 'bars', label: 'Bar & Dock' },
+  { id: 'icons', label: 'Icons' },
+  { id: 'effects', label: 'Effects' },
+  { id: 'vibes', label: 'Full Vibes' },
+];
 
-/* Rounded, soft windows */
+const PLACEHOLDER_CSS = `/* Write live Custom CSS for your desktop — changes preview automatically!
+
+.menu-bar {
+  background: rgba(18, 22, 34, 0.86);
+  color: #f4f7ff;
+}
+
 .window {
   border-radius: 12px;
   overflow: hidden;
-  box-shadow: 2px 2px 10px rgba(0,0,0,0.15), 0 0 20px rgba(255,182,193,0.2);
 }
 
-/* Pink folder windows */
-.window[data-content-type="folder"] .titleBar {
-  background: linear-gradient(180deg, #FFB6C1 0%, #FF69B4 100%);
+.desktop-icon:hover {
+  transform: translateY(-3px);
 }
-.window[data-content-type="folder"] .titleText {
-  color: white;
-  text-shadow: 1px 1px 0 #CC3366;
+*/`;
+
+const hasNativeFocusGroup =
+  typeof HTMLElement !== 'undefined' && 'focusGroup' in HTMLElement.prototype;
+
+interface ResolvedThemeVar {
+  name: string;
+  label: string;
+  category: 'Core' | 'Chrome' | 'Bars & Icons';
+  value: string;
+  isColor: boolean;
 }
 
-/* Mint green text windows */
-.window[data-content-type="text"] .titleBar {
-  background: linear-gradient(180deg, #98FB98 0%, #3CB371 100%);
-}
-.window[data-content-type="text"] .titleText {
-  color: white;
-  text-shadow: 1px 1px 0 #2E8B57;
+function readLiveThemeVars(): ResolvedThemeVar[] {
+  if (typeof document === 'undefined' || typeof getComputedStyle === 'undefined') {
+    return [];
+  }
+  const desktopEl = document.querySelector('.user-desktop') ?? document.documentElement;
+  const rootStyle = getComputedStyle(document.documentElement);
+  const desktopStyle = getComputedStyle(desktopEl);
+
+  return THEME_VAR_DEFINITIONS.map((def) => {
+    const fromDesktop = desktopStyle.getPropertyValue(def.name).trim();
+    const fromRoot = rootStyle.getPropertyValue(def.name).trim();
+    const value = fromDesktop || fromRoot || 'unset';
+    return {
+      name: def.name,
+      label: def.label,
+      category: def.category,
+      value,
+      isColor: Boolean(def.isColor && value !== 'unset'),
+    };
+  });
 }
 
-/* Lavender image windows */
-.window[data-content-type="image"] .titleBar {
-  background: linear-gradient(180deg, #E6E6FA 0%, #9370DB 100%);
+function computeCursorLineCol(text: string, selectionStart: number): { line: number; col: number } {
+  const before = text.slice(0, selectionStart);
+  const lastNewline = before.lastIndexOf('\n');
+  let line = 1;
+  for (let i = 0; i < before.length; i++) {
+    if (before.charCodeAt(i) === 10) line++;
+  }
+  const col = lastNewline === -1 ? selectionStart + 1 : selectionStart - lastNewline;
+  return { line, col };
 }
-.window[data-content-type="image"] .titleText {
-  color: white;
-  text-shadow: 1px 1px 0 #6A5ACD;
-}
-
-/* Baby blue widget windows */
-.window[data-content-type="widget"] .titleBar {
-  background: linear-gradient(180deg, #87CEEB 0%, #4682B4 100%);
-}
-.window[data-content-type="widget"] .titleText {
-  color: white;
-  text-shadow: 1px 1px 0 #2C5F8A;
-}
-
-/* Rainbow icon labels */
-.desktopIcon[data-item-type="folder"] .iconLabel {
-  color: #FF69B4;
-  text-shadow: 0 1px 2px rgba(0,0,0,0.3);
-}
-.desktopIcon[data-item-type="image"] .iconLabel {
-  color: #87CEEB;
-  text-shadow: 0 1px 2px rgba(0,0,0,0.3);
-}
-.desktopIcon[data-item-type="text"] .iconLabel {
-  color: #98FB98;
-  text-shadow: 0 1px 2px rgba(0,0,0,0.3);
-}
-.desktopIcon[data-item-type="link"] .iconLabel {
-  color: #DDA0DD;
-  text-shadow: 0 1px 2px rgba(0,0,0,0.3);
-}
-
-/* Sparkle hover on icons */
-.desktopIcon:hover {
-  filter: drop-shadow(0 0 6px #FF69B4) drop-shadow(0 0 12px #FFB6C1);
-  transform: scale(1.05);
-  transition: all 0.15s ease;
-}
-
-/* Floating hearts decoration */
-.user-desktop::before {
-  content: '\\2661 \\2727 \\2661 \\2727 \\2661';
-  position: fixed;
-  top: 28px;
-  right: 16px;
-  font-size: 16px;
-  color: rgba(255,105,180,0.5);
-  letter-spacing: 8px;
-  pointer-events: none;
-  z-index: 99998;
-  animation: floatHearts 3s ease-in-out infinite;
-}
-
-@keyframes floatHearts {
-  0%, 100% { transform: translateY(0); opacity: 0.5; }
-  50% { transform: translateY(-6px); opacity: 0.8; }
-}
-
-/* Starfield bottom corner */
-.user-desktop::after {
-  content: '\\2726 \\22C6 \\2727 \\22C6 \\2726';
-  position: fixed;
-  bottom: 36px;
-  left: 16px;
-  font-size: 14px;
-  color: rgba(147,112,219,0.4);
-  letter-spacing: 6px;
-  pointer-events: none;
-  z-index: 99998;
-  animation: twinkle 2s ease-in-out infinite alternate;
-}
-
-@keyframes twinkle {
-  0% { opacity: 0.3; transform: scale(1); }
-  100% { opacity: 0.7; transform: scale(1.1); }
-}
-
-/* Soft selection rectangle */
-.selectionRect {
-  border: 2px solid #FF69B4 !important;
-  background: rgba(255,105,180,0.1) !important;
-  border-radius: 4px;
-}`,
-  },
-];
 
 export function CSSEditor() {
+  const appearance = useAppearanceStore((s) => s.appearance);
+  const customCSSPreview = useAppearanceStore((s) => s.customCSSPreview);
+  const customCSSPreviewSummary = useAppearanceStore((s) => s.customCSSPreviewSummary);
+  const setCustomCSS = useAppearanceStore((s) => s.setCustomCSS);
+  const saveAppearance = useAppearanceStore((s) => s.saveAppearance);
+  const clearCustomCSSPreview = useAppearanceStore((s) => s.clearCustomCSSPreview);
+  const isLoading = useAppearanceStore((s) => s.isLoading);
+
   const {
-    appearance,
-    customCSSPreview,
-    customCSSPreviewSummary,
-    setCustomCSS,
-    saveAppearance,
-    clearCustomCSSPreview,
-    isLoading,
-  } = useAppearanceStore();
-  const { isActive: pickerActive, activate: activatePicker, deactivate: deactivatePicker } = useCSSPickerStore();
-  const [cssDraft, setCssDraft] = useState<string | null>(null);
-  const [validationError, setValidationError] = useState<string | null>(null);
-  const [showReference, setShowReference] = useState(false);
-  const [showAssets, setShowAssets] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
-  const [previewActive, setPreviewActive] = useState(false);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
-  const [saveState, setSaveState] = useState<SaveState>('idle');
+    isActive: pickerActive,
+    activate: activatePicker,
+    deactivate: deactivatePicker,
+  } = useCSSPickerStore();
+
+  const savedCSS = appearance.customCSS ?? '';
+
+  // Initialize from an active preview (e.g., opened from a `.css` file or AI preview)
+  const [cssDraft, setCssDraft] = useState<string | null>(() =>
+    customCSSPreview !== undefined ? customCSSPreview : null
+  );
+  const [externalBanner, setExternalBanner] = useState<string | null>(() =>
+    customCSSPreview !== undefined
+      ? customCSSPreviewSummary || 'Preview active — save to keep changes'
+      : null
+  );
+  const [livePreview, setLivePreview] = useState(true);
+  const [activeDrawer, setActiveDrawer] = useState<DrawerTab | null>(null);
+  const [snippetCategory, setSnippetCategory] = useState<SnippetCategory>('all');
+  const [inspectQuery, setInspectQuery] = useState('');
+  const [themeVars, setThemeVars] = useState<ResolvedThemeVar[]>(() => readLiveThemeVars());
+
+  const [saveState, setSaveState] = useState<SaveState>(() =>
+    customCSSPreview !== undefined ? 'unsaved' : 'idle'
+  );
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  const [isDocked, setIsDocked] = useState(false);
+  const preDockRectRef = useRef<{
+    position: { x: number; y: number };
+    size: { width: number; height: number };
+  } | null>(null);
+
+  const [cursor, setCursor] = useState({ line: 1, col: 1 });
   const [history, setHistory] = useState<CustomCSSVersion[]>([]);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [isHistoryLoading, setIsHistoryLoading] = useState(false);
   const [restoringVersionId, setRestoringVersionId] = useState<string | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const previewStyleRef = useRef<HTMLStyleElement | null>(null);
-  const saveStateTimerRef = useRef<number | null>(null);
-  const cssInput = cssDraft ?? customCSSPreview ?? appearance.customCSS ?? '';
+  const [expandedVersionId, setExpandedVersionId] = useState<string | null>(null);
 
-  // Cleanup preview style on unmount
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const tablistRef = useRef<HTMLDivElement>(null);
+  const saveStateTimerRef = useRef<number | null>(null);
+  const previewTimerRef = useRef<number | null>(null);
+  const [toolbarActiveIdx, setToolbarActiveIdx] = useState(0);
+
+  const tabIdPrefix = useId();
+
+  const cssInput = cssDraft !== null ? cssDraft : savedCSS;
+  const hasUnsavedChanges = cssDraft !== null && cssDraft !== savedCSS;
+  const hasUnsavedRef = useRef(hasUnsavedChanges);
+  useEffect(() => {
+    hasUnsavedRef.current = hasUnsavedChanges;
+  }, [hasUnsavedChanges]);
+
+  // Warn before reloading/closing tab while unsaved CSS edits exist
+  useUnsavedGuard(hasUnsavedChanges);
+
+  const validation = useMemo(() => validateCustomCSS(cssInput), [cssInput]);
+  const lines = useMemo(() => cssInput.split('\n'), [cssInput]);
+
+  const diagnosticsByLine = useMemo(() => {
+    const map = new Map<number, 'error' | 'warning'>();
+    for (const d of validation.diagnostics) {
+      if (!d.line) continue;
+      const existing = map.get(d.line);
+      if (existing !== 'error') {
+        map.set(d.line, d.severity);
+      }
+    }
+    return map;
+  }, [validation.diagnostics]);
+
+  const announce = useCallback((msg: string) => {
+    setAnnouncement('');
+    window.setTimeout(() => setAnnouncement(msg), 16);
+  }, []);
+
+  // Live preview effect: unified single path through `applyCustomCSS`
+  useEffect(() => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+
+    if (!livePreview) {
+      applyCustomCSS(savedCSS);
+      return;
+    }
+
+    if (cssDraft === null || !validation.valid) {
+      return;
+    }
+
+    previewTimerRef.current = window.setTimeout(() => {
+      applyCustomCSS(cssDraft);
+      previewTimerRef.current = null;
+    }, 110);
+
+    return () => {
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+        previewTimerRef.current = null;
+      }
+    };
+  }, [cssDraft, livePreview, savedCSS, validation.valid]);
+
+  // Listen for external stylesheet loads (e.g., CodeViewer "Edit in Custom CSS")
+  useEffect(() => {
+    const onExternalLoad = (event: Event) => {
+      const detail = (event as CustomEvent<{ css: string; summary?: string }>).detail;
+      if (typeof detail?.css !== 'string') return;
+      setCssDraft(detail.css);
+      setExternalBanner(detail.summary ?? 'Loaded stylesheet — live previewing (unsaved)');
+      setLivePreview(true);
+      setSaveState('unsaved');
+      setSaveError(null);
+      setConfirmClear(false);
+      applyCustomCSS(detail.css);
+      announce('Stylesheet loaded into editor');
+    };
+    window.addEventListener(CSS_EDITOR_LOAD_EVENT, onExternalLoad);
+    return () => window.removeEventListener(CSS_EDITOR_LOAD_EVENT, onExternalLoad);
+  }, [announce]);
+
+  // Clean up timers, picker, and revert unsaved preview on unmount
   useEffect(() => {
     return () => {
-      if (previewStyleRef.current) {
-        previewStyleRef.current.remove();
-      }
+      deactivatePicker();
       if (saveStateTimerRef.current !== null) {
         window.clearTimeout(saveStateTimerRef.current);
       }
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+      }
+      if (hasUnsavedRef.current) {
+        const state = useAppearanceStore.getState();
+        state.clearCustomCSSPreview();
+        applyCustomCSS(state.appearance.customCSS);
+      }
     };
-  }, []);
+  }, [deactivatePicker]);
 
   const loadHistory = useCallback(async () => {
     setIsHistoryLoading(true);
@@ -480,94 +291,50 @@ export function CSSEditor() {
     try {
       setHistory(await listCSSVersions());
     } catch (error) {
-      setHistoryError(error instanceof Error ? error.message : 'Failed to load custom CSS history');
+      setHistoryError(error instanceof Error ? error.message : 'Failed to load CSS history');
     } finally {
       setIsHistoryLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    if (showHistory) {
-      void loadHistory();
-    }
-  }, [loadHistory, showHistory]);
-
-  const setEditorDirty = useCallback(() => {
+  const markDirty = useCallback((nextValue: string) => {
     if (saveStateTimerRef.current !== null) {
       window.clearTimeout(saveStateTimerRef.current);
       saveStateTimerRef.current = null;
     }
-    setHasUnsavedChanges(true);
-    setSaveState('unsaved');
+    setCssDraft(nextValue);
+    setSaveState(nextValue === savedCSS ? 'idle' : 'unsaved');
     setSaveError(null);
+    setConfirmClear(false);
+  }, [savedCSS]);
+
+  const updateCursorFromElement = useCallback((el: HTMLTextAreaElement) => {
+    setCursor(computeCursorLineCol(el.value, el.selectionStart));
   }, []);
 
-  const handleInputChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    const value = e.target.value;
-    setCssDraft(value);
-    setEditorDirty();
-
-    // Validate on change
-    const result = validateCSS(value);
-    setValidationError(result.valid ? null : result.error || 'Invalid CSS');
-
-    // Remove preview when editing
-    if (previewActive) {
-      setPreviewActive(false);
-      if (previewStyleRef.current) {
-        previewStyleRef.current.remove();
-        previewStyleRef.current = null;
-      }
-    }
-  }, [previewActive, setEditorDirty]);
-
-  const handlePreview = useCallback(() => {
-    const result = validateCSS(cssInput);
-    if (!result.valid) {
-      setValidationError(result.error || 'Invalid CSS');
-      return;
-    }
-
-    const scopedCSS = scopeCSS(normalizeCSSSelectorAliases(cssInput));
-
-    if (previewStyleRef.current) {
-      previewStyleRef.current.remove();
-    }
-
-    const style = document.createElement('style');
-    style.setAttribute('data-custom-css-preview', 'true');
-    style.textContent = scopedCSS;
-    document.head.appendChild(style);
-    previewStyleRef.current = style;
-    setPreviewActive(true);
-  }, [cssInput]);
-
   const handleApply = useCallback(async () => {
-    const result = validateCSS(cssInput);
-    if (!result.valid) {
-      setValidationError(result.error || 'Invalid CSS');
+    const check = validateCustomCSS(cssInput);
+    if (!check.valid) {
+      setSaveState('error');
+      setSaveError(check.error || 'Fix CSS errors before saving');
+      announce(check.error || 'Fix CSS errors before saving');
       return;
     }
-
-    if (previewStyleRef.current) {
-      previewStyleRef.current.remove();
-      previewStyleRef.current = null;
-    }
-
-    const normalizedCSS = normalizeCSSSelectorAliases(cssInput);
 
     setSaveState('saving');
     setSaveError(null);
-    setCustomCSS(normalizedCSS);
+    setCustomCSS(cssInput);
     try {
       await saveAppearance();
-      await loadHistory();
       clearCustomCSSPreview();
       setCssDraft(null);
-      setHasUnsavedChanges(false);
-      setPreviewActive(false);
+      setExternalBanner(null);
+      setConfirmClear(false);
       setSaveState('saved');
-
+      announce('Custom CSS saved');
+      if (activeDrawer === 'history') {
+        void loadHistory();
+      }
       if (saveStateTimerRef.current !== null) {
         window.clearTimeout(saveStateTimerRef.current);
       }
@@ -576,393 +343,1098 @@ export function CSSEditor() {
         saveStateTimerRef.current = null;
       }, 2500);
     } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to save custom CSS';
       setSaveState('error');
-      setSaveError(error instanceof Error ? error.message : 'Failed to save custom CSS');
+      setSaveError(message);
+      announce(message);
     }
-  }, [clearCustomCSSPreview, cssInput, loadHistory, saveAppearance, setCustomCSS]);
+  }, [
+    activeDrawer,
+    announce,
+    clearCustomCSSPreview,
+    cssInput,
+    loadHistory,
+    saveAppearance,
+    setCustomCSS,
+  ]);
 
-  const handleReset = useCallback(() => {
-    setCssDraft('');
-    setValidationError(null);
-    setEditorDirty();
-    setPreviewActive(false);
+  const handleDiscard = useCallback(() => {
+    clearCustomCSSPreview();
+    applyCustomCSS(savedCSS);
+    setCssDraft(null);
+    setExternalBanner(null);
+    setSaveState('idle');
+    setSaveError(null);
+    setConfirmClear(false);
+    announce('Unsaved changes discarded');
+  }, [announce, clearCustomCSSPreview, savedCSS]);
 
-    if (previewStyleRef.current) {
-      previewStyleRef.current.remove();
-      previewStyleRef.current = null;
+  const handleConfirmClear = useCallback(() => {
+    if (!confirmClear) {
+      setConfirmClear(true);
+      return;
     }
-  }, [setEditorDirty]);
+    markDirty('');
+    if (livePreview) applyCustomCSS('');
+    setConfirmClear(false);
+    announce('Editor cleared');
+  }, [announce, confirmClear, livePreview, markDirty]);
 
-  const handleInsertExample = useCallback((css: string) => {
-    const textarea = textareaRef.current;
-    if (!textarea) return;
+  const handleFormat = useCallback(() => {
+    const formatted = formatCustomCSS(cssInput);
+    if (formatted !== cssInput) {
+      markDirty(formatted);
+      announce('CSS formatted');
+    } else {
+      announce('CSS already formatted');
+    }
+  }, [announce, cssInput, markDirty]);
 
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const before = cssInput.slice(0, start);
-    const after = cssInput.slice(end);
-    const newCSS = before + (before && !before.endsWith('\n') ? '\n\n' : '') + css + after;
+  const handleExportCSS = useCallback(() => {
+    const blob = new Blob([cssInput], { type: 'text/css;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'eternalos-custom.css';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    announce('Downloaded eternalos-custom.css');
+  }, [announce, cssInput]);
 
-    setCssDraft(newCSS);
-    setEditorDirty();
+  const handleImportCSSFile = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = typeof reader.result === 'string' ? reader.result : '';
+        markDirty(text);
+        setExternalBanner(`Imported "${file.name}" — live previewing (unsaved)`);
+        setLivePreview(true);
+        announce(`Imported ${file.name}`);
+      };
+      reader.readAsText(file);
+    },
+    [announce, markDirty]
+  );
 
-    setTimeout(() => {
-      textarea.focus();
-      const newPos = start + css.length + (before && !before.endsWith('\n') ? 2 : 0);
-      textarea.setSelectionRange(newPos, newPos);
-    }, 0);
-  }, [cssInput, setEditorDirty]);
+  const toggleDockedDrawer = useCallback(() => {
+    const store = useWindowStore.getState();
+    const win = store.windows.find((w) => w.contentType === 'css-editor');
+    if (!win) return;
 
-  const handleInsertAssetUrl = useCallback((urlPath: string) => {
-    const textarea = textareaRef.current;
-    if (!textarea) return;
+    if (!isDocked) {
+      preDockRectRef.current = {
+        position: { ...win.position },
+        size: { ...win.size },
+      };
+      const drawerWidth = Math.min(440, Math.max(340, Math.round(window.innerWidth * 0.34)));
+      const menuH = getMenuBarHeight();
+      const drawerHeight = Math.max(420, window.innerHeight - menuH - 16);
+      store.setWindowGeometries({
+        [win.id]: {
+          position: { x: Math.max(8, window.innerWidth - drawerWidth - 8), y: 8 },
+          size: { width: drawerWidth, height: drawerHeight },
+        },
+      });
+      setIsDocked(true);
+      announce('Docked editor to right side');
+    } else {
+      const prev = preDockRectRef.current ?? {
+        position: { x: 100, y: 40 },
+        size: { width: 700, height: 560 },
+      };
+      store.setWindowGeometries({ [win.id]: prev });
+      setIsDocked(false);
+      announce('Floated editor window');
+    }
+  }, [announce, isDocked]);
 
-    const snippet = `url(${urlPath})`;
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const before = cssInput.slice(0, start);
-    const after = cssInput.slice(end);
-    const newCSS = before + snippet + after;
+  const insertAtCursor = useCallback(
+    (snippet: string, cursorOffsetInside?: number, padNewlines = false) => {
+      const textarea = textareaRef.current;
+      const start = textarea ? textarea.selectionStart : cssInput.length;
+      const end = textarea ? textarea.selectionEnd : cssInput.length;
+      const before = cssInput.slice(0, start);
+      const after = cssInput.slice(end);
+      const prefix = padNewlines && before.trim().length > 0 && !before.endsWith('\n\n')
+        ? before.endsWith('\n')
+          ? '\n'
+          : '\n\n'
+        : '';
+      const nextValue = before + prefix + snippet + after;
+      markDirty(nextValue);
 
-    setCssDraft(newCSS);
-    setEditorDirty();
+      const nextPos =
+        cursorOffsetInside !== undefined
+          ? start + prefix.length + cursorOffsetInside
+          : start + prefix.length + snippet.length;
 
-    setTimeout(() => {
-      textarea.focus();
-      const newPos = start + snippet.length;
-      textarea.setSelectionRange(newPos, newPos);
-    }, 0);
-  }, [cssInput, setEditorDirty]);
+      window.setTimeout(() => {
+        if (!textarea) return;
+        textarea.focus();
+        textarea.setSelectionRange(nextPos, nextPos);
+        setCursor(computeCursorLineCol(nextValue, nextPos));
+      }, 0);
+    },
+    [cssInput, markDirty]
+  );
 
-  // Handle selector chosen from picker — insert CSS rule block at cursor
-  const handleSelectorChosen = useCallback((selector: string) => {
-    const textarea = textareaRef.current;
-    if (!textarea) return;
+  const handleSelectorChosen = useCallback(
+    (selector: string) => {
+      const block = `${selector} {\n  \n}`;
+      insertAtCursor(block, selector.length + 4, true);
+      announce(`Inserted ${selector}`);
+    },
+    [announce, insertAtCursor]
+  );
 
-    const ruleBlock = `${selector} {\n  \n}`;
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const before = cssInput.slice(0, start);
-    const after = cssInput.slice(end);
-    const newCSS = before + (before && !before.endsWith('\n') ? '\n\n' : '') + ruleBlock + after;
-
-    setCssDraft(newCSS);
-    setEditorDirty();
-
-    // Position cursor inside the rule block (on the empty line)
-    setTimeout(() => {
-      textarea.focus();
-      const cursorOffset = (before && !before.endsWith('\n') ? 2 : 0);
-      const newPos = start + cursorOffset + selector.length + 4; // after "selector {\n  "
-      textarea.setSelectionRange(newPos, newPos);
-    }, 0);
-  }, [cssInput, setEditorDirty]);
-
-  // Toggle picker
   const handleTogglePicker = useCallback(() => {
     if (pickerActive) {
       deactivatePicker();
     } else {
-      setShowReference(false);
-      setShowAssets(false);
+      setActiveDrawer(null);
       activatePicker(handleSelectorChosen);
     }
-  }, [pickerActive, activatePicker, deactivatePicker, handleSelectorChosen]);
+  }, [activatePicker, deactivatePicker, handleSelectorChosen, pickerActive]);
 
-  const handleRestoreVersion = useCallback(async (versionId: string) => {
-    setRestoringVersionId(versionId);
-    setSaveState('saving');
-    setSaveError(null);
-    setHistoryError(null);
+  const handleSelectDrawerTab = useCallback(
+    (tab: DrawerTab) => {
+      setActiveDrawer((prev) => {
+        const next = prev === tab ? null : tab;
+        if (next === 'history') {
+          void loadHistory();
+        } else if (next === 'inspect') {
+          setThemeVars(readLiveThemeVars());
+        }
+        return next;
+      });
+    },
+    [loadHistory]
+  );
 
-    if (previewStyleRef.current) {
-      previewStyleRef.current.remove();
-      previewStyleRef.current = null;
+  const handleReplaceWithSnippet = useCallback(
+    (name: string, css: string) => {
+      markDirty(css);
+      setExternalBanner(`Trying "${name}" — click Save to keep or Discard to revert`);
+      setLivePreview(true);
+      applyCustomCSS(css);
+      announce(`Loaded snippet ${name}`);
+    },
+    [announce, markDirty]
+  );
+
+  const handleRestoreVersion = useCallback(
+    async (versionId: string) => {
+      setRestoringVersionId(versionId);
+      setSaveState('saving');
+      setSaveError(null);
+      setHistoryError(null);
+
+      try {
+        const response = await revertCSSVersion(versionId);
+        if (!response.profile) {
+          throw new Error('Profile response missing after restore');
+        }
+        applyCSSRevertProfile(response.profile);
+        clearCustomCSSPreview();
+        setCssDraft(null);
+        setExternalBanner(null);
+        setSaveState('saved');
+        announce('Restored saved CSS version');
+
+        if (response.versions) {
+          setHistory(response.versions);
+        } else {
+          await loadHistory();
+        }
+
+        if (saveStateTimerRef.current !== null) {
+          window.clearTimeout(saveStateTimerRef.current);
+        }
+        saveStateTimerRef.current = window.setTimeout(() => {
+          setSaveState('idle');
+          saveStateTimerRef.current = null;
+        }, 2500);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : 'Failed to restore custom CSS version';
+        setSaveState('error');
+        setSaveError(message);
+        setHistoryError(message);
+      } finally {
+        setRestoringVersionId(null);
+      }
+    },
+    [announce, clearCustomCSSPreview, loadHistory]
+  );
+
+  const jumpToLine = useCallback(
+    (lineNum: number) => {
+      const textarea = textareaRef.current;
+      if (!textarea) return;
+      const targetLine = Math.max(1, Math.min(lines.length, lineNum));
+      let offset = 0;
+      for (let i = 0; i < targetLine - 1; i++) {
+        offset += lines[i].length + 1;
+      }
+      textarea.focus();
+      textarea.setSelectionRange(offset, offset);
+      setCursor({ line: targetLine, col: 1 });
+    },
+    [lines]
+  );
+
+  // Code editor keyboard ergonomics: Tab, Shift+Tab, Enter auto-indent, ⌘S, ⌘/
+  const handleTextareaKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      const textarea = e.currentTarget;
+      const value = textarea.value;
+      const start = textarea.selectionStart;
+      const end = textarea.selectionEnd;
+
+      // Cmd/Ctrl + S → Save
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (hasUnsavedChanges && validation.valid && !isLoading) {
+          void handleApply();
+        }
+        return;
+      }
+
+      // Cmd/Ctrl + / → Toggle CSS comment on current line or selection
+      if ((e.metaKey || e.ctrlKey) && e.key === '/') {
+        e.preventDefault();
+        const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+        const lineEndIdx = value.indexOf('\n', end);
+        const lineEnd = lineEndIdx === -1 ? value.length : lineEndIdx;
+        const block = value.slice(lineStart, lineEnd);
+        const trimmed = block.trim();
+        let replacement: string;
+        if (trimmed.startsWith('/*') && trimmed.endsWith('*/')) {
+          replacement = block.replace(/\/\*\s?/, '').replace(/\s?\*\//, '');
+        } else {
+          const leading = block.match(/^\s*/)?.[0] ?? '';
+          replacement = `${leading}/* ${block.slice(leading.length)} */`;
+        }
+        const nextValue = value.slice(0, lineStart) + replacement + value.slice(lineEnd);
+        markDirty(nextValue);
+        window.setTimeout(() => {
+          textarea.focus();
+          textarea.setSelectionRange(lineStart, lineStart + replacement.length);
+          updateCursorFromElement(textarea);
+        }, 0);
+        return;
+      }
+
+      // Tab / Shift+Tab → 2-space indent/outdent
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        if (start === end && !e.shiftKey) {
+          const nextValue = value.slice(0, start) + '  ' + value.slice(end);
+          markDirty(nextValue);
+          const pos = start + 2;
+          window.setTimeout(() => {
+            textarea.setSelectionRange(pos, pos);
+            updateCursorFromElement(textarea);
+          }, 0);
+          return;
+        }
+
+        const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+        const selectedBlock = value.slice(lineStart, end);
+        const blockLines = selectedBlock.split('\n');
+        let deltaStart = 0;
+        const transformed = blockLines.map((ln, idx) => {
+          if (e.shiftKey) {
+            if (ln.startsWith('  ')) {
+              if (idx === 0) deltaStart = -2;
+              return ln.slice(2);
+            }
+            if (ln.startsWith('\t') || ln.startsWith(' ')) {
+              if (idx === 0) deltaStart = -1;
+              return ln.slice(1);
+            }
+            return ln;
+          }
+          if (idx === 0) deltaStart = 2;
+          return `  ${ln}`;
+        });
+        const joined = transformed.join('\n');
+        const nextValue = value.slice(0, lineStart) + joined + value.slice(end);
+        markDirty(nextValue);
+        const newStart = Math.max(lineStart, start + deltaStart);
+        const newEnd = lineStart + joined.length;
+        window.setTimeout(() => {
+          textarea.setSelectionRange(newStart, newEnd);
+          updateCursorFromElement(textarea);
+        }, 0);
+        return;
+      }
+
+      // Enter → Preserve indentation & expand `{|}` cleanly
+      if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+        const currentLine = value.slice(lineStart, start);
+        const baseIndent = currentLine.match(/^\s*/)?.[0] ?? '';
+        const prevChar = value[start - 1];
+        const nextChar = value[end];
+
+        if (prevChar === '{' && nextChar === '}') {
+          e.preventDefault();
+          const inserted = `\n${baseIndent}  \n${baseIndent}`;
+          const nextValue = value.slice(0, start) + inserted + value.slice(end);
+          const pos = start + baseIndent.length + 3;
+          markDirty(nextValue);
+          window.setTimeout(() => {
+            textarea.setSelectionRange(pos, pos);
+            updateCursorFromElement(textarea);
+          }, 0);
+          return;
+        }
+
+        if (prevChar === '{') {
+          e.preventDefault();
+          const inserted = `\n${baseIndent}  `;
+          const nextValue = value.slice(0, start) + inserted + value.slice(end);
+          const pos = start + inserted.length;
+          markDirty(nextValue);
+          window.setTimeout(() => {
+            textarea.setSelectionRange(pos, pos);
+            updateCursorFromElement(textarea);
+          }, 0);
+          return;
+        }
+
+        if (baseIndent.length > 0) {
+          e.preventDefault();
+          const inserted = `\n${baseIndent}`;
+          const nextValue = value.slice(0, start) + inserted + value.slice(end);
+          const pos = start + inserted.length;
+          markDirty(nextValue);
+          window.setTimeout(() => {
+            textarea.setSelectionRange(pos, pos);
+            updateCursorFromElement(textarea);
+          }, 0);
+        }
+      }
+    },
+    [handleApply, hasUnsavedChanges, isLoading, markDirty, updateCursorFromElement, validation.valid]
+  );
+
+  // Roving-tabindex keyboard fallback for role="toolbar" when native focusgroup is unsupported
+  const handleToolbarKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (hasNativeFocusGroup) return;
+    const bar = toolbarRef.current;
+    if (!bar) return;
+    const buttons = Array.from(bar.querySelectorAll<HTMLButtonElement>('button'));
+    const currentIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (currentIndex === -1) return;
+
+    const rtl = getComputedStyle(bar).direction === 'rtl';
+    let nextIndex = -1;
+    if (e.key === 'ArrowRight') nextIndex = (currentIndex + (rtl ? -1 : 1) + buttons.length) % buttons.length;
+    else if (e.key === 'ArrowLeft') nextIndex = (currentIndex + (rtl ? 1 : -1) + buttons.length) % buttons.length;
+    else if (e.key === 'Home') nextIndex = 0;
+    else if (e.key === 'End') nextIndex = buttons.length - 1;
+
+    if (nextIndex !== -1) {
+      e.preventDefault();
+      setToolbarActiveIdx(nextIndex);
+      buttons[nextIndex].focus();
     }
+  }, []);
 
-    try {
-      const response = await revertCSSVersion(versionId);
-      if (!response.profile) {
-        throw new Error('Profile response missing after restore');
-      }
+  // Roving-tabindex keyboard fallback for role="tablist"
+  const handleTablistKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (hasNativeFocusGroup) return;
+    const list = tablistRef.current;
+    if (!list) return;
+    const tabs = Array.from(list.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    const currentIndex = tabs.indexOf(document.activeElement as HTMLButtonElement);
+    if (currentIndex === -1) return;
 
-      // The revert response carries the full updated profile — re-apply it
-      // through profileToAppearance so typography, windowOpacity,
-      // designTokens, and variants survive the restore (not just the CSS).
-      applyCSSRevertProfile(response.profile);
+    let nextIndex = -1;
+    if (e.key === 'ArrowRight') nextIndex = (currentIndex + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') nextIndex = 0;
+    else if (e.key === 'End') nextIndex = tabs.length - 1;
 
-      setCssDraft(null);
-      setValidationError(null);
-      setPreviewActive(false);
-      setHasUnsavedChanges(false);
-      clearCustomCSSPreview();
-      setSaveState('saved');
-
-      if (response.versions) {
-        setHistory(response.versions);
-      } else {
-        await loadHistory();
-      }
-
-      if (saveStateTimerRef.current !== null) {
-        window.clearTimeout(saveStateTimerRef.current);
-      }
-      saveStateTimerRef.current = window.setTimeout(() => {
-        setSaveState('idle');
-        saveStateTimerRef.current = null;
-      }, 2500);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to restore custom CSS version';
-      setSaveState('error');
-      setSaveError(message);
-      setHistoryError(message);
-    } finally {
-      setRestoringVersionId(null);
+    if (nextIndex !== -1) {
+      e.preventDefault();
+      tabs[nextIndex].focus();
+      tabs[nextIndex].scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
-  }, [clearCustomCSSPreview, loadHistory]);
+  }, []);
 
-  // Deactivate picker on unmount
-  useEffect(() => {
-    return () => {
-      deactivatePicker();
-    };
-  }, [deactivatePicker]);
+  const filteredSnippets = useMemo(
+    () =>
+      snippetCategory === 'all'
+        ? CSS_SNIPPETS
+        : CSS_SNIPPETS.filter((s) => s.category === snippetCategory),
+    [snippetCategory]
+  );
 
-  const charCount = cssInput.length;
-  const charLimit = MAX_CSS_SIZE;
-  const charPercent = Math.round((charCount / charLimit) * 100);
+  const normalizedQuery = inspectQuery.trim().toLowerCase();
+  const filteredSelectors = useMemo(
+    () =>
+      !normalizedQuery
+        ? CSS_SELECTOR_CATALOG
+        : CSS_SELECTOR_CATALOG.filter(
+            (s) =>
+              s.selector.toLowerCase().includes(normalizedQuery) ||
+              s.description.toLowerCase().includes(normalizedQuery) ||
+              s.group.toLowerCase().includes(normalizedQuery)
+          ),
+    [normalizedQuery]
+  );
+
+  const filteredVars = useMemo(
+    () =>
+      !normalizedQuery
+        ? themeVars
+        : themeVars.filter(
+            (v) =>
+              v.name.toLowerCase().includes(normalizedQuery) ||
+              v.label.toLowerCase().includes(normalizedQuery) ||
+              v.value.toLowerCase().includes(normalizedQuery)
+          ),
+    [normalizedQuery, themeVars]
+  );
+
+  const byteRatio = Math.min(100, Math.round((cssInput.length / MAX_CUSTOM_CSS_BYTES) * 100));
+  const errorCount = validation.diagnostics.filter((d) => d.severity === 'error').length;
+  const warningCount = validation.diagnostics.filter((d) => d.severity === 'warning').length;
+
   const statusText =
     saveState === 'saving'
-      ? 'Saving custom CSS...'
+      ? 'Saving…'
       : saveState === 'saved'
-        ? 'Custom CSS saved'
+        ? 'Saved to profile'
         : saveState === 'error'
-          ? saveError || 'Failed to save custom CSS'
-          : saveState === 'unsaved'
-            ? 'Unsaved changes'
-            : 'Ready';
+          ? saveError || 'Save failed'
+          : hasUnsavedChanges
+            ? livePreview
+              ? 'Live previewing · unsaved'
+              : 'Preview paused · unsaved'
+            : 'Synced';
+
+  const tbTabIndex = (idx: number) => (hasNativeFocusGroup ? undefined : toolbarActiveIdx === idx ? 0 : -1);
 
   return (
-    <div className={styles.editor}>
-      {/* Toolbar */}
-      <div className={styles.toolbar}>
-        <div className={styles.toolButtons}>
+    <div className={styles.studio} data-theme-immune="true" data-no-drag="true">
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".css,text/css"
+        className={styles.hiddenInput}
+        onChange={handleImportCSSFile}
+      />
+
+      {/* Primary Action Toolbar */}
+      <div
+        ref={toolbarRef}
+        role="toolbar"
+        aria-label="Custom CSS tools"
+        onKeyDown={handleToolbarKeyDown}
+        onFocus={(e) => {
+          if (hasNativeFocusGroup || !toolbarRef.current) return;
+          if (!(e.target instanceof HTMLButtonElement)) return;
+          const buttons = Array.from(toolbarRef.current.querySelectorAll<HTMLButtonElement>('button'));
+          const idx = buttons.indexOf(e.target);
+          if (idx !== -1) setToolbarActiveIdx(idx);
+        }}
+        className={styles.toolbar}
+        {...({ focusgroup: 'toolbar wrap' } as Record<string, string>)}
+      >
+        <div role="group" aria-label="Authoring actions" className={styles.toolGroup}>
           <button
-            className={`${styles.toolButton} ${pickerActive ? styles.toolButtonActive : ''}`}
+            type="button"
+            className={styles.toolBtn}
+            aria-pressed={pickerActive}
+            tabIndex={tbTabIndex(0)}
             onClick={handleTogglePicker}
-            title="Pick an element on the desktop to target with CSS"
+            title="Pick any element on your desktop to insert its CSS selector"
           >
-            &#x271B; Pick Element
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <circle cx="8" cy="8" r="4.5" />
+              <path d="M8 1.5v2.2M8 12.3v2.2M1.5 8h2.2M12.3 8h2.2" />
+            </svg>
+            Pick
           </button>
           <button
-            className={`${styles.toolButton} ${showReference ? styles.toolButtonActive : ''}`}
-            onClick={() => {
-              setShowReference(!showReference);
-              if (!showReference) {
-                setShowAssets(false);
-                setShowHistory(false);
-              }
-            }}
-            title="CSS Reference"
+            type="button"
+            className={styles.toolBtn}
+            tabIndex={tbTabIndex(1)}
+            onClick={handleFormat}
+            title="Auto-indent and tidy CSS formatting"
           >
-            Reference
+            Format
           </button>
           <button
-            className={`${styles.toolButton} ${showAssets ? styles.toolButtonActive : ''}`}
-            onClick={() => {
-              setShowAssets(!showAssets);
-              if (!showAssets) {
-                setShowReference(false);
-                setShowHistory(false);
-              }
-            }}
-            title="Upload and manage CSS image assets"
+            type="button"
+            className={styles.toolBtn}
+            tabIndex={tbTabIndex(2)}
+            onClick={() => importInputRef.current?.click()}
+            title="Import a local .css file"
           >
-            Assets
+            Import
           </button>
           <button
-            className={`${styles.toolButton} ${showHistory ? styles.toolButtonActive : ''}`}
-            onClick={() => {
-              setShowHistory(!showHistory);
-              if (!showHistory) {
-                setShowReference(false);
-                setShowAssets(false);
-              }
-            }}
-            title="Saved custom CSS history"
+            type="button"
+            className={styles.toolBtn}
+            tabIndex={tbTabIndex(3)}
+            onClick={handleExportCSS}
+            title="Download your stylesheet as eternalos-custom.css"
           >
-            History
+            Export
           </button>
         </div>
-        <div className={styles.charCount} data-warning={charPercent > 80}>
-          {charCount.toLocaleString()} / {(charLimit / 1024).toFixed(0)}KB
+
+        <span role="separator" aria-orientation="vertical" className={styles.toolbarSeparator} />
+
+        <div role="group" aria-label="Preview and window layout" className={styles.toolGroup}>
+          <button
+            type="button"
+            className={styles.liveBtn}
+            aria-pressed={livePreview}
+            tabIndex={tbTabIndex(4)}
+            onClick={() => {
+              const next = !livePreview;
+              setLivePreview(next);
+              announce(next ? 'Live preview enabled' : 'Live preview paused');
+            }}
+            title="Toggle instant live preview on your desktop"
+          >
+            <span className={styles.liveDot} aria-hidden="true" />
+            Live
+          </button>
+          <button
+            type="button"
+            className={styles.toolBtn}
+            aria-pressed={isDocked}
+            tabIndex={tbTabIndex(5)}
+            onClick={toggleDockedDrawer}
+            title={isDocked ? 'Restore floating window' : 'Dock to right side so you can watch your desktop update live'}
+          >
+            {isDocked ? '❐ Float' : '◫ Dock'}
+          </button>
         </div>
       </div>
 
-      {/* Reference panel */}
-      {showReference && (
-        <div className={styles.referencePanel}>
-          <div className={styles.referenceSection}>
-            <h4>Available Selectors</h4>
-            <div className={styles.selectorList}>
-              {CSS_REFERENCE.map((ref) => (
-                <div key={ref.selector} className={styles.selectorItem}>
-                  <code>{ref.selector}</code>
-                  <span>{ref.description}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className={styles.referenceSection}>
-            <h4>Examples</h4>
-            <div className={styles.exampleList}>
-              {CSS_EXAMPLES.map((ex) => (
-                <button
-                  key={ex.name}
-                  className={styles.exampleButton}
-                  onClick={() => handleInsertExample(ex.css)}
-                  title="Click to insert"
-                >
-                  {ex.name}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className={styles.referenceNote}>
-            <strong>Note:</strong> All CSS is scoped to <code>.user-desktop</code>.
-            Use <code>url()</code> with uploaded CSS assets (click &quot;Assets&quot;
-            above). External URLs and @import are blocked.
-          </div>
+      {/* Collapsible Drawer Tab Bar */}
+      <div className={styles.drawerBar}>
+        <div
+          ref={tablistRef}
+          role="tablist"
+          aria-label="Studio tools"
+          className={styles.tablist}
+          onKeyDown={handleTablistKeyDown}
+          {...({ focusgroup: 'tablist nomemory' } as Record<string, string>)}
+        >
+          {DRAWER_TABS.map((tab, idx) => {
+            const isSelected = activeDrawer === tab.id;
+            const tabIndexVal = hasNativeFocusGroup
+              ? undefined
+              : activeDrawer
+                ? isSelected
+                  ? 0
+                  : -1
+                : idx === 0
+                  ? 0
+                  : -1;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                id={`${tabIdPrefix}-tab-${tab.id}`}
+                role="tab"
+                aria-selected={isSelected}
+                tabIndex={tabIndexVal}
+                className={styles.drawerTab}
+                onClick={() => handleSelectDrawerTab(tab.id)}
+                {...(isSelected ? ({ focusgroupstart: '' } as Record<string, string>) : {})}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
-      )}
+        {activeDrawer && (
+          <button
+            type="button"
+            className={styles.drawerCollapseBtn}
+            onClick={() => setActiveDrawer(null)}
+            aria-label="Collapse tool drawer"
+            title="Collapse drawer"
+          >
+            Hide ▲
+          </button>
+        )}
+      </div>
 
-      {/* Asset panel */}
-      {showAssets && (
-        <CSSAssetPanel onInsertUrl={handleInsertAssetUrl} />
-      )}
-
-      {showHistory && (
-        <div className={styles.referencePanel}>
-          <div className={styles.referenceSection}>
-            <h4>Saved Versions</h4>
-            {isHistoryLoading && <div className={styles.historyMeta}>Loading history...</div>}
-            {!isHistoryLoading && historyError && <div className={styles.historyError}>{historyError}</div>}
-            {!isHistoryLoading && !historyError && history.length === 0 && (
-              <div className={styles.historyMeta}>No saved custom CSS versions yet.</div>
-            )}
-            {!isHistoryLoading && !historyError && history.length > 0 && (
-              <div className={styles.historyList}>
-                {history.map((version, index) => (
-                  <div key={version.id} className={styles.historyItem}>
-                    <div className={styles.historyInfo}>
-                      <div className={styles.historyTitle}>
-                        {version.summary || `Version ${history.length - index}`}
+      {/* Collapsible Tool Drawer Content */}
+      {activeDrawer && (
+        <div
+          role="tabpanel"
+          aria-labelledby={`${tabIdPrefix}-tab-${activeDrawer}`}
+          className={styles.drawerPanel}
+        >
+          <div className={styles.drawerInner}>
+            {activeDrawer === 'snippets' && (
+              <div className={styles.snippetsPane}>
+                <div className={styles.pillRow}>
+                  {SNIPPET_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      className={styles.filterPill}
+                      aria-pressed={snippetCategory === cat.id}
+                      onClick={() => setSnippetCategory(cat.id)}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+                <div className={styles.snippetGrid}>
+                  {filteredSnippets.map((snippet) => (
+                    <div key={snippet.id} className={styles.snippetCard}>
+                      <div className={styles.snippetHeader}>
+                        <span className={styles.snippetTitle}>{snippet.name}</span>
+                        <div className={styles.snippetActions}>
+                          <button
+                            type="button"
+                            className={styles.miniBtn}
+                            onClick={() => {
+                              insertAtCursor(snippet.css, undefined, true);
+                              announce(`Inserted ${snippet.name}`);
+                            }}
+                            title="Append snippet at cursor"
+                          >
+                            + Insert
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.miniBtnAccent}
+                            onClick={() => handleReplaceWithSnippet(snippet.name, snippet.css)}
+                            title="Replace draft and live-preview immediately"
+                          >
+                            Try
+                          </button>
+                        </div>
                       </div>
-                      <div className={styles.historyMeta}>
-                        {new Date(version.createdAt).toLocaleString()} · {version.source}
+                      <p className={styles.snippetDesc}>{snippet.description}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeDrawer === 'inspect' && (
+              <div className={styles.inspectPane}>
+                <div className={styles.searchRow}>
+                  <input
+                    type="search"
+                    value={inspectQuery}
+                    onChange={(e) => setInspectQuery(e.target.value)}
+                    placeholder="Filter selectors or --theme-vars…"
+                    aria-label="Filter selectors and theme variables"
+                    className={styles.searchInput}
+                  />
+                  <button
+                    type="button"
+                    className={styles.miniBtn}
+                    onClick={() => setThemeVars(readLiveThemeVars())}
+                    title="Re-read live computed theme variables"
+                  >
+                    ↻ Refresh
+                  </button>
+                </div>
+
+                <div className={styles.inspectSectionTitle}>
+                  Selectors (click to insert rule block)
+                </div>
+                <div className={styles.selectorList}>
+                  {filteredSelectors.map((entry) => (
+                    <button
+                      key={entry.selector}
+                      type="button"
+                      className={styles.selectorRow}
+                      onClick={() => {
+                        const block = `${entry.selector} {\n  \n}`;
+                        insertAtCursor(block, entry.selector.length + 4, true);
+                        announce(`Inserted ${entry.selector}`);
+                      }}
+                    >
+                      <code className={styles.selectorCode}>{entry.selector}</code>
+                      <span className={styles.selectorDesc}>{entry.description}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className={styles.inspectSectionTitle}>
+                  Live Theme Variables
+                </div>
+                <div className={styles.varList}>
+                  {filteredVars.map((v) => (
+                    <div key={v.name} className={styles.varRow}>
+                      <div className={styles.varMain}>
+                        {v.isColor && (
+                          <span
+                            className={styles.varSwatch}
+                            style={{ background: v.value }}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <code className={styles.varName}>{v.name}</code>
+                        <span className={styles.varValue} title={v.value}>
+                          {v.value}
+                        </span>
+                      </div>
+                      <div className={styles.varActions}>
+                        <button
+                          type="button"
+                          className={styles.miniBtn}
+                          onClick={() => {
+                            insertAtCursor(`var(${v.name})`);
+                            announce(`Inserted var(${v.name})`);
+                          }}
+                          title={`Insert var(${v.name})`}
+                        >
+                          var()
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.miniBtn}
+                          onClick={() => {
+                            const val = v.value !== 'unset' ? v.value : '#ffffff';
+                            const block = `:root {\n  ${v.name}: ${val};\n}`;
+                            insertAtCursor(block, undefined, true);
+                            announce(`Inserted override for ${v.name}`);
+                          }}
+                          title={`Insert :root override for ${v.name}`}
+                        >
+                          Override
+                        </button>
                       </div>
                     </div>
-                    <button
-                      className={styles.historyButton}
-                      onClick={() => void handleRestoreVersion(version.id)}
-                      disabled={restoringVersionId === version.id}
-                    >
-                      {restoringVersionId === version.id ? 'Restoring...' : 'Restore'}
-                    </button>
+                  ))}
+                </div>
+
+                <div className={styles.scopeHint}>
+                  All rules scope cleanly to your desktop (and <code>.menu-bar</code> / <code>.desktop-dock</code> work directly!). First-party <code>/api/css-assets/...</code> URLs are allowed; external URLs and <code>@import</code> are blocked.
+                </div>
+              </div>
+            )}
+
+            {activeDrawer === 'assets' && (
+              <CSSAssetPanel
+                onInsertUrl={(urlPath) => {
+                  insertAtCursor(`url('${urlPath}')`);
+                  announce('Inserted asset URL');
+                }}
+              />
+            )}
+
+            {activeDrawer === 'history' && (
+              <div className={styles.historyPane}>
+                {isHistoryLoading && <div className={styles.historyMeta}>Loading saved versions…</div>}
+                {!isHistoryLoading && historyError && (
+                  <div className={styles.historyError} role="alert">
+                    {historyError}
                   </div>
-                ))}
+                )}
+                {!isHistoryLoading && !historyError && history.length === 0 && (
+                  <div className={styles.historyMeta}>
+                    No saved CSS versions yet. Saving creates automatic restore points.
+                  </div>
+                )}
+                {!isHistoryLoading && !historyError && history.length > 0 && (
+                  <div className={styles.historyList}>
+                    {history.map((version, idx) => {
+                      const isExpanded = expandedVersionId === version.id;
+                      return (
+                        <div key={version.id} className={styles.historyCard}>
+                          <div className={styles.historyTop}>
+                            <div className={styles.historyInfo}>
+                              <div className={styles.historyTitle}>
+                                {version.summary || `Version ${history.length - idx}`}
+                              </div>
+                              <div className={styles.historyMeta}>
+                                {new Date(version.createdAt).toLocaleString()} · {version.source}
+                              </div>
+                            </div>
+                            <div className={styles.historyBtns}>
+                              <button
+                                type="button"
+                                className={styles.miniBtn}
+                                onClick={() =>
+                                  setExpandedVersionId(isExpanded ? null : version.id)
+                                }
+                              >
+                                {isExpanded ? 'Hide' : 'Code'}
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.miniBtn}
+                                onClick={() => {
+                                  markDirty(version.css);
+                                  setExternalBanner(
+                                    `Loaded "${version.summary || `Version ${history.length - idx}`}" into draft`
+                                  );
+                                  setLivePreview(true);
+                                  applyCustomCSS(version.css);
+                                  announce('Loaded version into draft');
+                                }}
+                              >
+                                Load
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.miniBtnAccent}
+                                disabled={restoringVersionId === version.id}
+                                onClick={() => void handleRestoreVersion(version.id)}
+                              >
+                                {restoringVersionId === version.id ? 'Restoring…' : 'Restore'}
+                              </button>
+                            </div>
+                          </div>
+                          {isExpanded && (
+                            <pre className={styles.historyPreview}>
+                              {version.css || '/* Empty stylesheet */'}
+                            </pre>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>
         </div>
       )}
 
-      {/* Editor area */}
-      <div className={styles.editorArea}>
-        <textarea
-          ref={textareaRef}
-          className={styles.textarea}
-          value={cssInput}
-          onChange={handleInputChange}
-          placeholder={`/* Write your custom CSS here */
+      {/* External load / preview banner */}
+      {externalBanner && (
+        <div className={styles.previewBanner}>
+          <span>✦ {externalBanner}</span>
+          <button
+            type="button"
+            className={styles.bannerDismiss}
+            onClick={() => setExternalBanner(null)}
+            aria-label="Dismiss banner"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
-/* Target specific window types: */
-.window[data-content-type="folder"] .titleBar {
-  background: linear-gradient(#FFB6C1, #FF69B4);
-}
+      {/* Main Syntax-Highlighted Code Surface */}
+      <div className={styles.codeScroll}>
+        <div className={styles.gutter} aria-hidden="true">
+          {lines.map((_, idx) => {
+            const lineNum = idx + 1;
+            const diag = diagnosticsByLine.get(lineNum);
+            const isActive = cursor.line === lineNum;
+            return (
+              <div
+                key={lineNum}
+                className={`${styles.gutterLine} ${isActive ? styles.gutterLineActive : ''} ${
+                  diag === 'error'
+                    ? styles.gutterLineError
+                    : diag === 'warning'
+                      ? styles.gutterLineWarning
+                      : ''
+                }`}
+              >
+                {lineNum}
+              </div>
+            );
+          })}
+        </div>
 
-/* Upload images via Assets to use in url(): */
-.user-desktop::before {
-  content: '';
-  background-image: url(/api/css-assets/...);
-}`}
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
-        />
+        <div className={styles.codeStage}>
+          <Highlight theme={themes.vsDark} code={cssInput || ' '} language="css">
+            {({ tokens, getLineProps, getTokenProps }) => (
+              <pre className={styles.highlightLayer} aria-hidden="true">
+                {cssInput.length === 0 ? (
+                  <span className={styles.placeholderGhost}>{PLACEHOLDER_CSS}</span>
+                ) : (
+                  tokens.map((line, i) => (
+                    <div key={i} {...getLineProps({ line })} className={styles.codeLine}>
+                      {line.length === 0 || (line.length === 1 && line[0].empty) ? (
+                        '\u200b'
+                      ) : (
+                        line.map((token, key) => (
+                          <span key={key} {...getTokenProps({ token })} />
+                        ))
+                      )}
+                    </div>
+                  ))
+                )}
+              </pre>
+            )}
+          </Highlight>
+
+          <textarea
+            ref={textareaRef}
+            aria-label="Custom CSS code editor"
+            className={styles.codeTextarea}
+            value={cssInput}
+            onChange={(e) => {
+              markDirty(e.target.value);
+              updateCursorFromElement(e.target);
+            }}
+            onKeyDown={handleTextareaKeyDown}
+            onKeyUp={(e) => updateCursorFromElement(e.currentTarget)}
+            onClick={(e) => updateCursorFromElement(e.currentTarget)}
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+            wrap="off"
+          />
+        </div>
       </div>
 
-      {/* Validation error */}
-      {validationError && (
-        <div className={styles.errorBar}>
-          <span className={styles.errorIcon}>⚠</span>
-          {validationError}
+      {/* Diagnostics Strip (clickable line jump!) */}
+      {validation.diagnostics.length > 0 && (
+        <div className={styles.diagnosticsBar} role="region" aria-label="CSS diagnostics">
+          {validation.diagnostics.slice(0, 3).map((d, idx) => (
+            <div
+              key={`${d.line ?? 'g'}-${idx}`}
+              className={
+                d.severity === 'error' ? styles.diagError : styles.diagWarning
+              }
+            >
+              <span className={styles.diagIcon} aria-hidden="true">
+                {d.severity === 'error' ? '✕' : '⚠'}
+              </span>
+              {d.line && (
+                <button
+                  type="button"
+                  className={styles.diagLineBtn}
+                  onClick={() => jumpToLine(d.line!)}
+                >
+                  Ln {d.line}
+                </button>
+              )}
+              <span className={styles.diagMessage}>{d.message}</span>
+            </div>
+          ))}
         </div>
       )}
 
-      {/* Preview indicator */}
-      {(previewActive || !!customCSSPreview) && (
-        <div className={styles.previewBar}>
-          <span className={styles.previewIcon}>👁</span>
-          {customCSSPreview
-            ? customCSSPreviewSummary || 'Assistant preview active — changes not saved yet'
-            : 'Preview active — changes not saved yet'}
+      {/* Editor Meta Bar */}
+      <div className={styles.metaBar}>
+        <div className={styles.metaLeft}>
+          <span>
+            Ln {cursor.line}, Col {cursor.col}
+          </span>
+          <span className={styles.metaDot} aria-hidden="true">·</span>
+          <span>
+            {validation.ruleCount} {validation.ruleCount === 1 ? 'rule' : 'rules'}
+          </span>
+          {(errorCount > 0 || warningCount > 0) && (
+            <>
+              <span className={styles.metaDot} aria-hidden="true">·</span>
+              <span className={errorCount > 0 ? styles.metaErr : styles.metaWarn}>
+                {errorCount > 0 ? `${errorCount} error${errorCount > 1 ? 's' : ''}` : ''}
+                {errorCount > 0 && warningCount > 0 ? ', ' : ''}
+                {warningCount > 0 ? `${warningCount} warning${warningCount > 1 ? 's' : ''}` : ''}
+              </span>
+            </>
+          )}
         </div>
-      )}
+        <div className={styles.metaRight} data-warning={byteRatio > 80}>
+          {(cssInput.length / 1024).toFixed(1)} / {MAX_CUSTOM_CSS_BYTES / 1024}KB
+        </div>
+      </div>
 
-      {/* Action bar */}
-      <div className={styles.actionBar}>
-        <div className={styles.actionLeft}>
-          <button
-            className={styles.resetButton}
-            onClick={handleReset}
-            disabled={isLoading || !cssInput}
-          >
-            Clear All
-          </button>
+      {/* Footer Actions */}
+      <div className={styles.footer}>
+        <div className={styles.footerLeft}>
+          {!confirmClear ? (
+            <button
+              type="button"
+              className={styles.ghostBtn}
+              onClick={handleConfirmClear}
+              disabled={isLoading || !cssInput}
+            >
+              Clear
+            </button>
+          ) : (
+            <div className={styles.confirmGroup}>
+              <button
+                type="button"
+                className={styles.dangerBtn}
+                onClick={handleConfirmClear}
+              >
+                Confirm Clear
+              </button>
+              <button
+                type="button"
+                className={styles.ghostBtn}
+                onClick={() => setConfirmClear(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+
+          {hasUnsavedChanges && (
+            <button
+              type="button"
+              className={styles.ghostBtn}
+              onClick={handleDiscard}
+              disabled={isLoading}
+            >
+              Discard
+            </button>
+          )}
+
           <span
-            className={`${styles.saveState} ${
-              saveState === 'saving'
-                ? styles.saveStateSaving
-                : saveState === 'saved'
-                  ? styles.saveStateSaved
-                  : saveState === 'error'
-                    ? styles.saveStateError
-                    : saveState === 'unsaved'
-                      ? styles.saveStateUnsaved
-                      : ''
+            className={`${styles.statusText} ${
+              saveState === 'saved'
+                ? styles.statusSaved
+                : saveState === 'error'
+                  ? styles.statusError
+                  : hasUnsavedChanges
+                    ? styles.statusUnsaved
+                    : ''
             }`}
           >
             {statusText}
           </span>
         </div>
-        <div className={styles.actionButtons}>
-          <button
-            className={styles.previewButton}
-            onClick={handlePreview}
-            disabled={isLoading || !cssInput || !!validationError}
-          >
-            Preview
-          </button>
-          <button
-            className={styles.applyButton}
-            onClick={handleApply}
-            disabled={isLoading || !!validationError || !hasUnsavedChanges}
-          >
-            {saveState === 'saving' || isLoading ? 'Saving...' : 'Apply & Save'}
-          </button>
-        </div>
+
+        <button
+          type="button"
+          className={styles.saveBtn}
+          onClick={() => void handleApply()}
+          disabled={isLoading || !validation.valid || !hasUnsavedChanges}
+          title="Save Custom CSS to your desktop profile (⌘S)"
+        >
+          {saveState === 'saving' || isLoading ? 'Saving…' : 'Save ⌘S'}
+        </button>
       </div>
+
+      {/* Accessible live region outside toolbar for action announcements */}
+      <span role="status" className={styles.srOnly}>
+        {announcement}
+      </span>
     </div>
   );
 }

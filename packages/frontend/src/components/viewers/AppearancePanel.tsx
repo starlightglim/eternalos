@@ -10,6 +10,7 @@ import {
 import { useAuthStore } from '../../stores/authStore';
 import { useWindowStore } from '../../stores/windowStore';
 import { APPEARANCE_SECTION_EVENT, APPEARANCE_SECTION_KEY } from '../../utils/openAppearance';
+import { openCSSEditor as openCSSEditorWindow } from '../../utils/openCSSEditor';
 import { FONT_CATALOG, resolveFontFamily, type FontEntry } from '../../utils/fontCatalog';
 import { THEME_PRESETS } from '../../utils/onboardingPresets';
 import { WALLPAPER_OPTIONS, type WallpaperId } from '../desktop/Desktop';
@@ -554,16 +555,8 @@ export function AppearancePanel() {
   }, []);
 
   const openCSSEditor = useCallback(() => {
-    openWindow({
-      id: 'css-editor',
-      title: 'Custom CSS',
-      position: { x: 80, y: 50 },
-      size: { width: 520, height: 500 },
-      minimized: false,
-      maximized: false,
-      contentType: 'css-editor',
-    });
-  }, [openWindow]);
+    openCSSEditorWindow();
+  }, []);
 
   const openFetchCard = useCallback(() => {
     openWindow({

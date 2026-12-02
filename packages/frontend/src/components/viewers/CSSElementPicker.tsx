@@ -1,70 +1,73 @@
 /**
  * CSSElementPicker - Visual element picker for CSS targeting
  *
- * When activated via the CSS Editor, renders a full-viewport overlay with
- * crosshair cursor. Supports two-tier targeting:
+ * When activated via the Custom CSS Studio, renders a full-viewport overlay with
+ * crosshair cursor. Recognizes:
+ *   1. Semantic `eos-part` attributes (titlebar, title, close, zoom, collapse,
+ *      content, icon, label, menubar, dock, conky)
+ *   2. Known plain classes (.window, .menu-bar, .desktop-dock, .desktop-icon, etc.)
+ *   3. Item containers with `eos-name`, `eos-type`, `eos-extension`, `eos-folder`
  *
- *   1. **Inner elements** — recognizable UI parts like .titleBar, .titleText,
- *      .iconLabel, .windowContent, buttons, links, images, etc.
- *   2. **eos- items** — the parent item container with eos-name/type/folder.
- *
- * Hovering highlights the most specific targetable element. Clicking opens
- * a popover with selector options: specific inner element, combined selectors
- * (e.g. [eos-name="photo"] .titleText), all-of-type, all-in-folder.
+ * Hovering highlights the exact element with live pixel dimensions. Clicking
+ * opens a selector chooser popover with clean, verified selectors.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCSSPickerStore } from '../../stores/cssPickerStore';
 import styles from './CSSElementPicker.module.css';
 
-// ─── Known plain CSS classes that users can target ───────────────────────
-const KNOWN_CLASSES = new Set([
-  'window', 'titleBar', 'titleText', 'windowContent',
-  'closeBox', 'zoomBox', 'collapseBox', 'resizeHandle',
-  'desktopIcon', 'iconLabel', 'menuBar', 'sticker',
-  'folder-view', 'selectionRect',
-]);
-
-// Friendly display names for known classes
-const CLASS_LABELS: Record<string, string> = {
-  'window': 'Window',
-  'titleBar': 'Title bar',
-  'titleText': 'Title text',
-  'windowContent': 'Window content',
-  'closeBox': 'Close button',
-  'zoomBox': 'Zoom button',
-  'collapseBox': 'Collapse button',
-  'resizeHandle': 'Resize handle',
-  'desktopIcon': 'Desktop icon',
-  'iconLabel': 'Icon label',
-  'menuBar': 'Menu bar',
-  'sticker': 'Sticker',
-  'folder-view': 'Folder view',
-  'selectionRect': 'Selection rectangle',
+const KNOWN_CLASS_TO_SELECTOR: Record<string, { selector: string; label: string }> = {
+  window: { selector: '.window', label: 'Window' },
+  titleBar: { selector: '[eos-part="titlebar"]', label: 'Title bar' },
+  titleText: { selector: '[eos-part="title"]', label: 'Title text' },
+  titleBarStripes: { selector: '.title-bar-stripes', label: 'Title bar stripes' },
+  windowContent: { selector: '[eos-part="content"]', label: 'Window content' },
+  closeBox: { selector: '[eos-part="close"]', label: 'Close button' },
+  zoomBox: { selector: '[eos-part="zoom"]', label: 'Zoom button' },
+  collapseBox: { selector: '[eos-part="collapse"]', label: 'Collapse button' },
+  resizeHandle: { selector: '.resize-handle', label: 'Resize handle' },
+  desktopIcon: { selector: '.desktop-icon', label: 'Desktop icon' },
+  iconLabel: { selector: '.icon-label', label: 'Icon label' },
+  menuBar: { selector: '.menu-bar', label: 'Menu bar' },
+  desktopDock: { selector: '.desktop-dock', label: 'Desktop dock' },
+  conky: { selector: '[eos-part="conky"]', label: 'Desktop info overlay' },
+  sticker: { selector: '.sticker', label: 'Sticker' },
+  'folder-view': { selector: '.folder-view', label: 'Folder view' },
+  selectionRect: { selector: '.selection-rect', label: 'Selection rectangle' },
 };
 
-// Interactive/semantic HTML tags we recognize as targetable
+const EOS_PART_TO_SELECTOR: Record<string, { selector: string; label: string }> = {
+  titlebar: { selector: '[eos-part="titlebar"]', label: 'Title bar' },
+  title: { selector: '[eos-part="title"]', label: 'Title text' },
+  close: { selector: '[eos-part="close"]', label: 'Close button' },
+  zoom: { selector: '[eos-part="zoom"]', label: 'Zoom button' },
+  collapse: { selector: '[eos-part="collapse"]', label: 'Collapse button' },
+  content: { selector: '[eos-part="content"]', label: 'Window content' },
+  icon: { selector: '[eos-part="icon"]', label: 'Icon artwork' },
+  label: { selector: '.icon-label', label: 'Icon label' },
+  menubar: { selector: '.menu-bar', label: 'Menu bar' },
+  dock: { selector: '.desktop-dock', label: 'Desktop dock' },
+  conky: { selector: '[eos-part="conky"]', label: 'Desktop info overlay' },
+};
+
 const TARGETABLE_TAGS = new Set([
   'button', 'a', 'input', 'select', 'textarea',
   'img', 'video', 'audio', 'canvas',
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'span', 'label',
 ]);
 
-/** What we know about the element under the cursor */
 interface TargetInfo {
-  /** The most specific targetable element (inner) */
   directEl: Element;
   directRect: DOMRect;
-  /** Known plain class on the direct element, if any */
-  knownClass: string | null;
-  /** Tag-based selector for the direct element, if recognizable */
+  partSelector: string | null;
+  partLabel: string | null;
   tagSelector: string | null;
-  /** The eos- ancestor (may be the same as directEl) */
   eosEl: Element | null;
   eosName: string | null;
   eosType: string | null;
+  eosExtension: string | null;
   eosFolder: string | null;
-  /** Whether direct element IS the eos element (same node) */
+  contentType: string | null;
   isSameAsEos: boolean;
 }
 
@@ -74,26 +77,23 @@ interface PopoverState {
   target: TargetInfo;
 }
 
-/** Type-to-emoji map for tooltip display */
 const TYPE_ICONS: Record<string, string> = {
-  folder: '\uD83D\uDCC1',
-  text: '\uD83D\uDCC4',
-  image: '\uD83D\uDDBC\uFE0F',
-  link: '\uD83D\uDD17',
-  audio: '\uD83C\uDFB5',
-  video: '\uD83C\uDFAC',
-  pdf: '\uD83D\uDCD5',
-  widget: '\uD83E\uDDF0',
-  sticker: '\u2B50',
-  'css-editor': '\uD83C\uDFA8',
-  preferences: '\u2699\uFE0F',
-  calculator: '\uD83E\uDDEE',
-  clock: '\u23F0',
+  folder: '📁',
+  text: '📄',
+  image: '🖼️',
+  link: '🔗',
+  audio: '🎵',
+  video: '🎬',
+  pdf: '📕',
+  widget: '🧰',
+  sticker: '⭐',
+  trash: '🗑️',
+  'css-editor': '🎨',
+  preferences: '⚙️',
+  calculator: '🧮',
+  clock: '⏰',
 };
 
-/**
- * Check if an element is inside the CSS editor window (skip it).
- */
 function isInsideCSSEditor(el: Element | null): boolean {
   while (el && el !== document.body) {
     if (el.getAttribute('data-content-type') === 'css-editor') return true;
@@ -102,69 +102,72 @@ function isInsideCSSEditor(el: Element | null): boolean {
   return false;
 }
 
-/**
- * Get the first known plain class from an element's classList.
- */
-function getKnownClass(el: Element): string | null {
+function getPartMatch(el: Element): { selector: string; label: string } | null {
+  const eosPart = el.getAttribute('eos-part');
+  if (eosPart && EOS_PART_TO_SELECTOR[eosPart]) {
+    return EOS_PART_TO_SELECTOR[eosPart];
+  }
   for (const cls of el.classList) {
-    if (KNOWN_CLASSES.has(cls)) return cls;
+    if (KNOWN_CLASS_TO_SELECTOR[cls]) {
+      return KNOWN_CLASS_TO_SELECTOR[cls];
+    }
   }
   return null;
 }
 
-/**
- * Analyze an element under the cursor. Returns info about both the
- * most specific targetable element AND its eos- ancestor.
- */
 function analyzeElement(rawEl: Element): TargetInfo | null {
   if (isInsideCSSEditor(rawEl)) return null;
 
-  // Walk up to find:
-  //   - directEl: the first "interesting" element (known class, targetable tag, or eos-name)
-  //   - eosEl: the first element with eos-name
   let directEl: Element | null = null;
-  let directKnownClass: string | null = null;
-  let directTagSelector: string | null = null;
+  let partSelector: string | null = null;
+  let partLabel: string | null = null;
+  let tagSelector: string | null = null;
   let eosEl: Element | null = null;
+  let contentType: string | null = null;
 
   let current: Element | null = rawEl;
 
   while (current && current !== document.body) {
-    // Check for eos-name
+    if (!contentType && current.hasAttribute('data-content-type')) {
+      contentType = current.getAttribute('data-content-type');
+    }
+
+    const match = getPartMatch(current);
+    if (!directEl && match) {
+      directEl = current;
+      partSelector = match.selector;
+      partLabel = match.label;
+    }
+
     if (!eosEl && current.hasAttribute('eos-name')) {
       eosEl = current;
-      // If we haven't found a directEl yet, this IS the direct element
       if (!directEl) {
         directEl = current;
+        if (match) {
+          partSelector = match.selector;
+          partLabel = match.label;
+        }
       }
-      break; // eos-name is the highest we go
+      break;
     }
 
-    // Check for known class
-    if (!directEl) {
-      const knownCls = getKnownClass(current);
-      if (knownCls) {
-        directEl = current;
-        directKnownClass = knownCls;
-      }
-    }
-
-    // Check for targetable tag
     if (!directEl) {
       const tag = current.tagName.toLowerCase();
       if (TARGETABLE_TAGS.has(tag)) {
         directEl = current;
-        directTagSelector = tag;
+        tagSelector = tag;
       }
     }
 
     current = current.parentElement;
   }
 
-  // If we still don't have eosEl, keep walking from where we left off
   if (!eosEl && current) {
     current = current.parentElement;
     while (current && current !== document.body) {
+      if (!contentType && current.hasAttribute('data-content-type')) {
+        contentType = current.getAttribute('data-content-type');
+      }
       if (current.hasAttribute('eos-name')) {
         eosEl = current;
         break;
@@ -173,30 +176,24 @@ function analyzeElement(rawEl: Element): TargetInfo | null {
     }
   }
 
-  // Must have at least SOMETHING to target
   if (!directEl && !eosEl) return null;
-
-  // Default directEl to the raw element if nothing better was found
-  // but only if we have an eos ancestor for context
-  if (!directEl) {
-    if (eosEl) {
-      directEl = eosEl;
-    } else {
-      return null;
-    }
-  }
+  if (!directEl && eosEl) directEl = eosEl;
+  if (!directEl) return null;
 
   const isSameAsEos = directEl === eosEl;
 
   return {
     directEl,
     directRect: directEl.getBoundingClientRect(),
-    knownClass: directKnownClass,
-    tagSelector: directTagSelector,
+    partSelector,
+    partLabel,
+    tagSelector,
     eosEl,
     eosName: eosEl?.getAttribute('eos-name') || null,
     eosType: eosEl?.getAttribute('eos-type') || null,
+    eosExtension: eosEl?.getAttribute('eos-extension') || null,
     eosFolder: eosEl?.getAttribute('eos-folder') || null,
+    contentType,
     isSameAsEos,
   };
 }
@@ -209,55 +206,44 @@ export function CSSElementPicker() {
   const rafRef = useRef<number>(0);
   const overlayRef = useRef<HTMLDivElement>(null);
 
-  // Handle mouse move — find element under cursor
-  const handleMouseMove = useCallback((e: MouseEvent) => {
-    setMousePos({ x: e.clientX, y: e.clientY });
+  const handleMouseMove = useCallback(
+    (e: MouseEvent) => {
+      setMousePos({ x: e.clientX, y: e.clientY });
+      if (popover) return;
 
-    // Skip if popover is showing
-    if (popover) return;
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      rafRef.current = requestAnimationFrame(() => {
+        const overlay = overlayRef.current;
+        if (overlay) overlay.style.pointerEvents = 'none';
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        if (overlay) overlay.style.pointerEvents = '';
 
-    // Throttle via requestAnimationFrame
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    rafRef.current = requestAnimationFrame(() => {
-      // Temporarily hide the overlay to allow elementFromPoint to see through
-      const overlay = overlayRef.current;
-      if (overlay) overlay.style.pointerEvents = 'none';
+        if (!el) {
+          setTarget(null);
+          return;
+        }
+        setTarget(analyzeElement(el));
+      });
+    },
+    [popover]
+  );
 
-      const el = document.elementFromPoint(e.clientX, e.clientY);
+  const handleClick = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
 
-      if (overlay) overlay.style.pointerEvents = '';
-
-      if (!el) {
-        setTarget(null);
+      if (popover) {
+        setPopover(null);
         return;
       }
 
-      const info = analyzeElement(el);
-      setTarget(info);
-    });
-  }, [popover]);
+      if (!target) return;
+      setPopover({ x: e.clientX, y: e.clientY, target });
+    },
+    [target, popover]
+  );
 
-  // Handle click — show popover with selector options
-  const handleClick = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-
-    if (popover) {
-      // If popover is open, clicking overlay closes it
-      setPopover(null);
-      return;
-    }
-
-    if (!target) return;
-
-    setPopover({
-      x: e.clientX,
-      y: e.clientY,
-      target,
-    });
-  }, [target, popover]);
-
-  // Handle ESC to deactivate
   useEffect(() => {
     if (!isActive) return;
 
@@ -276,158 +262,165 @@ export function CSSElementPicker() {
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [isActive, deactivate, popover]);
 
-  // Attach mousemove listener
   useEffect(() => {
     if (!isActive) return;
 
     window.addEventListener('mousemove', handleMouseMove, true);
-    return () => window.removeEventListener('mousemove', handleMouseMove, true);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove, true);
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
   }, [isActive, handleMouseMove]);
 
-  // Choose a selector option
-  const handleChooseSelector = useCallback((selector: string) => {
-    if (onSelectorChosen) {
-      onSelectorChosen(selector);
-    }
-    setPopover(null);
-    setTarget(null);
-    deactivate();
-  }, [onSelectorChosen, deactivate]);
+  const handleChooseSelector = useCallback(
+    (selector: string) => {
+      if (onSelectorChosen) {
+        onSelectorChosen(selector);
+      }
+      setPopover(null);
+      setTarget(null);
+      deactivate();
+    },
+    [onSelectorChosen, deactivate]
+  );
 
-  // Cancel popover
   const handleCancel = useCallback(() => {
     setPopover(null);
   }, []);
 
   if (!isActive) return null;
 
-  // Calculate popover position (avoid going off-screen)
   const getPopoverStyle = (px: number, py: number): React.CSSProperties => {
-    const popWidth = 300;
-    const popHeight = 260;
+    const popWidth = 310;
+    const popHeight = 290;
     let x = px + 8;
     let y = py + 8;
 
-    if (x + popWidth > window.innerWidth) {
-      x = px - popWidth - 8;
-    }
-    if (y + popHeight > window.innerHeight) {
-      y = py - popHeight - 8;
-    }
-    x = Math.max(4, x);
-    y = Math.max(24, y);
-
-    return { left: x, top: y };
+    if (x + popWidth > window.innerWidth) x = px - popWidth - 8;
+    if (y + popHeight > window.innerHeight) y = py - popHeight - 8;
+    return { left: Math.max(4, x), top: Math.max(24, y) };
   };
 
-  // Tooltip position
   const getTooltipStyle = (): React.CSSProperties => {
     let x = mousePos.x + 16;
     let y = mousePos.y + 20;
-
-    if (x + 300 > window.innerWidth) {
-      x = mousePos.x - 300;
-    }
-    if (y + 40 > window.innerHeight) {
-      y = mousePos.y - 40;
-    }
-    x = Math.max(4, x);
-    y = Math.max(24, y);
-
-    return { left: x, top: y };
+    if (x + 320 > window.innerWidth) x = mousePos.x - 320;
+    if (y + 44 > window.innerHeight) y = mousePos.y - 44;
+    return { left: Math.max(4, x), top: Math.max(24, y) };
   };
 
-  // Build popover options
   const buildOptions = (t: TargetInfo) => {
     const options: { label: string; selector: string }[] = [];
-    const innerSelector = t.knownClass ? `.${t.knownClass}` : t.tagSelector;
-    const innerLabel = t.knownClass ? CLASS_LABELS[t.knownClass] || t.knownClass : t.tagSelector;
+    const seen = new Set<string>();
+    const push = (label: string, selector: string) => {
+      if (seen.has(selector)) return;
+      seen.add(selector);
+      options.push({ label, selector });
+    };
 
-    // ── Inner element + specific item (combined) ──
-    // e.g. [eos-name="my-photo"] .titleText
+    const innerSelector = t.partSelector ?? t.tagSelector;
+    const innerLabel = t.partLabel ?? t.tagSelector;
+
+    // Special top-level chrome elements
+    if (t.eosName === 'desktop') {
+      push('Desktop canvas', '.user-desktop');
+      push('Desktop overlay (::after)', '.user-desktop::after');
+      return options;
+    }
+
+    if (t.eosName === 'menubar' || t.partSelector === '.menu-bar') {
+      push('Menu bar', '.menu-bar');
+      if (innerSelector && innerSelector !== '.menu-bar') {
+        push(`${innerLabel} in menu bar`, `.menu-bar ${innerSelector}`);
+      }
+      return options;
+    }
+
+    if (t.eosName === 'dock' || t.partSelector === '.desktop-dock') {
+      push('Desktop dock', '.desktop-dock');
+      if (innerSelector && innerSelector !== '.desktop-dock') {
+        push(`${innerLabel} in dock`, `.desktop-dock ${innerSelector}`);
+      }
+      return options;
+    }
+
+    // Combined: inner part of specific item
     if (innerSelector && !t.isSameAsEos && t.eosName) {
-      options.push({
-        label: `${innerLabel} of "${t.eosName}"`,
-        selector: `[eos-name="${t.eosName}"] ${innerSelector}`,
-      });
+      push(`${innerLabel} of "${t.eosName}"`, `[eos-name="${t.eosName}"] ${innerSelector}`);
     }
 
-    // ── All inner elements of this kind ──
-    // e.g. .titleText (all title texts everywhere)
-    if (innerSelector && !t.isSameAsEos) {
-      options.push({
-        label: `All ${innerLabel?.toLowerCase()}s`,
-        selector: innerSelector,
-      });
+    // Inner part inside all windows of this content type
+    if (innerSelector && !t.isSameAsEos && t.contentType) {
+      push(
+        `${innerLabel} of all ${t.contentType} windows`,
+        `.window[data-content-type="${t.contentType}"] ${innerSelector}`
+      );
     }
 
-    // ── Only this specific eos item ──
+    // All inner parts of this kind
+    if (innerSelector) {
+      push(
+        t.isSameAsEos ? `All ${innerLabel?.toLowerCase()}s` : `All ${innerLabel?.toLowerCase()}s everywhere`,
+        innerSelector
+      );
+    }
+
+    // Specific named item
     if (t.eosName) {
-      options.push({
-        label: `Only "${t.eosName}"`,
-        selector: `[eos-name="${t.eosName}"]`,
-      });
+      push(`Only "${t.eosName}"`, `[eos-name="${t.eosName}"]`);
     }
 
-    // ── All items of this type ──
+    // All windows of content type
+    if (t.contentType) {
+      push(`All ${t.contentType} windows`, `.window[data-content-type="${t.contentType}"]`);
+    }
+
+    // All items of type
     if (t.eosType) {
-      options.push({
-        label: `All ${t.eosType}s`,
-        selector: `[eos-type="${t.eosType}"]`,
-      });
+      push(`All ${t.eosType}s`, `[eos-type="${t.eosType}"]`);
     }
 
-    // ── Everything in this folder ──
+    // All files with extension
+    if (t.eosExtension) {
+      push(`All .${t.eosExtension} files`, `[eos-extension="${t.eosExtension}"]`);
+    }
+
+    // Everything in folder
     if (t.eosFolder) {
-      options.push({
-        label: `Everything in "${t.eosFolder}"`,
-        selector: `[eos-folder="${t.eosFolder}"]`,
-      });
+      push(`Everything in "${t.eosFolder}"`, `[eos-folder="${t.eosFolder}"]`);
     }
 
     return options;
   };
 
-  // Tooltip display text
   const getTooltipText = (t: TargetInfo) => {
-    const innerLabel = t.knownClass
-      ? (CLASS_LABELS[t.knownClass] || t.knownClass)
-      : t.tagSelector
-        ? `<${t.tagSelector}>`
-        : null;
-
+    const innerLabel = t.partLabel ?? (t.tagSelector ? `<${t.tagSelector}>` : null);
     const typeIcon = t.eosType ? TYPE_ICONS[t.eosType] || '' : '';
+    const dims = `${Math.round(t.directRect.width)}×${Math.round(t.directRect.height)}`;
 
     const parts: string[] = [];
     if (typeIcon) parts.push(typeIcon);
     if (innerLabel && !t.isSameAsEos) parts.push(innerLabel);
-    if (t.eosName) parts.push(t.isSameAsEos ? t.eosName : `in "${t.eosName}"`);
-
+    if (t.eosName) parts.push(t.isSameAsEos ? (innerLabel || t.eosName) : `in "${t.eosName}"`);
+    parts.push(`(${dims}px)`);
     return parts.join(' ');
   };
 
   const popoverTarget = popover?.target;
   const popoverTitle = popoverTarget
-    ? popoverTarget.knownClass && !popoverTarget.isSameAsEos
-      ? `${CLASS_LABELS[popoverTarget.knownClass] || popoverTarget.knownClass} → ${popoverTarget.eosName || 'element'}`
-      : popoverTarget.eosName || 'Element'
+    ? popoverTarget.partLabel && !popoverTarget.isSameAsEos
+      ? `${popoverTarget.partLabel} → ${popoverTarget.eosName || 'element'}`
+      : popoverTarget.partLabel || popoverTarget.eosName || 'Element'
     : '';
 
   return (
     <>
-      {/* Status bar */}
       <div className={styles.statusBar}>
-        Pick an element · Click to choose · ESC to cancel
+        ⌖ Pick an element on your desktop · Click to choose selector · ESC to cancel
       </div>
 
-      {/* Full-screen overlay */}
-      <div
-        ref={overlayRef}
-        className={styles.overlay}
-        onClick={handleClick}
-      />
+      <div ref={overlayRef} className={styles.overlay} onClick={handleClick} />
 
-      {/* Highlight box */}
       {target && !popover && (
         <div
           className={styles.highlight}
@@ -440,22 +433,21 @@ export function CSSElementPicker() {
         />
       )}
 
-      {/* Tooltip */}
       {target && !popover && (
         <div className={styles.tooltip} style={getTooltipStyle()}>
           {getTooltipText(target)}
         </div>
       )}
 
-      {/* Popover with selector options */}
       {popover && popoverTarget && (
-        <div className={styles.popover} style={getPopoverStyle(popover.x, popover.y)}>
+        <div className={styles.popover} style={getPopoverStyle(popover.x, popover.y)} data-theme-immune="true">
           <div className={styles.popoverHeader}>
-            {popoverTitle}
+            <span>{popoverTitle}</span>
           </div>
           {buildOptions(popoverTarget).map((opt) => (
             <button
               key={opt.selector}
+              type="button"
               className={styles.popoverOption}
               onClick={(e) => {
                 e.stopPropagation();
@@ -467,6 +459,7 @@ export function CSSElementPicker() {
             </button>
           ))}
           <button
+            type="button"
             className={styles.popoverCancel}
             onClick={(e) => {
               e.stopPropagation();

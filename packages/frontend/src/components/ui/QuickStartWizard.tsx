@@ -2,7 +2,7 @@
  * QuickStartWizard - First-time user onboarding wizard
  *
  * Shows after signup to let users pick:
- * 1. An initial visual theme preset (saved to profile + Custom CSS folder)
+ * 1. An initial visual theme preset (saved to profile appearance)
  * 2. A starter desktop space (Portfolio, Music & Zine, Quiet Notebook, or Blank)
  *    so /@username looks intentional within seconds of signing up.
  */
@@ -15,9 +15,6 @@ import { updateProfile } from '../../services/api';
 import type { DesktopItem } from '../../types';
 import {
   THEME_PRESETS,
-  buildPresetCSSSnapshot,
-  CUSTOM_CSS_FOLDER_NAME,
-  ONBOARDING_THEME_FILENAME,
   findNextGridPosition,
   type ThemePreset,
 } from '../../utils/onboardingPresets';
@@ -252,9 +249,7 @@ export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps
   const [selectedSpace, setSelectedSpace] = useState<StarterSpaceId>('portfolio');
   const [isApplying, setIsApplying] = useState(false);
   const { loadAppearance, updateAppearance, saveAppearance } = useAppearanceStore();
-  const items = useDesktopStore((state) => state.items);
   const addItem = useDesktopStore((state) => state.addItem);
-  const updateItem = useDesktopStore((state) => state.updateItem);
   const profile = useAuthStore((state) => state.profile);
   const wizardRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -269,62 +264,6 @@ export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps
   const handleSelect = useCallback((preset: ThemePreset) => {
     setSelectedId(preset.id);
   }, []);
-
-  const syncCustomCSSWorkspace = useCallback(async (preset: ThemePreset) => {
-    const existingFolder = items.find(
-      (item) =>
-        item.type === 'folder' &&
-        item.parentId === null &&
-        !item.isTrashed &&
-        item.name.toLowerCase() === CUSTOM_CSS_FOLDER_NAME.toLowerCase()
-    );
-
-    const now = Date.now();
-    let folderId = existingFolder?.id ?? `folder-custom-css-${now}`;
-
-    if (!existingFolder) {
-      const createdFolder = await addItem({
-        id: folderId,
-        type: 'folder',
-        name: CUSTOM_CSS_FOLDER_NAME,
-        parentId: null,
-        position: findNextGridPosition(items, null),
-        isPublic: false,
-        createdAt: now,
-        updatedAt: now,
-      });
-      if (!createdFolder) return;
-      folderId = createdFolder.id;
-    }
-
-    const cssSnapshot = buildPresetCSSSnapshot(preset);
-    const existingThemeFile = items.find(
-      (item) =>
-        item.type === 'text' &&
-        item.parentId === folderId &&
-        !item.isTrashed &&
-        item.name === ONBOARDING_THEME_FILENAME
-    );
-
-    if (existingThemeFile) {
-      await updateItem(existingThemeFile.id, {
-        textContent: cssSnapshot,
-      });
-      return;
-    }
-
-    await addItem({
-      id: `text-onboarding-theme-${now}`,
-      type: 'text',
-      name: ONBOARDING_THEME_FILENAME,
-      parentId: folderId,
-      position: findNextGridPosition(items, folderId),
-      isPublic: false,
-      textContent: cssSnapshot,
-      createdAt: now,
-      updatedAt: now,
-    });
-  }, [addItem, items, updateItem]);
 
   const handleApply = useCallback(async () => {
     setIsApplying(true);
@@ -349,11 +288,10 @@ export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps
       return;
     }
 
-    // Phase 2 — the CSS snapshot workspace, starter space items, and the
-    // wallpaper / new-user flag. Await parent folders before child items so
-    // server parentId validation always sees the folder first.
+    // Phase 2 — starter space items and the wallpaper / new-user flag.
+    // Await parent folders before child items so server parentId validation
+    // always sees the folder first.
     try {
-      await syncCustomCSSWorkspace(selectedPreset);
       const currentItems = useDesktopStore.getState().items;
       const starterItems = buildStarterItems(selectedSpace, username, currentItems);
       const rootStarters = starterItems.filter((item) => item.parentId === null);
@@ -396,7 +334,6 @@ export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps
     saveAppearance,
     selectedPreset,
     selectedSpace,
-    syncCustomCSSWorkspace,
     updateAppearance,
     username,
   ]);
