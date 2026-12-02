@@ -138,16 +138,27 @@ export function CodeViewer({
   const closeContextMenu = useCallback(() => { setContextMenu(null); }, []);
 
   const getContextMenuItems = useCallback((): ContextMenuItem[] => {
-    return [{ id: 'download', label: 'Download', shortcut: '⌘S', action: handleDownload }];
-  }, [handleDownload]);
+    return [
+      ...(isOwner
+        ? [
+            {
+              id: 'rename',
+              label: 'Rename…',
+              action: () => setIsEditingName(true),
+            },
+          ]
+        : []),
+      { id: 'download', label: 'Download', shortcut: '⌘S', action: handleDownload },
+    ];
+  }, [handleDownload, isOwner]);
 
   const lines = content.split('\n');
 
   return (
     <div className={styles.codeViewer} onContextMenu={handleContextMenu}>
-      {/* Toolbar */}
-      <div className={styles.toolbar}>
-        {isEditingName ? (
+      {/* Inline rename input only when renaming (window title bar already shows the file name) */}
+      {isEditingName && (
+        <div className={styles.toolbar}>
           <input
             ref={nameInputRef}
             type="text"
@@ -157,20 +168,8 @@ export function CodeViewer({
             onBlur={handleRename}
             onKeyDown={handleNameKeyDown}
           />
-        ) : (
-          <span
-            className={`${styles.fileName} ${isOwner ? styles.fileNameEditable : ''}`}
-            onClick={isOwner ? () => setIsEditingName(true) : undefined}
-            title={isOwner ? 'Click to rename' : undefined}
-          >
-            {fileName}
-          </span>
-        )}
-        <div className={styles.toolbarRight}>
-          <span className={styles.languageBadge}>{displayLanguage}</span>
-          {!isOwner && <span className={styles.readOnly}>Read Only</span>}
         </div>
-      </div>
+      )}
 
       {/* Code content with syntax highlighting via prism-react-renderer (XSS-safe, no innerHTML) */}
       <div className={styles.content}>
@@ -200,6 +199,10 @@ export function CodeViewer({
         <div className={styles.statusLeft}>
           <span className={styles.lineCount}>{lines.length} lines</span>
           <span className={styles.charCount}>{content.length} chars</span>
+        </div>
+        <div className={styles.toolbarRight}>
+          <span className={styles.languageBadge}>{displayLanguage}</span>
+          {!isOwner && <span className={styles.readOnly}>Read Only</span>}
         </div>
       </div>
 

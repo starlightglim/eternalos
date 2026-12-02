@@ -112,6 +112,15 @@ export function MarkdownViewer({
 
   const getContextMenuItems = useCallback((): ContextMenuItem[] => {
     return [
+      ...(isOwner
+        ? [
+            {
+              id: 'rename',
+              label: 'Rename…',
+              action: () => setIsEditingName(true),
+            },
+          ]
+        : []),
       {
         id: 'download',
         label: 'Download',
@@ -119,7 +128,7 @@ export function MarkdownViewer({
         action: handleDownload,
       },
     ];
-  }, [handleDownload]);
+  }, [handleDownload, isOwner]);
 
   // Parse and render markdown
   const renderedContent = useMemo(() => {
@@ -128,9 +137,9 @@ export function MarkdownViewer({
 
   return (
     <div className={styles.markdownViewer} onContextMenu={handleContextMenu}>
-      {/* Toolbar */}
-      <div className={styles.toolbar}>
-        {isEditingName ? (
+      {/* Inline rename bar only when renaming (window title bar already shows the file name) */}
+      {isEditingName && (
+        <div className={styles.toolbar}>
           <input
             ref={nameInputRef}
             type="text"
@@ -140,26 +149,8 @@ export function MarkdownViewer({
             onBlur={handleRename}
             onKeyDown={handleNameKeyDown}
           />
-        ) : (
-          <span
-            className={`${styles.fileName} ${isOwner ? styles.fileNameEditable : ''}`}
-            onClick={isOwner ? () => setIsEditingName(true) : undefined}
-            title={isOwner ? 'Click to rename' : undefined}
-          >
-            {fileName}
-          </span>
-        )}
-        <div className={styles.toolbarRight}>
-          <button
-            className={`${styles.viewToggle} ${showSource ? styles.active : ''}`}
-            onClick={() => setShowSource(!showSource)}
-            title={showSource ? 'Show rendered' : 'Show source'}
-          >
-            {showSource ? 'Preview' : 'Source'}
-          </button>
-          {!isOwner && <span className={styles.readOnly}>Read Only</span>}
         </div>
-      </div>
+      )}
 
       {/* Content */}
       <div className={styles.content}>
@@ -176,6 +167,16 @@ export function MarkdownViewer({
       {/* Status bar */}
       <div className={styles.statusBar}>
         <span className={styles.charCount}>{content.length} characters</span>
+        <div className={styles.toolbarRight}>
+          <button
+            className={`${styles.viewToggle} ${showSource ? styles.active : ''}`}
+            onClick={() => setShowSource(!showSource)}
+            title={showSource ? 'Show rendered' : 'Show source'}
+          >
+            {showSource ? 'Preview' : 'Source'}
+          </button>
+          {!isOwner && <span className={styles.readOnly}>Read Only</span>}
+        </div>
       </div>
 
       {/* Context Menu */}

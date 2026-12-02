@@ -225,6 +225,15 @@ export function TextViewer({
 
   const getContextMenuItems = useCallback((): ContextMenuItem[] => {
     return [
+      ...(isOwner
+        ? [
+            {
+              id: 'rename',
+              label: 'Rename…',
+              action: () => setIsEditingName(true),
+            },
+          ]
+        : []),
       {
         id: 'download',
         label: 'Download',
@@ -232,36 +241,27 @@ export function TextViewer({
         action: handleDownload,
       },
     ];
-  }, [handleDownload]);
+  }, [handleDownload, isOwner]);
 
   return (
     <div className={styles.textViewer} onContextMenu={handleContextMenu}>
-      {/* Title bar with file info */}
-      <div className={styles.toolbar}>
-        {isEditingName ? (
-          <input
-            ref={nameInputRef}
-            type="text"
-            className={styles.fileNameInput}
-            value={fileName}
-            onChange={(e) => setFileName(e.target.value)}
-            onBlur={handleRename}
-            onKeyDown={handleNameKeyDown}
-          />
-        ) : (
-          <span
-            className={`${styles.fileName} ${isOwner ? styles.fileNameEditable : ''}`}
-            onClick={isOwner ? () => setIsEditingName(true) : undefined}
-            title={isOwner ? 'Click to rename' : undefined}
-          >
-            {fileName}
-          </span>
-        )}
-        {isDirty && <span className={styles.unsaved}>•</span>}
-        {isSaving && <span className={styles.saving}>Saving...</span>}
-        {saveFailed && <button type="button" onClick={() => void saveContent()}>Save failed — Retry</button>}
-        {!isOwner && <span className={styles.readOnly}>Read Only</span>}
-      </div>
+      {/* Inline rename / save-error bar only when actively needed (window title bar already shows the name) */}
+      {(isEditingName || saveFailed) && (
+        <div className={styles.toolbar}>
+          {isEditingName && (
+            <input
+              ref={nameInputRef}
+              type="text"
+              className={styles.fileNameInput}
+              value={fileName}
+              onChange={(e) => setFileName(e.target.value)}
+              onBlur={handleRename}
+              onKeyDown={handleNameKeyDown}
+            />
+          )}
+          {saveFailed && <button type="button" onClick={() => void saveContent()}>Save failed — Retry</button>}
+        </div>
+      )}
 
       {/* Text content area */}
       <div className={styles.content}>
@@ -297,6 +297,10 @@ export function TextViewer({
           <span className={styles.lineCount}>
             {content.split('\n').length} lines
           </span>
+        </div>
+        <div className={styles.statusLeft}>
+          {isSaving && <span className={styles.saving}>Saving...</span>}
+          {!isOwner && <span className={styles.readOnly}>Read Only</span>}
         </div>
       </div>
 
