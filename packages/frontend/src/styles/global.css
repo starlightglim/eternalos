@@ -48,7 +48,7 @@
   --surface-raised: var(--eos-surface-raised, var(--surface));
   --surface-chrome: var(--eos-surface-toolbar, var(--appearance-button-bg, var(--title-bar-active, var(--platinum))));
   --preview-bg: var(--eos-surface-preview, #222222);
-  --text: var(--text-color);
+  --text: var(--eos-surface-text, var(--text-color));
   --text-muted: var(--text-color-secondary);
   --control-bg: var(--appearance-button-bg, var(--white));
   --control-text: var(--appearance-button-text, var(--text-color));

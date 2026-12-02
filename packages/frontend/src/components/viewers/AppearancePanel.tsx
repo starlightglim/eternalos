@@ -497,7 +497,7 @@ export function AppearancePanel() {
   const [moreSub, setMoreSub] = useState<MoreSub>('colors');
   const [showWallpaperMatch, setShowWallpaperMatch] = useState(false);
   const [showDesktopText, setShowDesktopText] = useState(false);
-  const [preserveFlair, setPreserveFlair] = useState(true);
+  const [preserveFlair, setPreserveFlair] = useState(false);
   const [isDocked, setIsDocked] = useState(false);
   const preDockRectRef = useRef<{ position: { x: number; y: number }; size: { width: number; height: number } } | null>(null);
 
@@ -622,7 +622,7 @@ export function AppearancePanel() {
   );
 
   const applyThemePreset = useCallback(
-    (presetAppearance: CustomAppearance) => {
+    (presetAppearance: CustomAppearance, presetWallpaper?: string) => {
       const clearedAppearance: Partial<CustomAppearance> = {
         designTokens: undefined,
         variants: undefined,
@@ -632,13 +632,17 @@ export function AppearancePanel() {
       }
       const preservedPrefixes = [
         'layout.',
-        'bar.',
         'conky.',
         'rice.',
         'cursor.',
-        ...(preserveFlair ? ['effects.', 'window.sticker', 'window.frame.'] : []),
+        ...(preserveFlair ? ['effects.', 'window.sticker', 'window.frame.', 'bar.'] : []),
       ];
       const preservedExactKeys = new Set([
+        'bar.modules',
+        'bar.clockFormat',
+        'bar.text',
+        'dock.style',
+        'room.soundtrackItemId',
         'icon.size',
         'icon.labelSize',
         'icon.selectedStyle',
@@ -671,9 +675,14 @@ export function AppearancePanel() {
         ...presetAppearance,
         designTokens: Object.keys(mergedTokens).length > 0 ? mergedTokens : undefined,
       });
+      // Switch wallpaper to the preset's signature wallpaper so gradient skies,
+      // hills, CRT scanlines, and patterns match the preview immediately.
+      if (presetWallpaper) {
+        void setWallpaper(presetWallpaper);
+      }
       setFeedback(null);
     },
-    [preserveFlair, updateAppearance]
+    [preserveFlair, setWallpaper, updateAppearance]
   );
 
   const handleApplyHarmony = useCallback(
@@ -945,17 +954,17 @@ export function AppearancePanel() {
                       type="button"
                       className={`${styles.themeCard} ${isActive ? styles.themeCardActive : ''}`}
                       aria-pressed={isActive}
-                      onClick={() => applyThemePreset(preset.appearance)}
+                      onClick={() => applyThemePreset(preset.appearance, preset.wallpaper)}
                     >
-                      <div className={styles.themeThumb} style={{ backgroundColor: preset.preview.desktop }}>
+                      <div className={styles.themeThumb} style={{ background: preset.preview.desktop }}>
                         <div
                           className={styles.themeThumbWin}
                           style={{
-                            backgroundColor: preset.preview.window,
+                            background: preset.preview.window,
                             borderColor: preset.preview.accent,
                           }}
                         >
-                          <div className={styles.themeThumbBar} style={{ backgroundColor: preset.preview.titleBar }}>
+                          <div className={styles.themeThumbBar} style={{ background: preset.preview.titleBar }}>
                             <span style={{ backgroundColor: preset.preview.accent }} />
                             <span style={{ backgroundColor: preset.preview.accent }} />
                           </div>

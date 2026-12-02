@@ -320,12 +320,15 @@ export function compileTokensToCSS(
       const glassChrome = /gradient\(|rgba?\(/i.test(rawChromeBg)
         ? rawChromeBg
         : `color-mix(in srgb, ${rawChromeBg} ${chromeAlphaPct}%, transparent)`;
+      const rawBorder = String(tokens['window.border.color'] ?? '');
+      const glassInset = /rgba\(\s*255\s*,\s*255\s*,\s*255/i.test(rawBorder)
+        ? ' box-shadow: 0 14px 36px rgba(10, 74, 110, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.92);'
+        : '';
       cssVars.set('--eos-window-blur', `${backdropBlurPx}px`);
       rules.push(
-        `.user-desktop .window { backdrop-filter: blur(${backdropBlurPx}px) saturate(155%); -webkit-backdrop-filter: blur(${backdropBlurPx}px) saturate(155%); background: ${glassSurface}; --surface: ${glassSurface}; --surface-raised: ${glassSurface}; --window-bg: ${glassSurface}; --surface-chrome: ${glassChrome}; --platinum: ${glassChrome}; }`
+        `.user-desktop .window { backdrop-filter: blur(${backdropBlurPx}px) saturate(165%); -webkit-backdrop-filter: blur(${backdropBlurPx}px) saturate(165%); background: ${glassSurface};${glassInset} --surface: transparent; --surface-raised: ${glassSurface}; --window-bg: transparent; --surface-chrome: ${glassChrome}; --platinum: ${glassChrome}; }`
       );
-      rules.push(`.user-desktop .windowInner { background: transparent; }`);
-      rules.push(`.user-desktop .windowContent { background: ${glassSurface}; }`);
+      rules.push(`.user-desktop .windowInner, .user-desktop .windowContent { background: transparent; }`);
     }
 
     // --- Desktop Motion speed ---
@@ -388,6 +391,11 @@ export function compileTokensToCSS(
     activeTitleBarVariant !== 'sprite'
   ) {
     titleBarDecls.push(`background: ${rawTitleBg};`);
+    // Gradient/rgba title bars skip darken18; reuse the theme's own titlebar
+    // fill for inactive windows instead of falling back to #888888 flat gray.
+    if ((titleBgIsGradient || /rgba?\(/i.test(rawTitleBg)) && !cssVars.has('--title-bar-inactive')) {
+      cssVars.set('--title-bar-inactive', rawTitleBg);
+    }
   }
   if (tokens['window.titleBar.textColor'] !== undefined && String(tokens['window.titleBar.textColor']).trim()) {
     titleBarDecls.push(`color: ${tokens['window.titleBar.textColor']};`);
@@ -465,9 +473,20 @@ export function compileTokensToCSS(
     }
   }
 
-  // --- Emit label rule ---
+  // --- Emit label rule & ensure gradient desktops still expose readable --desktop-text-color ---
   if (tokens['color.label'] !== undefined && String(tokens['color.label']).trim()) {
-    rules.push(`.user-desktop [eos-part="label"]:not([data-selected="true"]) { color: ${tokens['color.label']}; }`);
+    const labelCol = String(tokens['color.label']).trim();
+    rules.push(`.user-desktop [eos-part="label"]:not([data-selected="true"]) { color: ${labelCol}; }`);
+    if (!cssVars.has('--desktop-text-color')) {
+      cssVars.set('--desktop-text-color', labelCol);
+    }
+  }
+
+  // --- Explicit window ink override (e.g. frosted glass / CRT phosphor / berry ink) ---
+  if (typeof tokens['surface.textColor'] === 'string' && tokens['surface.textColor'].trim()) {
+    const ink = tokens['surface.textColor'].trim();
+    cssVars.set('--window-text-color', ink);
+    cssVars.set('--text-color', ink);
   }
 
   // --- Emit grouped control rules ---

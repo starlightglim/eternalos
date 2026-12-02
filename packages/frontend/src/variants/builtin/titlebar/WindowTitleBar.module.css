@@ -80,11 +80,13 @@
 
 .inactive.classic .titleBar {
   background: var(--title-bar-inactive, var(--surface-chrome, var(--platinum)));
+  filter: saturate(0.76);
 }
 
 .inactive.classic .titleText {
   background: var(--title-bar-inactive, var(--surface-chrome, var(--platinum)));
-  color: var(--text-muted, var(--shadow));
+  color: var(--appearance-title-text, var(--text-muted, var(--shadow)));
+  opacity: 0.76;
 }
 
 /* === Flat variant — solid color, no stripes === */
@@ -97,7 +99,8 @@
 }
 
 .inactive.flat .titleText {
-  color: var(--text-muted, var(--shadow));
+  color: var(--appearance-title-text, var(--text-muted, var(--shadow)));
+  opacity: 0.76;
 }
 
 /* === Gradient variant — two-color gradient === */

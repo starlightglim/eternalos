@@ -117,10 +117,14 @@ describe.each(THEME_PRESETS.map((p) => [p.id, p] as const))('preset: %s', (_id, 
 
   test('authored text/background pairs (including gradient and glass stops) clear the contrast floor', () => {
     const a = preset.appearance as Record<string, unknown>;
+    const desktopHexMatches =
+      typeof a.desktopColor === 'string' ? [...a.desktopColor.matchAll(/#[0-9a-fA-F]{6}\b/g)] : [];
     const backdrop =
       typeof a.desktopColor === 'string' && isValidHexColor(a.desktopColor)
         ? a.desktopColor
-        : '#C0C0C0';
+        : desktopHexMatches.length > 0
+          ? desktopHexMatches[desktopHexMatches.length - 1][0]
+          : '#C0C0C0';
 
     for (const { label, fg, bg } of TEXT_PAIRS) {
       const fv = a[fg];

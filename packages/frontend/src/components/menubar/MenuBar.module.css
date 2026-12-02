@@ -13,7 +13,9 @@
   height: var(--menu-bar-height, 20px);
   background: var(--eos-menubar-bg, var(--surface-chrome));
   color: var(--eos-menubar-text, var(--text));
-  border-bottom: 1px solid var(--control-border);
+  border-bottom: 1px solid var(--eos-menubar-border, var(--control-border));
+  backdrop-filter: blur(14px) saturate(155%);
+  -webkit-backdrop-filter: blur(14px) saturate(155%);
   display: flex;
   align-items: center;
   z-index: 10000; /* Always on top */

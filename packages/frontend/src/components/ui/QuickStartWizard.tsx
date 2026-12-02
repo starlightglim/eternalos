@@ -476,15 +476,15 @@ export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps
               >
                 <div
                   className={styles.preview}
-                  style={{ backgroundColor: preset.preview.desktop }}
+                  style={{ background: preset.preview.desktop }}
                 >
                   <div
                     className={styles.miniWindow}
-                    style={{ backgroundColor: preset.preview.window }}
+                    style={{ background: preset.preview.window }}
                   >
                     <div
                       className={styles.miniTitleBar}
-                      style={{ backgroundColor: preset.preview.titleBar }}
+                      style={{ background: preset.preview.titleBar }}
                     >
                       <div
                         className={styles.miniCloseBox}

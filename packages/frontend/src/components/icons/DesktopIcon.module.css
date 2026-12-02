@@ -71,8 +71,9 @@
 
 .iconLabel > span {
   display: inline;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: 4px;
+  background-color: var(--eos-icon-label-bg, transparent);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
   transition: background-color 0.12s ease, color 0.12s ease;

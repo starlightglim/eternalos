@@ -530,7 +530,6 @@ export function VisitorPage() {
           inset: 0,
           zIndex: 0,
           pointerEvents: 'none',
-          backgroundColor: 'var(--custom-desktop-color, var(--platinum))',
           ...wallpaperStyle,
         }}
       />

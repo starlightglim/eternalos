@@ -5,6 +5,8 @@
 .wallpaper-default {
   background-color: var(--custom-desktop-color, var(--platinum));
   background-image: var(--custom-desktop-image, none);
+  background-size: var(--custom-desktop-size, cover);
+  background-attachment: fixed;
 }
 
 /* Diagonal Lines - Classic Mac stripes (tints over theme color or gradient) */

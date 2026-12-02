@@ -1870,7 +1870,6 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
           inset: 0,
           zIndex: 0,
           pointerEvents: 'none',
-          backgroundColor: 'var(--custom-desktop-color, var(--platinum))',
           ...desktopWallpaperStyle,
         }}
       />

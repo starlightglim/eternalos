@@ -406,8 +406,8 @@
 /* XP */
 .desktopStage[data-stage-theme='xp'] {
   --st-bg:
-    radial-gradient(ellipse 90% 55% at 50% 100%, #4b9c38 0%, #2f7d2c 42%, transparent 43%),
-    linear-gradient(180deg, #2763b8 0%, #5ea0e6 55%, #a8d4f8 100%);
+    radial-gradient(ellipse 90% 55% at 50% 100%, #3e8e30 0%, #2b7428 42%, transparent 43%),
+    linear-gradient(180deg, #1e57b0 0%, #2e73cf 55%, #3b82dc 100%);
   --st-bar-bg: linear-gradient(180deg, #2f72cf 0%, #1d5fb5 100%);
   --st-bar-text: #ffffff;
   --st-bar-border: #0f3d82;
@@ -415,7 +415,7 @@
   --st-win-border: #0054e3;
   --st-win-radius: 8px;
   --st-win-shadow: 0 12px 28px rgba(0, 20, 60, 0.35);
-  --st-title-bg: linear-gradient(180deg, #0058e6 0%, #3a93ff 14%, #0054e3 45%, #003cb3 100%);
+  --st-title-bg: linear-gradient(180deg, #0058e6 0%, #2b7bf0 14%, #0054e3 45%, #003cb3 100%);
   --st-title-text: #ffffff;
   --st-text: #111111;
   --st-muted: #4b4a42;
@@ -464,6 +464,7 @@
   --st-bg:
     radial-gradient(rgba(255, 255, 255, 0.55) 2px, transparent 2px),
     linear-gradient(135deg, #ffc4d6 0%, #ffb0d9 52%, #d8c7ff 100%);
+  background-size: 20px 20px, cover;
   --st-bar-bg: #fff0f6;
   --st-bar-text: #7a0039;
   --st-bar-border: #ff1f8f;
