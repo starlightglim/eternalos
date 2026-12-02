@@ -31,6 +31,7 @@ const SearchWindow = lazy(() => import('../viewers/SearchWindow').then(({ Search
 const PreferencesWindow = lazy(() => import('../viewers/PreferencesWindow').then(({ PreferencesWindow: component }) => ({ default: component })));
 const AppearancePanel = lazy(() => import('../viewers/AppearancePanel').then(({ AppearancePanel: component }) => ({ default: component })));
 const CSSEditor = lazy(() => import('../viewers/CSSEditor').then(({ CSSEditor: component }) => ({ default: component })));
+const StickerBook = lazy(() => import('../viewers/StickerBook').then(({ StickerBook: component }) => ({ default: component })));
 const BazaarWindow = lazy(() => import('../viewers/BazaarWindow').then(({ BazaarWindow: component }) => ({ default: component })));
 const CursorCreator = lazy(() => import('../viewers/CursorCreator').then(({ CursorCreator: component }) => ({ default: component })));
 const ShareDialog = lazy(() => import('../viewers/ShareDialog').then(({ ShareDialog: component }) => ({ default: component })));
@@ -351,6 +352,9 @@ const WindowContent = memo(function WindowContent({
 
     case 'css-editor':
       return <CSSEditor />;
+
+    case 'sticker-book':
+      return <StickerBook />;
 
     case 'bazaar':
       return <BazaarWindow />;

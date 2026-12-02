@@ -8,6 +8,8 @@ import { createPortal } from 'react-dom';
 import { WindowManager } from '../window';
 import { DesktopIcon, Trash } from '../icons';
 import { Sticker } from './Sticker';
+import { StickerDragGhost } from './StickerDragGhost';
+import { openStickerBook } from '../../utils/openStickerBook';
 import { useDesktopShortcuts } from './desktopKeyboard';
 import { EffectsOverlay } from '../../effects/EffectsOverlay';
 import { MenuBar } from '../menubar';
@@ -1749,8 +1751,13 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
           },
         },
         {
+          id: 'open-sticker-book',
+          label: 'Sticker Book...',
+          action: () => openStickerBook(),
+        },
+        {
           id: 'add-sticker',
-          label: 'Add Sticker...',
+          label: 'Upload Sticker Image...',
           action: () => {
             // Check sticker limit
             if (stickerItems.length >= 20) {
@@ -1972,6 +1979,9 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
 
         {/* Window Manager renders all open windows */}
         <WindowManager folderWindowDropTargetId={folderWindowDropTargetId} />
+
+        {/* Floating peeled sticker drag ghost when dragging from Sticker Book */}
+        {!isVisitorMode && <StickerDragGhost />}
 
         {/* Upload Progress indicator */}
         {!isVisitorMode && <UploadProgress />}

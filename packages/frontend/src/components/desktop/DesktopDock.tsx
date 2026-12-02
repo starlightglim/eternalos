@@ -10,6 +10,7 @@ import { useWindowStore } from '../../stores/windowStore';
 import { useAuthStore } from '../../stores/authStore';
 import { useDesktopStore } from '../../stores/desktopStore';
 import { openAppearance } from '../../utils/openAppearance';
+import { openStickerBook } from '../../utils/openStickerBook';
 import styles from './DesktopDock.module.css';
 
 interface DesktopDockProps {
@@ -30,6 +31,7 @@ const WINDOW_GLYPH: Record<string, string> = {
   profile: '☺',
   'share-dialog': '↗',
   'css-editor': '{}',
+  'sticker-book': '✦',
   trash: '⌫',
 };
 
@@ -128,10 +130,19 @@ export function DesktopDock({ isVisitorMode = false }: DesktopDockProps) {
               type="button"
               className={styles.dockAction}
               onClick={() => openAppearance('wallpaper')}
-              title="Wallpaper & Stamps"
+              title="Wallpaper"
             >
               <span className={styles.dockGlyph}>▦</span>
               <span className={styles.dockLabel}>Wall</span>
+            </button>
+            <button
+              type="button"
+              className={styles.dockAction}
+              onClick={() => openStickerBook()}
+              title="Open Sticker Book — drag stickers onto your desktop"
+            >
+              <span className={styles.dockGlyph}>✦</span>
+              <span className={styles.dockLabel}>Stickers</span>
             </button>
             <button
               type="button"

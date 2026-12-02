@@ -13,7 +13,7 @@ import type { DesktopItem, StickerConfig } from '../../types';
 import { getFileUrl } from '../../services/api';
 import { useFileTokenVersion } from '../../hooks/useFileToken';
 import { useAppearanceStore } from '../../stores/appearanceStore';
-import { getBuiltinStickerDataUrl } from '../../utils/decorativeFrames';
+import { getStickerArtworkUrl } from '../../utils/stickerCatalog';
 import { slugify } from '../../utils/slugify';
 import styles from './Sticker.module.css';
 
@@ -65,8 +65,11 @@ function StickerInner({
   useFileTokenVersion();
   const imageUrl = (() => {
     if (item.r2Key) return getFileUrl(item.r2Key);
-    if (typeof item.customIcon === 'string' && item.customIcon.startsWith('builtin:')) {
-      return getBuiltinStickerDataUrl(item.customIcon, accentColor, borderColor) ?? '';
+    if (
+      typeof item.customIcon === 'string' &&
+      (item.customIcon.startsWith('builtin:') || item.customIcon.startsWith('badge:'))
+    ) {
+      return getStickerArtworkUrl(item.customIcon, accentColor, borderColor) ?? '';
     }
     return '';
   })();

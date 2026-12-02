@@ -1,0 +1,803 @@
+/* StickerBook — Tactile vinyl scrapbook binder app */
+
+.book {
+  --sb-paper: #faf6ef;
+  --sb-dot: rgba(120, 102, 82, 0.17);
+  --sb-chrome: #f1e9dc;
+  --sb-card: #ffffff;
+  --sb-ink: #261f1b;
+  --sb-muted: #6e6055;
+  --sb-border: rgba(58, 43, 32, 0.14);
+  --sb-border-strong: rgba(58, 43, 32, 0.28);
+  --sb-accent: #d9468f;
+  --sb-accent-soft: rgba(217, 70, 143, 0.12);
+  --scrollbar-thumb: #9e8f81;
+  --scrollbar-track: #f3ede2;
+
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  container-type: inline-size;
+  background: var(--sb-paper);
+  color: var(--sb-ink);
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+  font-size: 12px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.hiddenInput {
+  display: none;
+}
+
+/* ============================================
+   HEADER & TABS
+   ============================================ */
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--sb-chrome);
+  border-bottom: 1px solid var(--sb-border);
+}
+
+.headerLeft,
+.headerRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.binderTitle {
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.desktopCount {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--sb-border);
+  color: var(--sb-muted);
+  white-space: nowrap;
+}
+
+.dragHint {
+  font-size: 10.5px;
+  color: var(--sb-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.book[data-theme-immune='true'] .dockBtn {
+  padding: 3px 9px;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--sb-card);
+  color: var(--sb-ink);
+  border: 1px solid var(--sb-border-strong);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.book[data-theme-immune='true'] .dockBtn[aria-pressed='true'] {
+  background: var(--sb-accent);
+  color: #ffffff;
+  border-color: var(--sb-accent);
+}
+
+.tablist {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px;
+  background: var(--sb-chrome);
+  border-bottom: 1px solid var(--sb-border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tablist::-webkit-scrollbar {
+  display: none;
+}
+
+.book[data-theme-immune='true'] .tabBtn {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 11px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  color: var(--sb-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.book[data-theme-immune='true'] .tabBtn[aria-selected='true'] {
+  color: var(--sb-accent);
+}
+
+.book[data-theme-immune='true'] .tabBtn[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 8px 0;
+  border-block-end: 2.5px solid var(--sb-accent);
+}
+
+.dropPip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  background: #f59e0b;
+  color: #ffffff;
+}
+
+.countChip {
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(58, 43, 32, 0.1);
+  color: var(--sb-ink);
+}
+
+/* ============================================
+   SCRAPBOOK SHEET BODY (DOT-GRID PAPER)
+   ============================================ */
+
+.sheetScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  background-color: var(--sb-paper);
+  background-image: radial-gradient(var(--sb-dot) 1.2px, transparent 1.2px);
+  background-size: 16px 16px;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
+}
+
+.sheetInner {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.filterBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.book[data-theme-immune='true'] .filterPill,
+.book[data-theme-immune='true'] .modePill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--sb-muted);
+  border: 1px solid var(--sb-border);
+  cursor: pointer;
+}
+
+.book[data-theme-immune='true'] .filterPill[aria-pressed='true'],
+.book[data-theme-immune='true'] .modePill[aria-pressed='true'] {
+  background: var(--sb-accent);
+  color: #ffffff;
+  border-color: var(--sb-accent);
+}
+
+/* ============================================
+   STICKER TILES (PEEL-OFF VINYL FEEL)
+   ============================================ */
+
+.stickerGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(106px, 1fr));
+  gap: 10px;
+}
+
+.stickerTile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 8px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid var(--sb-border);
+  box-shadow: 0 2px 6px rgba(45, 30, 20, 0.06);
+  cursor: grab;
+  touch-action: none;
+}
+
+.stickerTile:active {
+  cursor: grabbing;
+}
+
+@media (hover: hover) {
+  .stickerTile:hover {
+    border-color: rgba(217, 70, 143, 0.45);
+    box-shadow: 0 6px 14px rgba(45, 30, 20, 0.11);
+  }
+
+  .stickerTile:hover .stickerImg {
+    transform: translateY(-3px) rotate(-3deg) scale(1.08);
+    filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.2));
+  }
+}
+
+.vinylWrap {
+  width: 62px;
+  height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stickerImg {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.16));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .stickerImg {
+    transition: transform 140ms ease, filter 140ms ease;
+  }
+}
+
+.tileLabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sb-ink);
+  text-align: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.book[data-theme-immune='true'] .quickPlaceBtn {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--sb-accent-soft);
+  color: var(--sb-accent);
+  border: 1px solid rgba(217, 70, 143, 0.3);
+  cursor: pointer;
+}
+
+.book[data-theme-immune='true'] .quickPlaceBtn:hover {
+  background: var(--sb-accent);
+  color: #ffffff;
+}
+
+.book[data-theme-immune='true'] .deleteTileBtn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--sb-border);
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--sb-muted);
+  font-size: 12px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.book[data-theme-immune='true'] .deleteTileBtn:hover {
+  background: #fee2e2;
+  color: #dc2626;
+  border-color: #fca5a5;
+}
+
+/* ============================================
+   ACHIEVEMENTS & AIRDROPS
+   ============================================ */
+
+.dropBanner {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(254, 240, 138, 0.35), rgba(244, 114, 182, 0.2));
+  border: 1px solid rgba(217, 70, 143, 0.25);
+}
+
+.dropBannerTitle {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.dropBannerSub {
+  font-size: 11px;
+  color: var(--sb-muted);
+  margin-top: 2px;
+}
+
+.achievementGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.achCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--sb-border);
+}
+
+.achCardUnlocked {
+  cursor: grab;
+  box-shadow: 0 3px 10px rgba(45, 30, 20, 0.08);
+}
+
+.achCardClaimable {
+  border-color: #f59e0b;
+  background: linear-gradient(180deg, #fffbeb 0%, #ffffff 100%);
+  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.22);
+}
+
+.achCardLocked {
+  background: rgba(255, 255, 255, 0.56);
+  border-style: dashed;
+}
+
+.achTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.rarityBadge {
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.rarity_common {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.rarity_rare {
+  background: #e0e7ff;
+  color: #4338ca;
+}
+
+.rarity_epic {
+  background: #f3e8ff;
+  color: #7e22ce;
+}
+
+.rarity_legendary {
+  background: linear-gradient(90deg, #fef08a, #fbcfe8);
+  color: #831843;
+}
+
+.achProgress {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--sb-muted);
+}
+
+.achBody {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.achArtWrap {
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.achImg {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.18));
+}
+
+.achImgLocked {
+  filter: grayscale(1) opacity(0.32);
+}
+
+.achMeta {
+  min-width: 0;
+}
+
+.achTitle {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.achDesc {
+  font-size: 10.5px;
+  color: var(--sb-muted);
+  line-height: 1.35;
+  margin-top: 2px;
+}
+
+.achActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.book[data-theme-immune='true'] .claimBtn {
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  background: linear-gradient(90deg, #f59e0b, #ec4899);
+  color: #ffffff;
+  border: none;
+  cursor: pointer;
+}
+
+.lockedHint {
+  font-size: 10px;
+  color: var(--sb-muted);
+  font-style: italic;
+}
+
+/* ============================================
+   MY STICKERS EMPTY STATE
+   ============================================ */
+
+.emptyMine {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 36px 20px;
+  gap: 8px;
+}
+
+.emptyTitle {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.emptySub {
+  margin: 0;
+  max-width: 320px;
+  font-size: 11.5px;
+  color: var(--sb-muted);
+  line-height: 1.45;
+}
+
+/* ============================================
+   CREATE STICKER STUDIO
+   ============================================ */
+
+.creatorWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.creatorModeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dieCutToggle {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sb-ink);
+  cursor: pointer;
+}
+
+.creatorWorkspace {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.canvasFrame {
+  width: 210px;
+  height: 210px;
+  flex-shrink: 0;
+  border-radius: 14px;
+  border: 1px solid var(--sb-border-strong);
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(45deg, #ece7df 25%, transparent 25%),
+    linear-gradient(-45deg, #ece7df 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #ece7df 75%),
+    linear-gradient(-45deg, transparent 75%, #ece7df 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  overflow: hidden;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+.drawCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.drawCanvasDieCut {
+  filter: drop-shadow(0 0 2px #ffffff) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.22));
+}
+
+.creatorControls {
+  flex: 1;
+  min-width: 210px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.controlSection {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.controlLabel {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--sb-muted);
+}
+
+.swatchRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.book[data-theme-immune='true'] .swatchBtn {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 0, 0, 0.16);
+  padding: 0;
+  cursor: pointer;
+}
+
+.book[data-theme-immune='true'] .swatchBtn[aria-pressed='true'] {
+  transform: scale(1.14);
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px var(--sb-accent);
+}
+
+.customColorBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 1px solid var(--sb-border-strong);
+  cursor: pointer;
+}
+
+.customColorBtn input[type='color'] {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.inlineRow,
+.emojiRow,
+.stampInputRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.book[data-theme-immune='true'] .smallBtn {
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: var(--sb-card);
+  color: var(--sb-ink);
+  border: 1px solid var(--sb-border-strong);
+  cursor: pointer;
+}
+
+.book[data-theme-immune='true'] .smallBtn[aria-pressed='true'] {
+  background: var(--sb-accent);
+  color: #ffffff;
+  border-color: var(--sb-accent);
+}
+
+.book[data-theme-immune='true'] .smallBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.book[data-theme-immune='true'] .emojiBtn {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid var(--sb-border);
+  background: var(--sb-card);
+  font-size: 14px;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+}
+
+.book[data-theme-immune='true'] .textField {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--sb-border-strong);
+  background: var(--sb-card);
+  color: var(--sb-ink);
+  font-family: inherit;
+  font-size: 11.5px;
+}
+
+.book[data-theme-immune='true'] .uploadDropBtn {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1.5px dashed var(--sb-border-strong);
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--sb-ink);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.errorBanner {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #b91c1c;
+  font-size: 11px;
+}
+
+.creatorActions {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.book[data-theme-immune='true'] .primaryBtn,
+.book[data-theme-immune='true'] .secondaryBtn {
+  flex: 1;
+  padding: 7px 12px;
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.book[data-theme-immune='true'] .primaryBtn {
+  background: var(--sb-accent);
+  color: #ffffff;
+  border: 1px solid transparent;
+}
+
+.book[data-theme-immune='true'] .secondaryBtn {
+  background: var(--sb-card);
+  color: var(--sb-ink);
+  border: 1px solid var(--sb-border-strong);
+}
+
+.book[data-theme-immune='true'] .primaryBtn:disabled,
+.book[data-theme-immune='true'] .secondaryBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ============================================
+   FOOTER & SCROLLBAR FALLBACK
+   ============================================ */
+
+.footer {
+  padding: 6px 12px;
+  background: var(--sb-chrome);
+  border-top: 1px solid var(--sb-border);
+  font-size: 10.5px;
+  color: var(--sb-muted);
+}
+
+@container (max-width: 440px) {
+  .dragHint {
+    display: none;
+  }
+
+  .book[data-theme-immune='true'] .tabBtn {
+    padding: 7px 7px;
+    font-size: 10.5px;
+    gap: 4px;
+  }
+
+  .header {
+    padding: 7px 10px;
+  }
+}
+
+@supports not (scrollbar-color: auto) {
+  .sheetScroll {
+    scrollbar-width: auto;
+  }
+
+  .sheetScroll::-webkit-scrollbar {
+    width: 10px;
+  }
+
+  .sheetScroll::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+
+  .sheetScroll::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 5px;
+  }
+}

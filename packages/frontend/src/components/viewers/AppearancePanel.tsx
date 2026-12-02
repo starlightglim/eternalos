@@ -29,8 +29,6 @@ import { IconsSettings } from '../appearance/IconsSettings';
 import { WindowDecorSettings } from '../appearance/WindowDecorSettings';
 import { EffectsSettings } from '../appearance/EffectsSettings';
 import { SavedLooksSection } from '../appearance/SavedLooksSection';
-import { BUILTIN_STICKERS, getBuiltinStickerDataUrl } from '../../utils/decorativeFrames';
-import { useDesktopStore } from '../../stores/desktopStore';
 import { getMenuBarHeight } from '../../utils/layout';
 import { DEFAULT_CONKY_TEXT, RICE_PLACEHOLDERS, conkyFromTokens } from '../../utils/riceInfo';
 import { exportCurrentTheme } from '../../utils/exportTheme';
@@ -1116,54 +1114,6 @@ export function AppearancePanel() {
                     unit="%"
                     onChange={(v) => setTokenValue('desktop.wallpaper.dim', v)}
                   />
-                </div>
-              </div>
-
-              {/* Desktop Collage Stamps (1-click built-in stickers on desktop canvas) */}
-              <div className={styles.studioCard}>
-                <div className={styles.cardTop}>
-                  <span className={styles.cardHeading}>Desktop Sticker Stamps</span>
-                  <span className={styles.cardHint}>Click any stamp to place it on your wallpaper</span>
-                </div>
-                <div className={styles.pillRow}>
-                  {BUILTIN_STICKERS.map((s) => {
-                    const src = getBuiltinStickerDataUrl(s.id, appearance.accentColor, appearance.windowBorderColor);
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        className={styles.pillBtn}
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '0 8px' }}
-                        title={`Stamp ${s.label} on desktop`}
-                        onClick={() => {
-                          const { addItem, items: allItems } = useDesktopStore.getState();
-                          const existingStickers = allItems.filter((i) => i.type === 'sticker' && !i.isTrashed);
-                          if (existingStickers.length >= 20) {
-                            setFeedback('Sticker limit reached (20 max).');
-                            return;
-                          }
-                          const now = Date.now();
-                          const offset = (existingStickers.length % 6) * 28;
-                          addItem({
-                            id: `sticker-${now}-${Math.random().toString(36).slice(2, 6)}`,
-                            type: 'sticker',
-                            name: s.label,
-                            parentId: null,
-                            position: { x: 180 + offset, y: 120 + offset },
-                            isPublic: true,
-                            customIcon: s.id,
-                            stickerConfig: { width: 84, height: 84, rotation: 0, opacity: 1, zIndex: 10 },
-                            createdAt: now,
-                            updatedAt: now,
-                          });
-                          setFeedback(`Stamped "${s.label}" on your desktop! Click it to rotate, flip, or resize.`);
-                        }}
-                      >
-                        {src && <img src={src} alt="" width={16} height={16} />}
-                        <span>{s.label}</span>
-                      </button>
-                    );
-                  })}
                 </div>
               </div>
 

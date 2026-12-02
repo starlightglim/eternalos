@@ -1,5 +1,6 @@
 import { openAppearance } from '../../utils/openAppearance';
 import { openCSSEditor } from '../../utils/openCSSEditor';
+import { openStickerBook } from '../../utils/openStickerBook';
 import { BarModules } from './BarModules';
 import { barFromTokens } from '../../utils/riceInfo';
 import { useAppearanceStore } from '../../stores/appearanceStore';
@@ -317,6 +318,11 @@ export function MenuBar() {
 
   const handleOpenCSSEditor = useCallback(() => {
     openCSSEditor();
+    setActiveMenu(null);
+  }, []);
+
+  const handleOpenStickerBook = useCallback(() => {
+    openStickerBook();
     setActiveMenu(null);
   }, []);
 
@@ -883,6 +889,7 @@ export function MenuBar() {
     special: [
       { label: 'Appearance...', action: handleOpenAppearance },
       { label: 'Wallpaper...', action: handleOpenWallpaperPicker },
+      { label: 'Sticker Book...', action: handleOpenStickerBook },
       { label: 'Bazaar...', action: handleOpenBazaar },
       { label: 'Custom CSS...', action: handleOpenCSSEditor },
       { label: 'Cursor Creator...', action: handleOpenCursorCreator },
