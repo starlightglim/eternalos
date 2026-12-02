@@ -6,40 +6,28 @@ import {
   useState,
   useCallback,
   useEffect,
-  useMemo,
-  useRef,
   useId,
   type FormEvent,
 } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { openExternalUrl } from '../utils/safeUrl';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
-import { useWindowStore } from '../stores/windowStore';
 import { useAuthStore } from '../stores/authStore';
-import { useIsMobile } from '../hooks/useIsMobile';
 import { EternalLogoMark } from '../components/menubar/EternalLogoMark';
 import {
-  DesktopIcon,
   FolderIcon,
   TextFileIcon,
   AudioFileIcon,
   WidgetIcon,
-  TrashEmptyIcon,
 } from '../components/icons';
-import { WindowManager } from '../components/window';
-import type { DesktopItem } from '../types';
 import {
   STAGE_THEMES,
   INITIAL_GUESTBOOK_ENTRIES,
   PIXEL_PAD_PALETTE,
   INITIAL_PIXEL_GRID,
-  FULLSCREEN_DEMO_ITEMS,
   type StageThemeId,
   type GuestbookSampleEntry,
 } from './landingData';
 import styles from './LandingPage.module.css';
-
-const GRID_CELL_SIZE = 80;
 
 function formatClock(date: Date): string {
   return date.toLocaleTimeString('en-US', {
@@ -55,9 +43,7 @@ function sanitizeHandle(raw: string): string {
 
 export function LandingPage() {
   const navigate = useNavigate();
-  const isMobile = useIsMobile();
   const user = useAuthStore((state) => state.user);
-  const { openWindow, closeWindow } = useWindowStore();
 
   const [clockLabel, setClockLabel] = useState(() => formatClock(new Date()));
   useEffect(() => {
@@ -80,7 +66,6 @@ export function LandingPage() {
 
   const handleInputId = useId();
   const guestbookInputId = useId();
-  const sandboxTitleId = useId();
   const [claimedHandle, setClaimedHandle] = useState('');
   const [liveStatus, setLiveStatus] = useState('');
 
@@ -143,128 +128,6 @@ export function LandingPage() {
     const match = STAGE_THEMES.find((t) => t.id === themeId);
     if (match) setLiveStatus(`Switched preview to ${match.name}.`);
   }, []);
-
-  // Full-screen interactive sandbox using native modal <dialog>
-  const sandboxDialogRef = useRef<HTMLDialogElement>(null);
-  const [sandboxOpen, setSandboxOpen] = useState(false);
-  const [sandboxTheme, setSandboxTheme] = useState<StageThemeId>('frutigerAero');
-  const [demoSelectedIds, setDemoSelectedIds] = useState<Set<string>>(new Set());
-
-  const closeDemoWindows = useCallback(() => {
-    useWindowStore
-      .getState()
-      .windows.filter((w) => w.id.startsWith('demo-'))
-      .forEach((w) => closeWindow(w.id));
-  }, [closeWindow]);
-
-  useEffect(() => {
-    const dialog = sandboxDialogRef.current;
-    if (!dialog) return;
-    if (sandboxOpen) {
-      if (!dialog.open) {
-        dialog.showModal();
-      }
-    } else {
-      if (dialog.open) {
-        dialog.close();
-      }
-      closeDemoWindows();
-    }
-  }, [sandboxOpen, closeDemoWindows]);
-
-  useEffect(() => {
-    return () => closeDemoWindows();
-  }, [closeDemoWindows]);
-
-  const handleOpenSandbox = useCallback(() => {
-    setSandboxTheme(stageTheme);
-    setSandboxOpen(true);
-    openWindow({
-      id: 'demo-text-demo-welcome',
-      title: 'Read Me.txt',
-      position: { x: isMobile ? 16 : 210, y: isMobile ? 20 : 48 },
-      size: { width: isMobile ? 320 : 400, height: 260 },
-      minimized: false,
-      maximized: false,
-      contentType: 'text',
-      contentId: 'demo-welcome',
-    });
-  }, [isMobile, openWindow, stageTheme]);
-
-  const handleCloseSandbox = useCallback(() => {
-    const dialog = sandboxDialogRef.current;
-    if (dialog) {
-      dialog.returnValue = '';
-      if (dialog.open) dialog.close();
-    }
-    setSandboxOpen(false);
-  }, []);
-
-  const handleDemoIconSelect = useCallback((id: string) => {
-    setDemoSelectedIds(new Set([id]));
-  }, []);
-
-  const handleDemoDesktopClick = useCallback((e: React.MouseEvent) => {
-    if (e.target === e.currentTarget) {
-      setDemoSelectedIds(new Set());
-    }
-  }, []);
-
-  const handleDemoIconDoubleClick = useCallback(
-    (item: DesktopItem) => {
-      const existing = useWindowStore.getState().windows.length;
-      const offset = 28 * (existing % 6);
-
-      if (item.type === 'folder') {
-        openWindow({
-          id: `demo-folder-${item.id}`,
-          title: item.name,
-          position: { x: 110 + offset, y: 70 + offset },
-          size: { width: 340, height: 240 },
-          minimized: false,
-          maximized: false,
-          contentType: 'folder',
-          contentId: item.id,
-        });
-      } else if (item.type === 'text') {
-        openWindow({
-          id: `demo-text-${item.id}`,
-          title: item.name,
-          position: { x: 130 + offset, y: 60 + offset },
-          size: { width: 380, height: 260 },
-          minimized: false,
-          maximized: false,
-          contentType: 'text',
-          contentId: item.id,
-        });
-      } else if (item.type === 'link' && item.url) {
-        openExternalUrl(item.url);
-      } else if (item.type === 'widget' && item.widgetType) {
-        const sizes: Record<string, { width: number; height: number }> = {
-          'sticky-note': { width: 220, height: 210 },
-          guestbook: { width: 280, height: 340 },
-          'pixel-canvas': { width: 290, height: 330 },
-          'link-board': { width: 280, height: 230 },
-        };
-        openWindow({
-          id: `demo-widget-${item.id}`,
-          title: item.name,
-          position: { x: 150 + offset, y: 90 + offset },
-          size: sizes[item.widgetType] || { width: 260, height: 240 },
-          minimized: false,
-          maximized: false,
-          contentType: 'widget',
-          contentId: item.id,
-        });
-      }
-    },
-    [openWindow]
-  );
-
-  const rootDemoItems = useMemo(
-    () => FULLSCREEN_DEMO_ITEMS.filter((item) => item.parentId === null),
-    []
-  );
 
   return (
     <div className={styles.pageShell}>
@@ -337,13 +200,6 @@ export function LandingPage() {
               </div>
               <button type="submit" className={styles.primaryButton}>
                 Claim
-              </button>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={handleOpenSandbox}
-              >
-                Live Demo
               </button>
             </form>
           </div>
@@ -538,84 +394,6 @@ export function LandingPage() {
           </nav>
         </div>
       </footer>
-
-      {/* Native modal <dialog> for Full-Screen Interactive Sandbox */}
-      <dialog
-        ref={sandboxDialogRef}
-        className={styles.sandboxDialog}
-        aria-labelledby={sandboxTitleId}
-        onClose={handleCloseSandbox}
-      >
-        {sandboxOpen && (
-          <div className={styles.sandboxShell}>
-            <div className={styles.sandboxBar}>
-              <h1 id={sandboxTitleId} className={styles.sandboxTitle}>
-                EternalOS Demo
-              </h1>
-
-              <div className={styles.sandboxThemeStrip} role="group" aria-label="Demo themes">
-                {STAGE_THEMES.map((theme) => (
-                  <button
-                    key={theme.id}
-                    type="button"
-                    className={`${styles.sandboxThemeBtn} ${sandboxTheme === theme.id ? styles.sandboxThemeBtnActive : ''}`}
-                    aria-pressed={sandboxTheme === theme.id}
-                    onClick={() => setSandboxTheme(theme.id)}
-                  >
-                    {theme.name}
-                  </button>
-                ))}
-              </div>
-
-              <div className={styles.sandboxBarRight}>
-                <Link to="/signup" className={styles.sandboxSignupLink}>
-                  Create yours
-                </Link>
-                <button
-                  type="button"
-                  className={styles.sandboxCloseBtn}
-                  onClick={handleCloseSandbox}
-                  autoFocus
-                >
-                  Exit
-                </button>
-              </div>
-            </div>
-
-            <div
-              className={styles.sandboxDesktop}
-              data-stage-theme={sandboxTheme}
-              onClick={handleDemoDesktopClick}
-            >
-              {rootDemoItems.map((item) => (
-                <DesktopIcon
-                  key={item.id}
-                  item={item}
-                  isSelected={demoSelectedIds.has(item.id)}
-                  gridCellSize={GRID_CELL_SIZE}
-                  onSelect={handleDemoIconSelect}
-                  onDoubleClick={handleDemoIconDoubleClick}
-                  onDragStart={undefined}
-                  onDragMove={undefined}
-                  onDragEnd={undefined}
-                  isDragging={false}
-                />
-              ))}
-
-              <WindowManager
-                isVisitorMode={true}
-                visitorItems={FULLSCREEN_DEMO_ITEMS}
-                ownerUid="demo"
-              />
-
-              <div className={styles.demoTrash} aria-hidden="true">
-                <TrashEmptyIcon size={42} />
-                <span>Trash</span>
-              </div>
-            </div>
-          </div>
-        )}
-      </dialog>
     </div>
   );
 }
