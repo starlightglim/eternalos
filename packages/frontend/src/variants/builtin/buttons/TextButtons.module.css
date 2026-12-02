@@ -15,22 +15,26 @@
   height: var(--eos-window-button-size, 16px);
   background: transparent;
   border: none;
+  border-radius: 3px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-chicago);
-  font-size: 11px;
-  color: var(--black);
-  opacity: 0.5;
+  font-size: clamp(10px, calc(var(--eos-window-button-size, 16px) * 0.72), 18px);
+  line-height: 1;
+  color: var(--appearance-title-text, var(--text, var(--black)));
+  opacity: 0.82;
   padding: 0;
+  transition: opacity 0.12s ease, background-color 0.12s ease;
 }
 
 .btn:hover {
   opacity: 1;
-  background: rgba(0, 0, 0, 0.08);
+  background: color-mix(in srgb, currentColor 15%, transparent);
 }
 
 .inactive .btn {
-  color: var(--shadow);
+  color: var(--text-muted, var(--shadow));
+  opacity: 0.65;
 }

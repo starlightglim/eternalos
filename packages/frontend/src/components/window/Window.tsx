@@ -1,13 +1,17 @@
 import { openAppSkins } from '../../utils/appWindowBus';
 import { useWindowSkinStore } from '../../stores/windowSkinStore';
 import { useTilingStore } from '../../stores/tilingStore';
+import { useSnapGuideStore } from '../../stores/snapGuideStore';
 import { tileAt } from '../../utils/tiling';
-import { memo, useRef, useCallback, useEffect, useId, useMemo } from 'react';
+import { computeWindowSnap } from '../../utils/snapGuides';
+import { memo, useRef, useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { useWindowStore, clampWindowPosition } from '../../stores/windowStore';
 import { useSlot } from '../../variants/useSlot';
 import type { WindowButtonsSlotProps, ResizeHandleSlotProps } from '../../variants/slots';
+import type { WindowStyleOverride } from '../../types';
 import { WindowChrome } from '../../variants/builtin/chrome/WindowChrome';
 import { WindowTitleBar } from '../../variants/builtin/titlebar/WindowTitleBar';
+import { WindowStyleMenu } from './WindowStyleMenu';
 import { getMenuBarHeight } from '../../utils/layout';
 import { createFrameCoalescer } from './frameCoalescer';
 import styles from './Window.module.css';
@@ -67,6 +71,8 @@ interface WindowProps {
   eosType?: string;
   eosExtension?: string;
   eosFolder?: string;
+  styleOverride?: WindowStyleOverride;
+  isVisitorMode?: boolean;
   children?: React.ReactNode;
 }
 
@@ -91,6 +97,8 @@ export const Window = memo(function Window({
   eosType,
   eosExtension,
   eosFolder,
+  styleOverride,
+  isVisitorMode = false,
   children,
 }: WindowProps) {
   // One selector per action: a bare useWindowStore() would re-render every
@@ -102,6 +110,7 @@ export const Window = memo(function Window({
   const toggleCollapse = useWindowStore((state) => state.toggleCollapse);
   const toggleMaximize = useWindowStore((state) => state.toggleMaximize);
   const titleId = useId();
+  const [styleMenuPos, setStyleMenuPos] = useState<{ x: number; y: number } | null>(null);
 
   // Resolve active variant components for leaf slots (safe to swap)
   // Chrome and TitleBar use stable unified components (CSS-driven variants)
@@ -246,20 +255,37 @@ export const Window = memo(function Window({
       newX = Math.max(-size.width + 50, Math.min(newX, viewportWidth - 50));
       newY = Math.max(0, Math.min(newY, viewportHeight - 30));
 
-      const snapThreshold = 10;
+      const desktop = windowRef.current?.offsetParent?.getBoundingClientRect();
+      const desktopW = desktop?.width || viewportWidth;
+      const desktopH = desktop?.height || viewportHeight - menuBarHeight;
 
-      if (newX >= 0 && newX <= snapThreshold) newX = 0;
-      if (newX + size.width >= viewportWidth - snapThreshold && newX + size.width <= viewportWidth) {
-        newX = viewportWidth - size.width;
-      }
-      if (newY >= menuBarHeight && newY <= menuBarHeight + snapThreshold) newY = menuBarHeight;
-      if (newY + size.height >= viewportHeight - snapThreshold && newY + size.height <= viewportHeight) {
-        newY = viewportHeight - size.height;
+      if (!e.altKey && !tiled) {
+        const siblings = useWindowStore
+          .getState()
+          .windows.filter((w) => w.id !== id && !w.minimized)
+          .map((w) => ({
+            id: w.id,
+            x: w.position.x,
+            y: w.position.y,
+            width: w.size.width,
+            height: w.collapsed ? 24 : w.size.height,
+          }));
+        const snap = computeWindowSnap(
+          { x: newX, y: newY, width: size.width, height: collapsed ? 24 : size.height },
+          siblings,
+          { width: desktopW, height: desktopH },
+          7
+        );
+        newX = snap.x;
+        newY = snap.y;
+        useSnapGuideStore.getState().setGuides(snap.guides);
+      } else {
+        useSnapGuideStore.getState().clearGuides();
       }
 
       moveFrames.push({ x: newX, y: newY });
     },
-    [moveFrames, size.width, size.height]
+    [moveFrames, id, size.width, size.height, collapsed, tiled]
   );
 
   const handleDragEnd = useCallback((e: React.PointerEvent) => {
@@ -268,6 +294,7 @@ export const Window = memo(function Window({
     activePointerId.current = null;
     captureTarget.current = null;
     moveFrames.flush();
+    useSnapGuideStore.getState().clearGuides();
     try {
       (e.target as HTMLElement).releasePointerCapture(e.pointerId);
     } catch {
@@ -598,10 +625,30 @@ export const Window = memo(function Window({
       // Closed mid-drag: don't leave tiling paused on a window that's gone.
       const tiling = useTilingStore.getState();
       if (tiling.dragging === id) tiling.setDragging(null);
+      useSnapGuideStore.getState().clearGuides();
     };
   }, [id]);
 
+  const isCollageChromeless =
+    styleOverride?.frame === 'frameless' || styleOverride?.frame === 'polaroid';
+  const isPolaroid = styleOverride?.frame === 'polaroid';
+
+  const handleTitleContextMenu = useCallback(
+    (event: React.MouseEvent) => {
+      if (isVisitorMode) return;
+      if (contentType === 'app' && openAppSkins(id)) {
+        event.preventDefault();
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      setStyleMenuPos({ x: event.clientX, y: event.clientY });
+    },
+    [contentType, id, isVisitorMode]
+  );
+
   return (
+    <>
     <WindowChrome
       windowRef={windowRef}
       windowId={id}
@@ -622,18 +669,18 @@ export const Window = memo(function Window({
       onLostPointerCapture={handleLostPointerCapture}
       titleId={titleId}
       frameless={frameless}
+      styleOverride={styleOverride}
     >
-      {frameless ? (
-        // Frameless skin: no title bar, but the window can always be moved,
-        // identified and closed from this handle (it can't hide what it is).
+      {frameless || isCollageChromeless ? (
+        // Frameless skin or Borderless/Polaroid collage card: quiet floating hover handle
         <div
           className={styles.skinHandle}
           eos-part="skin-handle"
           onPointerDown={handleDragStart}
           onPointerMove={handleDragMove}
           onPointerUp={handleDragEnd}
-          onContextMenu={(event) => { if (openAppSkins(id)) event.preventDefault(); }}
-          title={`${title} — drag to move, right-click for skins`}
+          onContextMenu={handleTitleContextMenu}
+          title={`${title} — drag to move, right-click to style window`}
         >
           <span id={titleId} className={styles.skinHandleTitle}>{title}</span>
           <button type="button" className={styles.skinHandleClose} onPointerDown={(event) => event.stopPropagation()} onClick={handleClose} aria-label={`Close ${title}`}>×</button>
@@ -649,9 +696,7 @@ export const Window = memo(function Window({
         onDragEnd={handleDragEnd}
         onKeyDown={handleTitleBarKeyDown}
         onFocus={handleTitleBarFocus}
-        onContextMenu={contentType === 'app' ? (event) => {
-          if (openAppSkins(id)) event.preventDefault();
-        } : undefined}
+        onContextMenu={handleTitleContextMenu}
       >
         <Buttons
           isActive={isActive}
@@ -681,6 +726,29 @@ export const Window = memo(function Window({
         </div>
       )}
 
+      {/* Polaroid caption strip */}
+      {isPolaroid && !collapsed && (
+        <div
+          style={{
+            position: 'absolute',
+            left: 12,
+            right: 12,
+            bottom: 6,
+            textAlign: 'center',
+            fontFamily: "var(--font-geneva), 'Inter', sans-serif",
+            fontSize: 11,
+            fontWeight: 600,
+            color: '#3f3a36',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            pointerEvents: 'none',
+          }}
+        >
+          {title}
+        </div>
+      )}
+
       {/* Resize Handle (hidden when collapsed, or a skin fixed the size) */}
       {!collapsed && !tiled && !(skinChrome?.size && contentType === 'app') && (
         <Resize
@@ -691,5 +759,15 @@ export const Window = memo(function Window({
         />
       )}
     </WindowChrome>
+    {styleMenuPos && !isVisitorMode && (
+      <WindowStyleMenu
+        windowId={id}
+        contentId={contentId}
+        position={styleMenuPos}
+        styleOverride={styleOverride}
+        onClose={() => setStyleMenuPos(null)}
+      />
+    )}
+    </>
   );
 });

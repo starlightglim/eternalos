@@ -33,14 +33,49 @@
   margin: 0;
 }
 
+.handle {
+  font-family: var(--font-monaco);
+  font-size: 10px;
+  color: var(--text-muted);
+  margin: 2px 0 0;
+}
+
 .content {
   padding: 16px;
 }
 
 .intro {
   font-size: 12px;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
   color: var(--text-muted);
+}
+
+.quickActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.actionBtn {
+  font-family: var(--font-chicago);
+  font-size: 11px;
+  min-block-size: 28px;
+  padding: 4px 10px;
+  background: var(--control-bg);
+  color: var(--control-text);
+  border: 1.5px solid var(--control-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.actionBtn:hover {
+  background: color-mix(in srgb, var(--accent, var(--selection)) 14%, var(--control-bg));
+}
+
+.actionBtn:focus-visible {
+  outline: 2px solid var(--accent, var(--selection));
+  outline-offset: 2px;
 }
 
 .section {

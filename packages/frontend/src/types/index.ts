@@ -18,6 +18,8 @@ export type {
   LinkBoardConfig,
   WidgetConfig,
   StickerConfig,
+  WindowFrameOverride,
+  WindowStyleOverride,
   ImageAnalysisMetadata,
   ProfileLink,
   DesktopItem,
@@ -64,6 +66,7 @@ export interface WindowState {
 
   contentId?: string; // Reference to DesktopItem id if applicable
   launchFileId?: string; // Double-clicked file ID to pass to a custom handler app
+  styleOverride?: import('@eternalos/contracts').WindowStyleOverride;
 }
 
 /**

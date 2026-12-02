@@ -1,143 +1,128 @@
 /* EternalOS Wallpaper Patterns */
-/* Classic Mac OS tiling desktop patterns */
+/* Classic Mac OS tiling desktop patterns — harmonize with any Desktop Color or gradient */
 
-/* ============================================
-   WALLPAPER PATTERN CLASSES
-   Apply these to .desktop for different backgrounds
-   ============================================ */
-
-/* Default: Solid platinum gray (no pattern) — or the desktop color, which
-   may be a gradient (--custom-desktop-image, set only for gradients). */
+/* Default: Solid desktop color or custom gradient (--custom-desktop-image) */
 .wallpaper-default {
-  background-color: var(--platinum);
+  background-color: var(--custom-desktop-color, var(--platinum));
   background-image: var(--custom-desktop-image, none);
 }
 
-/* Diagonal Lines - Classic Mac stripes */
+/* Diagonal Lines - Classic Mac stripes (tints over theme color or gradient) */
 .wallpaper-diagonal {
-  background-color: #b8b8b8;
-  background-image: repeating-linear-gradient(
-    45deg,
-    transparent,
-    transparent 2px,
-    #a0a0a0 2px,
-    #a0a0a0 4px
-  );
+  background-color: var(--custom-desktop-color, #b8b8b8);
+  background-image:
+    repeating-linear-gradient(
+      45deg,
+      transparent,
+      transparent 2px,
+      rgba(0, 0, 0, 0.13) 2px,
+      rgba(0, 0, 0, 0.13) 4px
+    ),
+    var(--custom-desktop-image, linear-gradient(transparent, transparent));
 }
 
 /* Checkerboard - 8x8 pixel checker pattern */
 .wallpaper-checkerboard {
-  background-color: var(--platinum);
+  background-color: var(--custom-desktop-color, var(--platinum));
   background-image:
-    linear-gradient(45deg, #a8a8a8 25%, transparent 25%),
-    linear-gradient(-45deg, #a8a8a8 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #a8a8a8 75%),
-    linear-gradient(-45deg, transparent 75%, #a8a8a8 75%);
-  background-size: 8px 8px;
-  background-position: 0 0, 0 4px, 4px -4px, -4px 0px;
+    linear-gradient(45deg, rgba(0, 0, 0, 0.12) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(0, 0, 0, 0.12) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(0, 0, 0, 0.12) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(0, 0, 0, 0.12) 75%),
+    var(--custom-desktop-image, linear-gradient(transparent, transparent));
+  background-size: 8px 8px, 8px 8px, 8px 8px, 8px 8px, cover;
+  background-position: 0 0, 0 4px, 4px -4px, -4px 0px, center;
 }
 
-/* Denim - Classic Mac OS 8 denim texture */
+/* Denim - Classic Mac OS 8 woven texture */
 .wallpaper-denim {
-  background-color: #6699cc;
+  background-color: var(--custom-desktop-color, #6699cc);
   background-image:
     repeating-linear-gradient(
       90deg,
       transparent,
       transparent 1px,
-      rgba(255, 255, 255, 0.1) 1px,
-      rgba(255, 255, 255, 0.1) 2px
+      rgba(255, 255, 255, 0.11) 1px,
+      rgba(255, 255, 255, 0.11) 2px
     ),
     repeating-linear-gradient(
       0deg,
       transparent,
       transparent 1px,
-      rgba(0, 0, 0, 0.1) 1px,
-      rgba(0, 0, 0, 0.1) 2px
-    );
+      rgba(0, 0, 0, 0.11) 1px,
+      rgba(0, 0, 0, 0.11) 2px
+    ),
+    var(--custom-desktop-image, linear-gradient(transparent, transparent));
 }
 
 /* Crosshatch - Fine diagonal lines both ways */
 .wallpaper-crosshatch {
-  background-color: #c8c8c8;
+  background-color: var(--custom-desktop-color, #c8c8c8);
   background-image:
     repeating-linear-gradient(
       45deg,
       transparent,
       transparent 1px,
-      #b0b0b0 1px,
-      #b0b0b0 2px
+      rgba(0, 0, 0, 0.11) 1px,
+      rgba(0, 0, 0, 0.11) 2px
     ),
     repeating-linear-gradient(
       -45deg,
       transparent,
       transparent 1px,
-      #b0b0b0 1px,
-      #b0b0b0 2px
-    );
+      rgba(0, 0, 0, 0.11) 1px,
+      rgba(0, 0, 0, 0.11) 2px
+    ),
+    var(--custom-desktop-image, linear-gradient(transparent, transparent));
 }
 
 /* Dots - Classic Mac polka dot pattern */
 .wallpaper-dots {
-  background-color: var(--platinum);
-  background-image: radial-gradient(#a0a0a0 1px, transparent 1px);
-  background-size: 8px 8px;
+  background-color: var(--custom-desktop-color, var(--platinum));
+  background-image:
+    radial-gradient(rgba(0, 0, 0, 0.18) 1px, transparent 1px),
+    var(--custom-desktop-image, linear-gradient(transparent, transparent));
+  background-size: 8px 8px, cover;
 }
 
 /* Horizontal Lines - Subtle scan lines effect */
 .wallpaper-lines {
-  background-color: var(--platinum);
-  background-image: repeating-linear-gradient(
-    0deg,
-    transparent,
-    transparent 3px,
-    #b0b0b0 3px,
-    #b0b0b0 4px
-  );
+  background-color: var(--custom-desktop-color, var(--platinum));
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 3px,
+      rgba(0, 0, 0, 0.11) 3px,
+      rgba(0, 0, 0, 0.11) 4px
+    ),
+    var(--custom-desktop-image, linear-gradient(transparent, transparent));
 }
 
 /* Brick - Staggered brick pattern */
 .wallpaper-brick {
-  background-color: #c4b8a8;
+  background-color: var(--custom-desktop-color, #c4b8a8);
   background-image:
-    linear-gradient(
-      335deg,
-      #b8a898 23px,
-      transparent 23px
-    ),
-    linear-gradient(
-      155deg,
-      #b8a898 23px,
-      transparent 23px
-    ),
-    linear-gradient(
-      335deg,
-      #b8a898 23px,
-      transparent 23px
-    ),
-    linear-gradient(
-      155deg,
-      #b8a898 23px,
-      transparent 23px
-    );
-  background-size: 58px 18px;
-  background-position:
-    0px 2px,
-    4px 35px,
-    29px 31px,
-    34px 6px;
+    linear-gradient(335deg, rgba(0, 0, 0, 0.1) 23px, transparent 23px),
+    linear-gradient(155deg, rgba(0, 0, 0, 0.1) 23px, transparent 23px),
+    linear-gradient(335deg, rgba(0, 0, 0, 0.1) 23px, transparent 23px),
+    linear-gradient(155deg, rgba(0, 0, 0, 0.1) 23px, transparent 23px),
+    var(--custom-desktop-image, linear-gradient(transparent, transparent));
+  background-size: 58px 18px, 58px 18px, 58px 18px, 58px 18px, cover;
+  background-position: 0px 2px, 4px 35px, 29px 31px, 34px 6px, center;
 }
 
 /* Weave - Basket weave pattern */
 .wallpaper-weave {
-  background-color: #c0b8a8;
+  background-color: var(--custom-desktop-color, #c0b8a8);
   background-image:
-    linear-gradient(135deg, #b0a898 25%, transparent 25%),
-    linear-gradient(225deg, #b0a898 25%, transparent 25%),
-    linear-gradient(45deg, #b0a898 25%, transparent 25%),
-    linear-gradient(315deg, #b0a898 25%, transparent 25%);
-  background-size: 8px 8px;
-  background-position: 0 0, 4px 0, 4px -4px, 0px 4px;
+    linear-gradient(135deg, rgba(0, 0, 0, 0.1) 25%, transparent 25%),
+    linear-gradient(225deg, rgba(0, 0, 0, 0.1) 25%, transparent 25%),
+    linear-gradient(45deg, rgba(0, 0, 0, 0.1) 25%, transparent 25%),
+    linear-gradient(315deg, rgba(0, 0, 0, 0.1) 25%, transparent 25%),
+    var(--custom-desktop-image, linear-gradient(transparent, transparent));
+  background-size: 8px 8px, 8px 8px, 8px 8px, 8px 8px, cover;
+  background-position: 0 0, 4px 0, 4px -4px, 0px 4px, center;
 }
 
 /* Navy Blue - Solid dark blue (Mac OS 8 style) */

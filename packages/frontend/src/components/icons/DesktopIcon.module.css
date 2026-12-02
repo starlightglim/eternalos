@@ -1,5 +1,5 @@
 /* Desktop Icon Styles */
-/* Classic Mac OS icon appearance */
+/* Tactile, theme-adaptive desktop icon & subtle macOS-style selection */
 
 .desktopIcon {
   position: absolute;
@@ -7,110 +7,132 @@
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  padding: 8px 4px;
+  padding: 2px 2px;
   cursor: default;
   user-select: none;
-  /* Prevent text selection during drag */
   -webkit-user-select: none;
+  overflow: visible;
+  z-index: 2;
 }
 
 .iconImage {
-  width: var(--icon-size, 32px);
-  height: var(--icon-size, 32px);
+  width: var(--icon-size, 40px);
+  height: var(--icon-size, 40px);
+  padding: 3px;
+  box-sizing: content-box;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
+  border-radius: 8px;
+  transition: transform 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
 }
 
-/* Selected icon - classic Mac darkened effect */
+.iconImage > svg,
+.iconImage > img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.iconImage > svg {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.16));
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.desktopIcon:hover .iconImage > svg {
+  transform: translateY(-1px);
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.22));
+}
+
+/* Selected icon - subtle macOS-style whisper-light tile backing (no chunky border box) */
 .selected .iconImage {
-  /* Classic Mac applies a darkening effect to selected icons */
-  filter: brightness(0.6) saturate(1.5);
-}
-
-/* Alternative: for SVG icons, we can use a CSS mask overlay */
-.selected .iconImage svg {
-  /* Apply navy-ish tint to selected icon */
-  filter: brightness(0.5) sepia(1) hue-rotate(190deg) saturate(3);
+  background-color: color-mix(in srgb, var(--desktop-text-color, var(--text, #ffffff)) 12%, transparent);
 }
 
 .iconLabel {
-  max-width: 76px;
+  flex-shrink: 0;
+  max-width: max(82px, calc(var(--icon-size, 40px) + 34px));
   text-align: center;
   font-family: var(--font-geneva);
   font-size: var(--eos-icon-label-size, 11px);
-  line-height: 1.2;
+  line-height: 1.32;
   color: var(--desktop-text-color, var(--text, var(--black)));
-  text-shadow: var(--eos-icon-label-shadow, none);
-  /* Pixel-perfect text */
-  -webkit-font-smoothing: none;
-  -moz-osx-font-smoothing: unset;
-  /* Two line max with ellipsis */
+  text-shadow: var(--eos-icon-label-shadow, 0 1px 2px rgba(0, 0, 0, 0.2));
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   text-overflow: ellipsis;
   word-break: break-word;
-  padding: 1px 2px;
+  padding: 1px 0;
 }
 
-/* Selected label - navy blue background, white text */
-.labelSelected {
+.iconLabel > span {
+  display: inline;
+  padding: 1px 5px;
+  border-radius: 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+/* Selected label - tight text-hugging pill */
+.labelSelected > span {
   background-color: var(--accent, var(--selection));
-  color: var(--selection-text);
+  color: var(--selection-text, #ffffff);
+  text-shadow: none;
 }
 
 /* Dragging state - GPU accelerated for smooth movement */
 .dragging {
-  opacity: 0.7;
+  opacity: 0.78;
   z-index: 9999;
   pointer-events: none;
-  /* GPU acceleration hints for smooth dragging with 30+ items */
   will-change: transform;
-  /* Force GPU layer for smoother animations */
   transform: translateZ(0);
 }
 
-/* Hover/active state - subtle feedback (supports touch devices) */
-.desktopIcon:hover .iconLabel:not(.labelSelected),
-.desktopIcon:active .iconLabel:not(.labelSelected) {
-  background-color: color-mix(in srgb, var(--accent, var(--selection)) 12%, transparent);
+/* Hover/active state - subtle whisper feedback */
+.desktopIcon:hover .iconLabel:not(.labelSelected) > span,
+.desktopIcon:active .iconLabel:not(.labelSelected) > span {
+  background-color: color-mix(in srgb, var(--desktop-text-color, var(--text, #ffffff)) 10%, transparent);
 }
 
 /* Drop target state - folder receiving a drop */
-.dropTarget {
-  outline: 2px solid var(--accent, var(--selection));
-  outline-offset: 2px;
-  background-color: color-mix(in srgb, var(--accent, var(--selection)) 15%, transparent);
-  border-radius: 4px;
+.dropTarget .iconImage {
+  box-shadow: inset 0 0 0 1.5px var(--eos-icon-tint, var(--accent, var(--selection)));
+  background-color: color-mix(in srgb, var(--eos-icon-tint, var(--accent, var(--selection))) 14%, transparent);
 }
 
-/* Uploaded custom icon - pixelated rendering */
+/* Uploaded custom icon */
 .uploadedIcon {
-  image-rendering: pixelated;
-  image-rendering: -moz-crisp-edges;
-  image-rendering: crisp-edges;
+  border-radius: 7px;
+  object-fit: cover;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.2));
 }
 
 /* Cut state - faded appearance to indicate pending move */
 .cut {
-  opacity: 0.5;
+  opacity: 0.48;
 }
 
-/* Private item badge — small lock in bottom-right of icon */
+/* Private item badge — sleek frosted padlock pill in bottom-right of icon */
 .privateBadge {
   position: absolute;
-  bottom: -1px;
-  right: -1px;
-  background: color-mix(in srgb, var(--surface, var(--white)) 92%, transparent);
-  border: 1px solid color-mix(in srgb, var(--control-border, var(--black)) 35%, transparent);
-  border-radius: 2px;
-  width: 14px;
-  height: 14px;
+  bottom: 1px;
+  right: 1px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #f8fafc;
+  border: 1.25px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  border-radius: 999px;
+  width: 15px;
+  height: 15px;
   display: flex;
   align-items: center;
   justify-content: center;
   pointer-events: none;
+  z-index: 2;
 }

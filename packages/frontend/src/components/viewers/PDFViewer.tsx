@@ -116,22 +116,13 @@ export function PDFViewer({ itemId, r2Key: propR2Key, name: propName }: PDFViewe
             <span>Loading PDF...</span>
           </div>
         )}
-        <object
-          data={pdfUrl}
-          type="application/pdf"
-          className={styles.pdfObject}
+        <iframe
+          src={pdfUrl}
+          className={styles.pdfFrame}
+          title={fileName}
           onLoad={handleLoad}
           onError={handleError}
-        >
-          {/* Fallback for browsers that don't support object tag for PDFs */}
-          <iframe
-            src={pdfUrl}
-            className={styles.pdfFrame}
-            title={fileName}
-            onLoad={handleLoad}
-            onError={handleError}
-          />
-        </object>
+        />
       </div>
     </div>
   );

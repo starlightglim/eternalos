@@ -1,71 +1,110 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAlertStore } from '../../stores/alertStore';
 import { addUnloadGuard, setContentTypeCloseGuard } from '../../hooks/useUnsavedGuard';
-import { useAppearanceStore, type CustomAppearance, APPEARANCE_PROFILE_KEYS, buildTokenUpdate, getTokenValue } from '../../stores/appearanceStore';
+import {
+  useAppearanceStore,
+  type CustomAppearance,
+  APPEARANCE_PROFILE_KEYS,
+  buildTokenUpdate,
+} from '../../stores/appearanceStore';
 import { useAuthStore } from '../../stores/authStore';
 import { useWindowStore } from '../../stores/windowStore';
 import { APPEARANCE_SECTION_EVENT, APPEARANCE_SECTION_KEY } from '../../utils/openAppearance';
 import { FONT_CATALOG, resolveFontFamily, type FontEntry } from '../../utils/fontCatalog';
 import { THEME_PRESETS } from '../../utils/onboardingPresets';
-import { getTokensByTab, groupTokensByGroup, type TokenDefinition } from '../../tokens/tokenSchema';
 import { WALLPAPER_OPTIONS, type WallpaperId } from '../desktop/Desktop';
-import { uploadWallpaper, isApiConfigured, getWallpaperUrl } from '../../services/api';
-import { VariantPicker } from './VariantPicker';
+import {
+  uploadWallpaper,
+  isApiConfigured,
+  getWallpaperUrl,
+  listCursors,
+  type CursorAsset,
+} from '../../services/api';
 import CursorEditor from '../appearance/CursorEditor';
-import SpriteEditor from '../appearance/SpriteEditor';
 import { WallpaperRice } from '../appearance/WallpaperRice';
 import { TilingSettings } from '../appearance/TilingSettings';
 import { BarWidgetsSettings } from '../appearance/BarWidgetsSettings';
-import { listCursors, type CursorAsset } from '../../services/api';
+import { IconsSettings } from '../appearance/IconsSettings';
+import { WindowDecorSettings } from '../appearance/WindowDecorSettings';
+import { EffectsSettings } from '../appearance/EffectsSettings';
+import { SavedLooksSection } from '../appearance/SavedLooksSection';
+import { BUILTIN_STICKERS, getBuiltinStickerDataUrl } from '../../utils/decorativeFrames';
+import { useDesktopStore } from '../../stores/desktopStore';
+import { getMenuBarHeight } from '../../utils/layout';
+import { DEFAULT_CONKY_TEXT, RICE_PLACEHOLDERS, conkyFromTokens } from '../../utils/riceInfo';
 import { exportCurrentTheme } from '../../utils/exportTheme';
 import { useEsthemePreviewStore } from '../../estheme/themePreviewStore';
+import {
+  generateHarmonizedAppearance,
+  generateSurpriseAppearance,
+  type HarmonyMood,
+} from '../../utils/colorHarmony';
 import type { UserProfile } from '../../types';
 import styles from './AppearancePanel.module.css';
 
-type TabId = 'themes' | 'wallpaper' | 'palette' | 'typography' | 'windows' | 'controls' | 'desktop' | 'layout' | 'bar' | 'advanced';
+type TabId = 'themes' | 'wallpaper' | 'windows' | 'iconsBar' | 'effects' | 'more';
+type IconsBarSub = 'icons' | 'bar';
+type MoreSub = 'colors' | 'layout' | 'export';
 
-/** Sidebar sections, grouped the way people think about a desktop. */
-const NAV: Array<{ group: string; items: Array<{ id: TabId; keywords: string; label: string; icon: string; hint: string }> }> = [
-  {
-    group: 'Start',
-    items: [
-      { id: 'themes', keywords: 'preset presets look start retro dark light vaporwave terminal', label: 'Themes', icon: '◐', hint: 'One-click looks to start from.' },
-      { id: 'wallpaper', keywords: 'pywal palette extract image colors from wallpaper auto', label: 'From Wallpaper', icon: '✦', hint: 'Color everything from your wallpaper.' },
-    ],
-  },
-  {
-    group: 'Look',
-    items: [
-      { id: 'palette', keywords: 'color colors accent background desktop color label tint', label: 'Colors', icon: '●', hint: 'Palettes and every color, fine-tuned.' },
-      { id: 'typography', keywords: 'font fonts text typeface size smoothing mono', label: 'Fonts', icon: 'Aa', hint: 'Fonts for menus, text and code.' },
-      { id: 'windows', keywords: 'window frame title bar titlebar border radius shadow opacity variant sprite', label: 'Windows', icon: '▢', hint: 'Frames, title bars, buttons and shape.' },
-      { id: 'controls', keywords: 'button buttons input inputs control cursor cursors pointer mouse', label: 'Controls & Cursors', icon: '⌖', hint: 'Buttons, inputs and the mouse pointer.' },
-    ],
-  },
-  {
-    group: 'Desktop',
-    items: [
-      { id: 'desktop', keywords: 'wallpaper background pattern image upload tile', label: 'Wallpaper', icon: '▦', hint: 'Patterns or your own image.' },
-      { id: 'layout', keywords: 'tiling tile tiles gap gaps grid columns master stack floating i3 dwm', label: 'Layout', icon: '⊞', hint: 'Floating or tiling windows, with gaps.' },
-      { id: 'bar', keywords: 'menu bar menubar clock date uptime battery modules polybar waybar conky widget widgets desktop text', label: 'Bar & Widgets', icon: '▔', hint: 'Menu bar modules and desktop text.' },
-    ],
-  },
-  {
-    group: 'More',
-    items: [
-      { id: 'advanced', keywords: 'css custom export import share estheme reset defaults fetch about', label: 'Advanced', icon: '⚙', hint: 'Custom CSS, sharing and reset.' },
-    ],
-  },
+const NAV_TABS: Array<{ id: TabId; label: string; icon: string; hint: string }> = [
+  { id: 'themes', label: 'Themes', icon: '◐', hint: 'One-click presets, randomizer & wallpaper matching.' },
+  { id: 'wallpaper', label: 'Wallpaper', icon: '▦', hint: 'Upload images, tile scale, patterns & desktop text.' },
+  { id: 'windows', label: 'Windows', icon: '▢', hint: 'Frames, title bars, stripes, stickers, buttons & glass.' },
+  { id: 'iconsBar', label: 'Icons & Bar', icon: '◈', hint: 'Icon packs, custom Trash & top menu bar branding.' },
+  { id: 'effects', label: 'Effects', icon: '✦', hint: 'Scanlines, snow, stars, cursor trails & animation feel.' },
+  { id: 'more', label: 'Fine-Tune', icon: '⚙', hint: 'Colors, surfaces, scrollbars, fonts, tiling, cursors & CSS.' },
 ];
-const NAV_ITEMS = NAV.flatMap((group) => group.items);
+
+const BUILTIN_CURSOR_STYLES = [
+  { value: '', label: 'Default' },
+  { value: 'pointer', label: 'Pointer' },
+  { value: 'crosshair', label: 'Crosshair' },
+  { value: 'cell', label: 'Cell' },
+  { value: 'grab', label: 'Grab' },
+  { value: 'text', label: 'Text' },
+] as const;
+
+/** Map legacy or deep-linked section IDs to our 6 clean studio tabs */
+function resolveSectionTarget(raw: string): { tab: TabId; iconsBarSub?: IconsBarSub; moreSub?: MoreSub; openPywal?: boolean } {
+  switch (raw) {
+    case 'themes':
+      return { tab: 'themes' };
+    case 'wallpaper':
+    case 'desktop':
+      return { tab: 'wallpaper' };
+    case 'from-wallpaper':
+      return { tab: 'themes', openPywal: true };
+    case 'windows':
+      return { tab: 'windows' };
+    case 'icons':
+    case 'iconsBar':
+      return { tab: 'iconsBar', iconsBarSub: 'icons' };
+    case 'bar':
+      return { tab: 'iconsBar', iconsBarSub: 'bar' };
+    case 'effects':
+      return { tab: 'effects' };
+    case 'palette':
+    case 'typography':
+      return { tab: 'more', moreSub: 'colors' };
+    case 'layout':
+    case 'controls':
+      return { tab: 'more', moreSub: 'layout' };
+    case 'advanced':
+    case 'more':
+      return { tab: 'more', moreSub: 'export' };
+    default:
+      return { tab: 'themes' };
+  }
+}
+
 const TAB_STORAGE_KEY = APPEARANCE_SECTION_KEY;
 
 function initialTab(): TabId {
   try {
     const saved = localStorage.getItem(TAB_STORAGE_KEY);
-    if (saved && NAV_ITEMS.some((item) => item.id === saved)) return saved as TabId;
+    if (saved) return resolveSectionTarget(saved).tab;
   } catch {
-    // Storage unavailable: start at Themes.
+    // Ignore storage errors
   }
   return 'themes';
 }
@@ -85,216 +124,271 @@ interface ColorControlConfig {
     | 'labelColor'
   >;
   label: string;
-  hint: string;
   fallback: string;
-}
-
-interface SliderControlConfig {
-  key: keyof Pick<CustomAppearance, 'windowBorderRadius' | 'controlBorderRadius' | 'windowShadow' | 'windowOpacity'>;
-  label: string;
-  hint: string;
-  min: number;
-  max: number;
-  fallback: number;
 }
 
 interface ColorPalettePreset {
   name: string;
-  colors: Partial<Pick<CustomAppearance, 'accentColor' | 'desktopColor' | 'windowBgColor' | 'titleBarBgColor' | 'titleBarTextColor' | 'windowBorderColor' | 'buttonBgColor' | 'buttonTextColor' | 'buttonBorderColor' | 'labelColor'>>;
+  colors: Partial<
+    Pick<
+      CustomAppearance,
+      | 'accentColor'
+      | 'desktopColor'
+      | 'windowBgColor'
+      | 'titleBarBgColor'
+      | 'titleBarTextColor'
+      | 'windowBorderColor'
+      | 'buttonBgColor'
+      | 'buttonTextColor'
+      | 'buttonBorderColor'
+      | 'labelColor'
+    >
+  >;
 }
 
 const COLOR_PALETTES: ColorPalettePreset[] = [
   { name: 'Platinum', colors: { accentColor: '#000080', desktopColor: '#C0C0C0', windowBgColor: '#FFFFFF', titleBarBgColor: '#D9D9D9', titleBarTextColor: '#000000', windowBorderColor: '#000000', buttonBgColor: '#C0C0C0', buttonTextColor: '#000000', buttonBorderColor: '#000000', labelColor: '#000000' } },
-  { name: 'Dracula', colors: { accentColor: '#BD93F9', desktopColor: '#282A36', windowBgColor: '#21222C', titleBarBgColor: '#44475A', titleBarTextColor: '#F8F8F2', windowBorderColor: '#6272A4', buttonBgColor: '#44475A', buttonTextColor: '#F8F8F2', buttonBorderColor: '#6272A4', labelColor: '#F8F8F2' } },
-  { name: 'Solarized', colors: { accentColor: '#268BD2', desktopColor: '#002B36', windowBgColor: '#073642', titleBarBgColor: '#073642', titleBarTextColor: '#93A1A1', windowBorderColor: '#586E75', buttonBgColor: '#073642', buttonTextColor: '#93A1A1', buttonBorderColor: '#586E75', labelColor: '#839496' } },
-  { name: 'Rose Pine', colors: { accentColor: '#C4A7E7', desktopColor: '#191724', windowBgColor: '#1F1D2E', titleBarBgColor: '#26233A', titleBarTextColor: '#E0DEF4', windowBorderColor: '#403D52', buttonBgColor: '#26233A', buttonTextColor: '#E0DEF4', buttonBorderColor: '#403D52', labelColor: '#E0DEF4' } },
+  { name: 'Tokyo Night', colors: { accentColor: '#7AA2F7', desktopColor: '#1A1B26', windowBgColor: '#1F2335', titleBarBgColor: '#24283B', titleBarTextColor: '#C0CAF5', windowBorderColor: '#414868', buttonBgColor: '#292E42', buttonTextColor: '#C0CAF5', buttonBorderColor: '#414868', labelColor: '#C0CAF5' } },
   { name: 'Catppuccin', colors: { accentColor: '#CBA6F7', desktopColor: '#1E1E2E', windowBgColor: '#181825', titleBarBgColor: '#313244', titleBarTextColor: '#CDD6F4', windowBorderColor: '#45475A', buttonBgColor: '#313244', buttonTextColor: '#CDD6F4', buttonBorderColor: '#45475A', labelColor: '#CDD6F4' } },
-  { name: 'Cream', colors: { accentColor: '#8B7355', desktopColor: '#F5F0E8', windowBgColor: '#FFFDF8', titleBarBgColor: '#EDE6D8', titleBarTextColor: '#4A3F30', windowBorderColor: '#C4B59A', buttonBgColor: '#EDE6D8', buttonTextColor: '#4A3F30', buttonBorderColor: '#C4B59A', labelColor: '#4A3F30' } },
-  { name: 'Monochrome', colors: { accentColor: '#555555', desktopColor: '#1A1A1A', windowBgColor: '#222222', titleBarBgColor: '#333333', titleBarTextColor: '#CCCCCC', windowBorderColor: '#444444', buttonBgColor: '#333333', buttonTextColor: '#CCCCCC', buttonBorderColor: '#444444', labelColor: '#AAAAAA' } },
+  { name: 'Rose Pine', colors: { accentColor: '#C4A7E7', desktopColor: '#191724', windowBgColor: '#1F1D2E', titleBarBgColor: '#26233A', titleBarTextColor: '#E0DEF4', windowBorderColor: '#403D52', buttonBgColor: '#26233A', buttonTextColor: '#E0DEF4', buttonBorderColor: '#403D52', labelColor: '#E0DEF4' } },
+  { name: 'Gruvbox', colors: { accentColor: '#FE8019', desktopColor: '#1D2021', windowBgColor: '#282828', titleBarBgColor: '#3C3836', titleBarTextColor: '#EBDBB2', windowBorderColor: '#665C54', buttonBgColor: '#3C3836', buttonTextColor: '#EBDBB2', buttonBorderColor: '#665C54', labelColor: '#EBDBB2' } },
+  { name: 'Kanagawa', colors: { accentColor: '#7E9CD8', desktopColor: '#16161D', windowBgColor: '#1F1F28', titleBarBgColor: '#2A2A37', titleBarTextColor: '#DCD7BA', windowBorderColor: '#54546D', buttonBgColor: '#2A2A37', buttonTextColor: '#DCD7BA', buttonBorderColor: '#54546D', labelColor: '#DCD7BA' } },
+  { name: 'Everforest', colors: { accentColor: '#A7C080', desktopColor: '#272E33', windowBgColor: '#2E383C', titleBarBgColor: '#374145', titleBarTextColor: '#D3C6AA', windowBorderColor: '#4F5B58', buttonBgColor: '#374145', buttonTextColor: '#D3C6AA', buttonBorderColor: '#4F5B58', labelColor: '#D3C6AA' } },
   { name: 'Candy', colors: { accentColor: '#FF6B9D', desktopColor: '#FFF0F5', windowBgColor: '#FFFFFF', titleBarBgColor: '#FFD6E8', titleBarTextColor: '#C74B7A', windowBorderColor: '#FF9CC2', buttonBgColor: '#FFE4EE', buttonTextColor: '#C74B7A', buttonBorderColor: '#FF9CC2', labelColor: '#8B3A62' } },
+  { name: 'Cream', colors: { accentColor: '#8B7355', desktopColor: '#F5F0E8', windowBgColor: '#FFFDF8', titleBarBgColor: '#EDE6D8', titleBarTextColor: '#4A3F30', windowBorderColor: '#C4B59A', buttonBgColor: '#EDE6D8', buttonTextColor: '#4A3F30', buttonBorderColor: '#C4B59A', labelColor: '#4A3F30' } },
+  { name: 'Synthwave', colors: { accentColor: '#FF7EDB', desktopColor: '#19132B', windowBgColor: '#241B3B', titleBarBgColor: '#34294F', titleBarTextColor: '#FDE8FF', windowBorderColor: '#72F1B8', buttonBgColor: '#34294F', buttonTextColor: '#72F1B8', buttonBorderColor: '#FF7EDB', labelColor: '#FDE8FF' } },
 ];
 
-const PALETTE_CONTROLS: ColorControlConfig[] = [
-  { key: 'accentColor', label: 'Accent', hint: 'Selections, active states, highlights', fallback: '#000080' },
-  { key: 'desktopColor', label: 'Desktop', hint: 'Main desktop fill under wallpaper and icons', fallback: '#C0C0C0' },
-  { key: 'windowBgColor', label: 'Window Surface', hint: 'Window content backgrounds', fallback: '#FFFFFF' },
-  { key: 'labelColor', label: 'Labels', hint: 'Desktop item labels and similar metadata text', fallback: '#000000' },
+const WINDOW_COLOR_ROWS: ColorControlConfig[] = [
+  { key: 'windowBgColor', label: 'Window Fill', fallback: '#FFFFFF' },
+  { key: 'titleBarBgColor', label: 'Title Bar', fallback: '#D9D9D9' },
+  { key: 'titleBarTextColor', label: 'Title Text', fallback: '#000000' },
+  { key: 'windowBorderColor', label: 'Border', fallback: '#000000' },
 ];
 
-const WINDOW_CONTROLS: ColorControlConfig[] = [
-  { key: 'titleBarBgColor', label: 'Title Bar', hint: 'Window title strip color', fallback: '#C0C0C0' },
-  { key: 'titleBarTextColor', label: 'Title Text', hint: 'Window title text color', fallback: '#000000' },
-  { key: 'windowBorderColor', label: 'Window Border', hint: 'Window outline and frame color', fallback: '#000000' },
+const ALL_FINE_COLOR_ROWS: ColorControlConfig[] = [
+  { key: 'accentColor', label: 'Accent', fallback: '#3B82F6' },
+  { key: 'desktopColor', label: 'Desktop', fallback: '#C0C0C0' },
+  { key: 'labelColor', label: 'Icon Labels', fallback: '#000000' },
+  { key: 'buttonBgColor', label: 'Button Fill', fallback: '#E5E7EB' },
+  { key: 'buttonTextColor', label: 'Button Text', fallback: '#111827' },
+  { key: 'buttonBorderColor', label: 'Button Border', fallback: '#9CA3AF' },
 ];
 
-const BUTTON_CONTROLS: ColorControlConfig[] = [
-  { key: 'buttonBgColor', label: 'Button Fill', hint: 'Buttons, inputs, selects, and controls', fallback: '#C0C0C0' },
-  { key: 'buttonTextColor', label: 'Button Text', hint: 'Button and control label color', fallback: '#000000' },
-  { key: 'buttonBorderColor', label: 'Button Border', hint: 'Button and control stroke color', fallback: '#000000' },
-];
+interface FontSlotConfig {
+  key: keyof Pick<CustomAppearance, 'systemFont' | 'bodyFont' | 'monoFont'>;
+  label: string;
+  defaultId: string;
+  categories: string[];
+}
 
-const SHAPE_CONTROLS: SliderControlConfig[] = [
-  { key: 'windowBorderRadius', label: 'Window Radius', hint: 'Outer rounding of windows', min: 0, max: 24, fallback: 0 },
-  { key: 'controlBorderRadius', label: 'Control Radius', hint: 'Buttons, fields, and window controls', min: 0, max: 24, fallback: 3 },
-  { key: 'windowShadow', label: 'Window Shadow', hint: 'Depth and shadow softness', min: 0, max: 32, fallback: 2 },
-  { key: 'windowOpacity', label: 'Window Opacity', hint: 'Transparency of window content (hover restores full)', min: 30, max: 100, fallback: 100 },
+const FONT_SLOTS: FontSlotConfig[] = [
+  { key: 'systemFont', label: 'UI & Titles', defaultId: 'chicago', categories: ['system', 'pixel', 'modern'] },
+  { key: 'bodyFont', label: 'Body & Labels', defaultId: 'geneva', categories: ['system', 'pixel', 'modern'] },
+  { key: 'monoFont', label: 'Code & Mono', defaultId: 'monaco', categories: ['system', 'pixel', 'mono'] },
 ];
 
 function isHexColor(value: string): boolean {
   return /^#[0-9A-Fa-f]{6}$/.test(value);
 }
 
-function titleCaseBoolean(value: boolean | undefined): string {
-  return value ? 'Enabled' : 'Disabled';
-}
-
-interface ColorFieldProps {
+/**
+ * Compact, single-row studio color control — replaces bulky 95px tall boxes.
+ */
+function CompactColorRow({
+  control,
+  appearance,
+  updateAppearance,
+}: {
   control: ColorControlConfig;
   appearance: CustomAppearance;
   updateAppearance: (updates: Partial<CustomAppearance>) => void;
-}
-
-function ColorField({ control, appearance, updateAppearance }: ColorFieldProps) {
+}) {
   const value = (appearance[control.key] as string | undefined) ?? control.fallback;
-  const [draftValue, setDraftValue] = useState(value);
+  const [draft, setDraft] = useState(value);
   const isHex = isHexColor(value);
 
   useEffect(() => {
-    setDraftValue(value);
+    setDraft(value);
   }, [value]);
 
   return (
-    <div className={styles.controlCard}>
-      <div className={styles.controlHeader}>
-        <div>
-          <div className={styles.controlLabel}>{control.label}</div>
-          <div className={styles.controlHint}>{control.hint}</div>
-        </div>
+    <div className={styles.compactColorRow}>
+      {isHex ? (
+        <label className={styles.colorDotWrap} title={`Pick ${control.label} color`}>
+          <input
+            type="color"
+            className={styles.nativeColorInput}
+            value={value}
+            onChange={(e) => updateAppearance({ [control.key]: e.target.value })}
+          />
+          <span className={styles.colorDot} style={{ backgroundColor: value }} />
+        </label>
+      ) : (
+        <span className={styles.colorDot} style={{ background: value }} title={value} />
+      )}
+      <span className={styles.colorRowLabel}>{control.label}</span>
+      <input
+        type="text"
+        className={styles.colorRowInput}
+        value={isHex ? draft : 'Gradient / CSS'}
+        spellCheck={false}
+        aria-label={`${control.label} color value`}
+        onChange={(e) => setDraft(e.target.value)}
+        onFocus={() => {
+          if (!isHex) setDraft(value);
+        }}
+        onBlur={(e) => {
+          const v = e.target.value.trim();
+          if (!v) {
+            updateAppearance({ [control.key]: undefined });
+            setDraft(control.fallback);
+          } else if (v !== 'Gradient / CSS' && (isHexColor(v) || v.length > 3)) {
+            updateAppearance({ [control.key]: v });
+            setDraft(v);
+          } else {
+            setDraft(value);
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+        }}
+      />
+      {appearance[control.key] !== undefined && (
         <button
-          className={styles.clearButton}
-          onClick={() => updateAppearance({ [control.key]: undefined })}
           type="button"
+          className={styles.iconResetBtn}
+          title={`Reset ${control.label}`}
+          onClick={() => updateAppearance({ [control.key]: undefined })}
         >
-          Reset
+          ↺
         </button>
-      </div>
-
-      <div className={styles.colorFieldRow}>
-        {isHex ? (
-          <label className={styles.colorSwatchLabel}>
-            <input
-              className={styles.nativeColorInput}
-              type="color"
-              value={value}
-              onChange={(e) => updateAppearance({ [control.key]: e.target.value })}
-            />
-            <span className={styles.colorSwatch} style={{ backgroundColor: value }} />
-          </label>
-        ) : (
-          <span className={styles.colorSwatch} style={{ background: value }} />
-        )}
-
-        <input
-          className={styles.hexInput}
-          type="text"
-          value={draftValue}
-          placeholder="hex, rgb(), or gradient"
-          onChange={(e) => setDraftValue(e.target.value)}
-          onBlur={(e) => {
-            const v = e.target.value.trim();
-            if (!v) {
-              updateAppearance({ [control.key]: undefined });
-              setDraftValue(control.fallback);
-            } else if (isHexColor(v)) {
-              updateAppearance({ [control.key]: v });
-              setDraftValue(v);
-            } else if (v.length > 3) {
-              // Accept any non-trivial CSS value (gradient, rgb, etc.)
-              updateAppearance({ [control.key]: v });
-              setDraftValue(v);
-            } else {
-              setDraftValue(value);
-            }
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              (e.target as HTMLInputElement).blur();
-            }
-          }}
-          spellCheck={false}
-        />
-      </div>
-      {!isHex && value !== control.fallback && (
-        <div className={styles.fontPreview} style={{ background: value, height: 24, padding: 0 }} />
       )}
     </div>
   );
 }
 
-interface SliderFieldProps {
-  control: SliderControlConfig;
-  appearance: CustomAppearance;
-  updateAppearance: (updates: Partial<CustomAppearance>) => void;
-}
+function TokenColorRow({
+  label,
+  value,
+  fallback,
+  onChange,
+  onReset,
+}: {
+  label: string;
+  value: string | undefined;
+  fallback: string;
+  onChange: (next: string) => void;
+  onReset: () => void;
+}) {
+  const effective = value && value.trim() ? value : fallback;
+  const [draft, setDraft] = useState(effective);
+  const isHex = isHexColor(effective);
 
-function SliderField({ control, appearance, updateAppearance }: SliderFieldProps) {
-  const value = (appearance[control.key] as number | undefined) ?? control.fallback;
-  const unit = control.key === 'windowOpacity' ? '%' : 'px';
+  useEffect(() => {
+    setDraft(effective);
+  }, [effective]);
 
   return (
-    <div className={styles.controlCard}>
-      <div className={styles.controlHeader}>
-        <div>
-          <div className={styles.controlLabel}>{control.label}</div>
-          <div className={styles.controlHint}>{control.hint}</div>
-        </div>
-        <div className={styles.sliderValue}>{value}{unit}</div>
-      </div>
-
+    <div className={styles.compactColorRow}>
+      {isHex ? (
+        <label className={styles.colorDotWrap} title={`Pick ${label} color`}>
+          <input
+            type="color"
+            className={styles.nativeColorInput}
+            value={effective}
+            onChange={(e) => onChange(e.target.value)}
+          />
+          <span className={styles.colorDot} style={{ backgroundColor: effective }} />
+        </label>
+      ) : (
+        <span className={styles.colorDot} style={{ background: effective }} title={effective} />
+      )}
+      <span className={styles.colorRowLabel}>{label}</span>
       <input
-        className={styles.slider}
+        type="text"
+        className={styles.colorRowInput}
+        value={value ? (isHex ? draft : 'CSS') : 'Auto'}
+        spellCheck={false}
+        aria-label={`${label} color value`}
+        onChange={(e) => setDraft(e.target.value)}
+        onFocus={() => setDraft(value ?? '')}
+        onBlur={(e) => {
+          const v = e.target.value.trim();
+          if (!v || v === 'Auto') {
+            onReset();
+          } else if (v !== 'CSS') {
+            onChange(v);
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+        }}
+      />
+      {Boolean(value && value.trim()) && (
+        <button
+          type="button"
+          className={styles.iconResetBtn}
+          title={`Reset ${label}`}
+          onClick={onReset}
+        >
+          ↺
+        </button>
+      )}
+    </div>
+  );
+}
+
+function CompactSlider({
+  label,
+  value,
+  min,
+  max,
+  step = 1,
+  unit = 'px',
+  displayValue,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  unit?: string;
+  displayValue?: string;
+  onChange: (next: number) => void;
+}) {
+  return (
+    <div className={styles.sliderRow}>
+      <div className={styles.sliderTop}>
+        <span className={styles.sliderLabel}>{label}</span>
+        <span className={styles.sliderVal}>
+          {displayValue ?? `${value}${unit}`}
+        </span>
+      </div>
+      <input
         type="range"
-        min={control.min}
-        max={control.max}
+        className={styles.slider}
+        min={min}
+        max={max}
+        step={step}
         value={value}
-        onChange={(e) => updateAppearance({ [control.key]: Number(e.target.value) })}
+        onChange={(e) => onChange(Number(e.target.value))}
       />
     </div>
   );
 }
 
-interface FontSlotConfig {
-  key: keyof Pick<CustomAppearance, 'systemFont' | 'bodyFont' | 'monoFont'>;
-  label: string;
-  hint: string;
-  defaultId: string;
-  /** Font categories to show in the picker for this slot */
-  categories: string[];
-}
-
-const FONT_SLOTS: FontSlotConfig[] = [
-  { key: 'systemFont', label: 'System Font', hint: 'Titles, menus, and window chrome', defaultId: 'chicago', categories: ['system', 'pixel', 'modern'] },
-  { key: 'bodyFont', label: 'Body Font', hint: 'Labels, content, and descriptive text', defaultId: 'geneva', categories: ['system', 'pixel', 'modern'] },
-  { key: 'monoFont', label: 'Mono Font', hint: 'Code, hex values, and fixed-width text', defaultId: 'monaco', categories: ['system', 'pixel', 'mono'] },
-];
-
-const CATEGORY_LABELS: Record<string, string> = {
-  system: 'System',
-  pixel: 'Pixel',
-  modern: 'Modern',
-  mono: 'Monospace',
-};
-
-interface FontFieldProps {
+function CompactFontPicker({
+  slot,
+  appearance,
+  updateAppearance,
+}: {
   slot: FontSlotConfig;
   appearance: CustomAppearance;
   updateAppearance: (updates: Partial<CustomAppearance>) => void;
-}
-
-function FontField({ slot, appearance, updateAppearance }: FontFieldProps) {
+}) {
   const currentId = (appearance[slot.key] as string | undefined) ?? slot.defaultId;
-
-  // Filter catalog to this slot's categories
   const options: Array<{ id: string; entry: FontEntry }> = [];
   for (const [id, entry] of Object.entries(FONT_CATALOG)) {
     if (slot.categories.includes(entry.category)) {
@@ -302,345 +396,25 @@ function FontField({ slot, appearance, updateAppearance }: FontFieldProps) {
     }
   }
 
-  // Group by category
-  const grouped = new Map<string, Array<{ id: string; entry: FontEntry }>>();
-  for (const opt of options) {
-    const cat = opt.entry.category;
-    if (!grouped.has(cat)) grouped.set(cat, []);
-    grouped.get(cat)!.push(opt);
-  }
-
   return (
-    <div className={styles.controlCard}>
-      <div className={styles.controlHeader}>
-        <div>
-          <div className={styles.controlLabel}>{slot.label}</div>
-          <div className={styles.controlHint}>{slot.hint}</div>
-        </div>
-        <button
-          className={styles.clearButton}
-          onClick={() => updateAppearance({ [slot.key]: undefined })}
-          type="button"
-        >
-          Reset
-        </button>
-      </div>
-
-      <div className={styles.fontPickerGrid}>
-        {[...grouped.entries()].map(([category, fonts]) => (
-          <div key={category} className={styles.fontCategory}>
-            <div className={styles.fontCategoryLabel}>{CATEGORY_LABELS[category] ?? category}</div>
-            {fonts.map(({ id, entry }) => (
-              <button
-                key={id}
-                type="button"
-                className={`${styles.fontOption} ${currentId === id ? styles.fontOptionActive : ''}`}
-                style={{ fontFamily: entry.family }}
-                onClick={() => updateAppearance({ [slot.key]: id })}
-              >
-                {entry.label}
-              </button>
-            ))}
-          </div>
-        ))}
-      </div>
-
-      <div
-        className={styles.fontPreview}
+    <div className={styles.fontRow}>
+      <span className={styles.fontRowLabel}>{slot.label}</span>
+      <select
+        className={styles.fontSelect}
+        value={currentId}
         style={{ fontFamily: resolveFontFamily(currentId, slot.defaultId) }}
+        onChange={(e) => updateAppearance({ [slot.key]: e.target.value })}
       >
-        The quick brown fox jumps over the lazy dog. 0123456789
-      </div>
+        {options.map(({ id, entry }) => (
+          <option key={id} value={id}>
+            {entry.label}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }
 
-/**
- * Generic token field that renders new (non-legacy) tokens from the schema.
- * Supports: color, cssColor, number.
- */
-interface TokenFieldProps {
-  token: TokenDefinition;
-  appearance: CustomAppearance;
-  updateAppearance: (updates: Partial<CustomAppearance>) => void;
-}
-
-function TokenColorField({
-  token,
-  value,
-  handleChange,
-}: {
-  token: TokenDefinition;
-  value: string | undefined;
-  handleChange: (newValue: string | number | boolean | undefined) => void;
-}) {
-  const strValue = value ?? '';
-  const [draftValue, setDraftValue] = useState(strValue);
-
-  useEffect(() => {
-    setDraftValue(strValue);
-  }, [strValue]);
-
-  return (
-    <div className={styles.controlCard}>
-      <div className={styles.controlHeader}>
-        <div>
-          <div className={styles.controlLabel}>{token.label}</div>
-          <div className={styles.controlHint}>{token.hint}</div>
-        </div>
-        <button
-          className={styles.clearButton}
-          onClick={() => handleChange(undefined)}
-          type="button"
-        >
-          Reset
-        </button>
-      </div>
-      <div className={styles.colorFieldRow}>
-        <label className={styles.colorSwatchLabel}>
-          <input
-            className={styles.nativeColorInput}
-            type="color"
-            value={strValue || '#000000'}
-            onChange={(e) => handleChange(e.target.value)}
-          />
-          <span className={styles.colorSwatch} style={{ backgroundColor: strValue || 'transparent' }} />
-        </label>
-        <input
-          className={styles.hexInput}
-          type="text"
-          value={draftValue}
-          placeholder={String(token.defaultValue) || 'inherit'}
-          onChange={(e) => setDraftValue(e.target.value)}
-          onBlur={(e) => {
-            const nextValue = e.target.value.trim();
-            if (!nextValue) {
-              handleChange(undefined);
-            } else if (/^#[0-9A-Fa-f]{6}$/.test(nextValue)) {
-              handleChange(nextValue);
-            } else {
-              setDraftValue(strValue);
-            }
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-          }}
-          spellCheck={false}
-          maxLength={7}
-        />
-      </div>
-    </div>
-  );
-}
-
-function TokenField({ token, appearance, updateAppearance }: TokenFieldProps) {
-  const value = getTokenValue(token.path, appearance);
-  const handleChange = (newValue: string | number | boolean | undefined) => {
-    updateAppearance(buildTokenUpdate(token.path, newValue, appearance));
-  };
-
-  if (token.valueType === 'select' && token.options) {
-    const selectedValue = String(value ?? token.defaultValue);
-    return (
-      <div className={styles.controlCard}>
-        <div className={styles.controlHeader}>
-          <div>
-            <div className={styles.controlLabel}>{token.label}</div>
-            <div className={styles.controlHint}>{token.hint}</div>
-          </div>
-          <button
-            className={styles.clearButton}
-            onClick={() => handleChange(undefined)}
-            type="button"
-          >
-            Reset
-          </button>
-        </div>
-        <select
-          className={styles.selectInput}
-          value={selectedValue}
-          onChange={(e) => handleChange(e.target.value)}
-        >
-          {token.options.map((option) => (
-            <option key={option.value} value={option.value}>{option.label}</option>
-          ))}
-        </select>
-      </div>
-    );
-  }
-
-  if (token.valueType === 'text') {
-    const textValue = String(value ?? '');
-    return (
-      <div className={styles.controlCard}>
-        <div className={styles.controlHeader}>
-          <div>
-            <div className={styles.controlLabel}>{token.label}</div>
-            <div className={styles.controlHint}>{token.hint}</div>
-          </div>
-          <button
-            className={styles.clearButton}
-            onClick={() => handleChange(undefined)}
-            type="button"
-          >
-            Reset
-          </button>
-        </div>
-        <input
-          className={styles.textInput}
-          type="text"
-          value={textValue}
-          placeholder={String(token.defaultValue)}
-          onChange={(e) => handleChange(e.target.value || undefined)}
-          spellCheck={false}
-        />
-      </div>
-    );
-  }
-
-  if (token.valueType === 'number' && token.numberConstraints) {
-    const numValue = (value as number | undefined) ?? (token.defaultValue as number);
-    const { min, max, unit } = token.numberConstraints;
-    return (
-      <div className={styles.controlCard}>
-        <div className={styles.controlHeader}>
-          <div>
-            <div className={styles.controlLabel}>{token.label}</div>
-            <div className={styles.controlHint}>{token.hint}</div>
-          </div>
-          <div className={styles.sliderValue}>{numValue}{unit}</div>
-        </div>
-        <input
-          className={styles.slider}
-          type="range"
-          min={min}
-          max={max}
-          step={token.numberConstraints.step ?? 1}
-          value={numValue}
-          onChange={(e) => handleChange(Number(e.target.value))}
-        />
-      </div>
-    );
-  }
-
-  if (token.valueType === 'color') {
-    return <TokenColorField token={token} value={value as string | undefined} handleChange={handleChange} />;
-  }
-
-  if (token.valueType === 'cssColor') {
-    const strValue = (value as string | undefined) ?? '';
-    const isHexValue = /^#[0-9A-Fa-f]{6}$/.test(strValue);
-    return (
-      <div className={styles.controlCard}>
-        <div className={styles.controlHeader}>
-          <div>
-            <div className={styles.controlLabel}>{token.label}</div>
-            <div className={styles.controlHint}>{token.hint}</div>
-          </div>
-          <button
-            className={styles.clearButton}
-            onClick={() => handleChange(undefined)}
-            type="button"
-          >
-            Reset
-          </button>
-        </div>
-        <div className={styles.colorFieldRow}>
-          {isHexValue || !strValue ? (
-            <label className={styles.colorSwatchLabel}>
-              <input
-                className={styles.nativeColorInput}
-                type="color"
-                value={strValue || '#000000'}
-                onChange={(e) => handleChange(e.target.value)}
-              />
-              <span className={styles.colorSwatch} style={{ backgroundColor: strValue || 'transparent' }} />
-            </label>
-          ) : (
-            <span className={styles.colorSwatch} style={{ background: strValue }} />
-          )}
-          <input
-            className={styles.hexInput}
-            type="text"
-            value={strValue}
-            placeholder={String(token.defaultValue) || 'color, gradient, or CSS value'}
-            onChange={(e) => handleChange(e.target.value || undefined)}
-            spellCheck={false}
-          />
-        </div>
-        {strValue && !isHexValue && (
-          <div className={styles.fontPreview} style={{ background: strValue, height: 24, padding: 0 }} />
-        )}
-      </div>
-    );
-  }
-
-  if (token.valueType === 'boolean') {
-    const boolValue = (value as boolean | undefined) ?? (token.defaultValue as boolean);
-    return (
-      <div className={styles.controlCard}>
-        <div className={styles.controlHeader}>
-          <div>
-            <div className={styles.controlLabel}>{token.label}</div>
-            <div className={styles.controlHint}>{token.hint}</div>
-          </div>
-          <div className={styles.sliderValue}>{boolValue ? 'On' : 'Off'}</div>
-        </div>
-        <label className={styles.toggleRow}>
-          <input
-            type="checkbox"
-            checked={boolValue}
-            onChange={(e) => handleChange(e.target.checked)}
-          />
-          <span>{boolValue ? 'Enabled' : 'Disabled'}</span>
-        </label>
-      </div>
-    );
-  }
-
-  return null;
-}
-
-/**
- * Renders a group of tokens from the schema for a given tab.
- * Skips tokens that have legacy profileKeys (those are rendered by hardcoded controls).
- */
-function TokenGroupSection({ tab, appearance, updateAppearance }: {
-  tab: TokenDefinition['tab'];
-  appearance: CustomAppearance;
-  updateAppearance: (updates: Partial<CustomAppearance>) => void;
-}) {
-  const tokens = getTokensByTab(tab).filter((t) => t.profileKey === null);
-  if (tokens.length === 0) return null;
-
-  const groups = groupTokensByGroup(tokens);
-
-  return (
-    <>
-      {[...groups.entries()].map(([group, groupTokens]) => (
-        <div key={group} className={styles.sectionStack} style={{ marginTop: 16 }}>
-          {group !== '_default' && (
-            <div className={styles.sectionIntro}>
-              <div className={styles.sectionTitle}>{group}</div>
-            </div>
-          )}
-          <div className={styles.grid}>
-            {groupTokens.map((token) => (
-              <TokenField
-                key={token.path}
-                token={token}
-                appearance={appearance}
-                updateAppearance={updateAppearance}
-              />
-            ))}
-          </div>
-        </div>
-      ))}
-    </>
-  );
-}
-
-/** Parse and validate an imported theme file (legacy JSON format) */
 function parseThemeFile(text: string): CustomAppearance | null {
   try {
     const obj = JSON.parse(text);
@@ -648,15 +422,11 @@ function parseThemeFile(text: string): CustomAppearance | null {
     const result: Record<string, unknown> = {};
     for (const key of APPEARANCE_PROFILE_KEYS) {
       if (key === 'customCSS') continue;
-      if (obj[key] !== undefined) {
-        result[key] = obj[key];
-      }
+      if (obj[key] !== undefined) result[key] = obj[key];
     }
-    // Import extended design tokens
     if (obj.designTokens && typeof obj.designTokens === 'object') {
       result.designTokens = obj.designTokens;
     }
-    // Import variant selections
     if (obj.variants && typeof obj.variants === 'object') {
       result.variants = obj.variants;
     }
@@ -701,75 +471,228 @@ function installAppearanceGuards() {
 }
 
 export function AppearancePanel() {
-  const appearance = useAppearanceStore((state) => state.appearance);
-  const updateAppearance = useAppearanceStore((state) => state.updateAppearance);
-  const setFontSmoothing = useAppearanceStore((state) => state.setFontSmoothing);
-  const resetAppearance = useAppearanceStore((state) => state.resetAppearance);
-  const discardChanges = useAppearanceStore((state) => state.discardChanges);
-  const saveAppearance = useAppearanceStore((state) => state.saveAppearance);
-  const isLoading = useAppearanceStore((state) => state.isLoading);
-  const hasUnsavedChanges = useAppearanceStore((state) => state.hasUnsavedChanges);
+  const {
+    appearance,
+    updateAppearance,
+    setFontSmoothing,
+    resetAppearance,
+    undoAppearance,
+    redoAppearance,
+    canUndo,
+    canRedo,
+    discardChanges,
+    saveAppearance,
+    isLoading,
+    hasUnsavedChanges,
+  } = useAppearanceStore();
 
   // Unsaved preview: leaving the page or closing this window asks first.
   useEffect(installAppearanceGuards, []);
 
+  const [harmonySeed, setHarmonySeed] = useState<string>(
+    isHexColor(appearance.accentColor ?? '') ? (appearance.accentColor as string) : '#7AA2F7'
+  );
   const [activeTab, setActiveTabState] = useState<TabId>(initialTab);
+  const [iconsBarSub, setIconsBarSub] = useState<IconsBarSub>('icons');
+  const [moreSub, setMoreSub] = useState<MoreSub>('colors');
+  const [showWallpaperMatch, setShowWallpaperMatch] = useState(false);
+  const [showDesktopText, setShowDesktopText] = useState(false);
+  const [preserveFlair, setPreserveFlair] = useState(true);
+  const [isDocked, setIsDocked] = useState(false);
+  const preDockRectRef = useRef<{ position: { x: number; y: number }; size: { width: number; height: number } } | null>(null);
+
+  const toggleDockedDrawer = useCallback(() => {
+    const store = useWindowStore.getState();
+    const win = store.windows.find((w) => w.contentType === 'appearance');
+    if (!win) return;
+    if (!isDocked) {
+      preDockRectRef.current = { position: { ...win.position }, size: { ...win.size } };
+      const drawerWidth = Math.min(372, Math.max(310, Math.round(window.innerWidth * 0.3)));
+      const menuH = getMenuBarHeight();
+      const drawerHeight = Math.max(420, window.innerHeight - menuH - 68);
+      store.setWindowGeometries({
+        [win.id]: {
+          position: { x: Math.max(8, window.innerWidth - drawerWidth - 10), y: 8 },
+          size: { width: drawerWidth, height: drawerHeight },
+        },
+      });
+      setIsDocked(true);
+    } else {
+      const prev = preDockRectRef.current ?? {
+        position: { x: 100, y: 40 },
+        size: { width: 780, height: 640 },
+      };
+      store.setWindowGeometries({ [win.id]: prev });
+      setIsDocked(false);
+    }
+  }, [isDocked]);
+
   const setActiveTab = useCallback((tab: TabId) => {
     setActiveTabState(tab);
-    try { localStorage.setItem(TAB_STORAGE_KEY, tab); } catch { /* per-viewer convenience only */ }
+    try {
+      localStorage.setItem(TAB_STORAGE_KEY, tab);
+    } catch {
+      // ignore
+    }
   }, []);
-  const activeNav = NAV_ITEMS.find((item) => item.id === activeTab) ?? NAV_ITEMS[0];
+
+  const activeNav = NAV_TABS.find((t) => t.id === activeTab) ?? NAV_TABS[0];
   const openWindow = useWindowStore((state) => state.openWindow);
-  const navRef = useRef<HTMLElement>(null);
-  const [navQuery, setNavQuery] = useState('');
-  const query = navQuery.trim().toLowerCase();
-  const navMatches = query
-    ? NAV_ITEMS.filter((item) => `${item.label} ${item.hint} ${item.keywords}`.toLowerCase().includes(query))
-    : null;
-  // Deep links (Special → Wallpaper..., desktop "Change Wallpaper") switch an open panel.
+
+  // Handle deep-links (Special -> Wallpaper..., MenuBar shortcuts, etc.)
   useEffect(() => {
     const onSection = (event: Event) => {
-      const section = (event as CustomEvent<string>).detail;
-      if (NAV_ITEMS.some((item) => item.id === section)) setActiveTabState(section as TabId);
+      const raw = (event as CustomEvent<string>).detail;
+      const target = resolveSectionTarget(raw);
+      setActiveTabState(target.tab);
+      if (target.iconsBarSub) setIconsBarSub(target.iconsBarSub);
+      if (target.moreSub) setMoreSub(target.moreSub);
+      if (target.openPywal) setShowWallpaperMatch(true);
     };
     window.addEventListener(APPEARANCE_SECTION_EVENT, onSection);
     return () => window.removeEventListener(APPEARANCE_SECTION_EVENT, onSection);
   }, []);
-  // Keep the chosen section visible (the nav scrolls sideways in narrow windows).
-  useEffect(() => {
-    const current = navRef.current?.querySelector('[aria-current="page"]') as HTMLElement | null;
-    current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [activeTab]);
+
   const openCSSEditor = useCallback(() => {
-    openWindow({ id: 'css-editor', title: 'Custom CSS', position: { x: 80, y: 50 }, size: { width: 520, height: 500 }, minimized: false, maximized: false, contentType: 'css-editor' });
+    openWindow({
+      id: 'css-editor',
+      title: 'Custom CSS',
+      position: { x: 80, y: 50 },
+      size: { width: 520, height: 500 },
+      minimized: false,
+      maximized: false,
+      contentType: 'css-editor',
+    });
   }, [openWindow]);
+
   const openFetchCard = useCallback(() => {
-    openWindow({ id: 'fetch', title: 'About This Desktop', position: { x: 180, y: 90 }, size: { width: 560, height: 390 }, minimized: false, maximized: false, contentType: 'fetch' });
+    openWindow({
+      id: 'about-desktop-fetch',
+      title: 'About This Desktop',
+      position: { x: 140, y: 90 },
+      size: { width: 420, height: 290 },
+      minimized: false,
+      maximized: false,
+      contentType: 'fetch',
+    });
   }, [openWindow]);
-  const selectedThemeId = THEME_PRESETS.find((preset) => appearanceMatchesPreset(appearance, preset.appearance))?.id ?? null;
+
+  const selectedThemeId =
+    THEME_PRESETS.find((preset) => appearanceMatchesPreset(appearance, preset.appearance))?.id ?? null;
+
   const importInputRef = useRef<HTMLInputElement>(null);
   const wallpaperInputRef = useRef<HTMLInputElement>(null);
-
-  // Wallpaper state (moved from Preferences Desktop tab)
-  const { profile, setWallpaper } = useAuthStore();
+  const { profile, setWallpaper, setWallpaperMode } = useAuthStore();
   const currentWallpaper = profile?.wallpaper || 'default';
+  const currentWallpaperMode = profile?.wallpaperMode || 'cover';
   const isCustomWallpaper = currentWallpaper.startsWith('custom:');
+
+  const tokens = appearance.designTokens ?? {};
+  const currentTileSize = Number(tokens['desktop.wallpaper.tileSize']) || 0;
+  const wallpaperBlur = Number(tokens['desktop.wallpaper.blur']) || 0;
+  const wallpaperDim = Number(tokens['desktop.wallpaper.dim']) || 0;
+  const backdropBlur = Number(tokens['window.backdropBlur']) || 0;
+  const topRadius = typeof tokens['window.border.topRadius'] === 'number' ? tokens['window.border.topRadius'] : -1;
+  const bottomRadius = typeof tokens['window.border.bottomRadius'] === 'number' ? tokens['window.border.bottomRadius'] : -1;
+  const scrollbarWidth = typeof tokens['scrollbar.width'] === 'number' ? tokens['scrollbar.width'] : 16;
+  const cursorStyle = typeof tokens['cursor.style'] === 'string' ? tokens['cursor.style'] : '';
+  const hasBottomRightSticker =
+    typeof tokens['window.sticker'] === 'string' &&
+    tokens['window.sticker'].trim().length > 0 &&
+    (tokens['window.sticker.position'] === undefined || tokens['window.sticker.position'] === 'bottom-right');
+  const conky = conkyFromTokens(tokens);
+
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const applyThemePreset = useCallback((presetAppearance: CustomAppearance) => {
-    const clearedAppearance: Partial<CustomAppearance> = {
-      designTokens: undefined,
-      variants: undefined,
-    };
-    for (const key of APPEARANCE_PROFILE_KEYS) {
-      clearedAppearance[key] = undefined;
-    }
-    updateAppearance({ ...clearedAppearance, ...presetAppearance });
-  }, [updateAppearance]);
+  const setTokenValue = useCallback(
+    (path: string, value: string | number | boolean) => {
+      updateAppearance(buildTokenUpdate(path, value, appearance));
+    },
+    [appearance, updateAppearance]
+  );
 
-  // Cursor assets state
+  const setRawTokens = useCallback(
+    (values: Record<string, string | number | boolean>) => {
+      const current = useAppearanceStore.getState().appearance.designTokens ?? {};
+      updateAppearance({ designTokens: { ...current, ...values } });
+    },
+    [updateAppearance]
+  );
+
+  const applyThemePreset = useCallback(
+    (presetAppearance: CustomAppearance) => {
+      const clearedAppearance: Partial<CustomAppearance> = {
+        designTokens: undefined,
+        variants: undefined,
+      };
+      for (const key of APPEARANCE_PROFILE_KEYS) {
+        clearedAppearance[key] = undefined;
+      }
+      const preservedPrefixes = [
+        'layout.',
+        'bar.',
+        'conky.',
+        'rice.',
+        'cursor.',
+        ...(preserveFlair ? ['effects.', 'window.sticker', 'window.frame.'] : []),
+      ];
+      const preservedExactKeys = new Set([
+        'icon.size',
+        'icon.labelSize',
+        'icon.selectedStyle',
+        ...(preserveFlair
+          ? [
+              'window.titleBar.motif',
+              'icon.pack',
+              'icon.tint',
+              'icon.trashEmpty',
+              'icon.trashFull',
+              'menuBar.centerText',
+              'menuBar.brandIcon',
+              'menuBar.rightIcon',
+            ]
+          : []),
+      ]);
+      const currentTokens = useAppearanceStore.getState().appearance.designTokens || {};
+      const preservedTokens: Record<string, string | number | boolean> = {};
+      for (const [k, v] of Object.entries(currentTokens)) {
+        if (preservedPrefixes.some((p) => k.startsWith(p)) || preservedExactKeys.has(k)) {
+          preservedTokens[k] = v;
+        }
+      }
+      const mergedTokens = {
+        ...preservedTokens,
+        ...(presetAppearance.designTokens || {}),
+      };
+      updateAppearance({
+        ...clearedAppearance,
+        ...presetAppearance,
+        designTokens: Object.keys(mergedTokens).length > 0 ? mergedTokens : undefined,
+      });
+      setFeedback(null);
+    },
+    [preserveFlair, updateAppearance]
+  );
+
+  const handleApplyHarmony = useCallback(
+    (seed: string, mood: HarmonyMood) => {
+      const generated = generateHarmonizedAppearance(seed, mood);
+      applyThemePreset(generated);
+      setFeedback(`Generated ${mood} look from ${seed.toUpperCase()}.`);
+    },
+    [applyThemePreset]
+  );
+
+  const handleSurpriseMe = useCallback(() => {
+    const { appearance: next, seedHex, mood } = generateSurpriseAppearance();
+    setHarmonySeed(seedHex);
+    applyThemePreset(next);
+    setFeedback(`Rolled a fresh ${mood} theme. Press ↶ to undo.`);
+  }, [applyThemePreset]);
+
+  // Cursors loaded lazily when opening Layout & Cursors
   const [cursorAssets, setCursorAssets] = useState<CursorAsset[]>([]);
   const loadCursorAssets = useCallback(() => {
     if (isApiConfigured) {
@@ -778,90 +701,87 @@ export function AppearancePanel() {
   }, []);
 
   useEffect(() => {
-    if (activeTab === 'controls') {
+    if (activeTab === 'more' && moreSub === 'layout') {
       loadCursorAssets();
     }
-  }, [activeTab, loadCursorAssets]);
+  }, [activeTab, moreSub, loadCursorAssets]);
+
+  const SOLID_WALLPAPER_COLORS: Partial<Record<WallpaperId, string>> = {
+    navy: '#336699',
+    teal: '#339999',
+    purple: '#996699',
+    forest: '#336633',
+  };
 
   const handleSelectWallpaper = useCallback(
-    async (id: WallpaperId) => {
+    async (wallpaperId: WallpaperId) => {
       setUploadError(null);
-      // setWallpaper rolls the profile back (and with it the highlighted
-      // pattern) when the server refuses the change; say why.
-      const saved = await setWallpaper(id);
-      if (!saved) {
-        setUploadError('Wallpaper could not be saved. Your previous wallpaper is still active.');
+      const solidColor = SOLID_WALLPAPER_COLORS[wallpaperId];
+      if (solidColor) {
+        updateAppearance({ desktopColor: solidColor });
       }
+      const ok = await setWallpaper(wallpaperId);
+      if (!ok) setUploadError('Could not save wallpaper.');
     },
-    [setWallpaper]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [setWallpaper, updateAppearance]
   );
 
   const handleWallpaperUpload = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      if (!['image/jpeg', 'image/png'].includes(file.type)) {
-        setUploadError('Only JPG and PNG files are allowed');
+      if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.type)) {
+        setUploadError('Only JPG, PNG, GIF, and WebP files are allowed.');
         return;
       }
       if (file.size > 2 * 1024 * 1024) {
-        setUploadError('File must be smaller than 2MB');
+        setUploadError('File must be smaller than 2MB.');
         return;
       }
       setUploadError(null);
       setUploadProgress(0);
       try {
-        const response = await uploadWallpaper(file, (progress) => {
-          setUploadProgress(progress);
-        });
+        const response = await uploadWallpaper(file, (progress) => setUploadProgress(progress));
         setUploadProgress(null);
-        // The image is uploaded; applying it is a separate profile PATCH that
-        // can still be refused — setWallpaper rolls back if so.
         const applied = await setWallpaper(response.wallpaper);
         if (!applied) {
-          setUploadError('Image uploaded, but it could not be set as your wallpaper.');
-          return;
+          setUploadError('Image uploaded, but could not be applied.');
         }
       } catch (err) {
         setUploadError(err instanceof Error ? err.message : 'Upload failed');
         setUploadProgress(null);
       }
-      if (wallpaperInputRef.current) {
-        wallpaperInputRef.current.value = '';
-      }
+      if (wallpaperInputRef.current) wallpaperInputRef.current.value = '';
     },
     [setWallpaper]
   );
 
-  const handleImport = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    // .estheme bundles go through the unsaved Keep/Revert preview flow (the
-    // banner the Desktop renders); validation errors surface there too.
-    if (file.name.toLowerCase().endsWith('.estheme')) {
-      void useEsthemePreviewStore.getState().beginImport(file);
-      e.target.value = '';
-      return;
-    }
-    // Legacy JSON theme files keep their immediate apply-as-unsaved-edit flow.
-    const reader = new FileReader();
-    reader.onload = () => {
-      const parsed = parseThemeFile(reader.result as string);
-      if (parsed) {
-        updateAppearance(parsed);
-        setFeedback('Theme imported. Review the preview, then save it.');
-      } else {
-        setFeedback('That file is not a valid EternalOS theme.');
+  const handleImport = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      if (file.name.toLowerCase().endsWith('.estheme')) {
+        void useEsthemePreviewStore.getState().beginImport(file);
+        e.target.value = '';
+        return;
       }
-    };
-    reader.readAsText(file);
-    // Reset so the same file can be re-imported
-    e.target.value = '';
-  }, [updateAppearance]);
+      const reader = new FileReader();
+      reader.onload = () => {
+        const parsed = parseThemeFile(reader.result as string);
+        if (parsed) {
+          updateAppearance(parsed);
+          setFeedback('Theme imported into preview.');
+        } else {
+          setFeedback('Not a valid EternalOS theme file.');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    },
+    [updateAppearance]
+  );
 
-  // Export the live rice (unsaved edits included) as a single .estheme bundle:
-  // CSS + tokens + variants + typography + wallpaper + cursors + sounds, with
-  // fork lineage when the current theme was itself installed from a bundle.
   const [exporting, setExporting] = useState(false);
   const handleExportEstheme = useCallback(async () => {
     if (!profile) {
@@ -875,8 +795,8 @@ export function AppearancePanel() {
       const result = await exportCurrentTheme(effectiveProfile, { autoDownload: true });
       setFeedback(
         result.warnings.length > 0
-          ? `Exported with notes: ${result.warnings[0]}${result.warnings.length > 1 ? ` (+${result.warnings.length - 1} more)` : ''}`
-          : `Theme exported as ${result.filename}.`,
+          ? `Exported with notes: ${result.warnings[0]}`
+          : `Exported ${result.filename}.`
       );
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : 'Export failed.');
@@ -891,416 +811,835 @@ export function AppearancePanel() {
       await saveAppearance();
       setFeedback('Appearance saved.');
     } catch {
-      setFeedback('Could not save appearance. Your preview is still active.');
+      setFeedback('Could not save. Your preview is still active.');
     }
   }, [saveAppearance]);
-
-  // previewStyles removed — preview tab was deleted
 
   return (
     <div
       className={styles.panel}
       data-theme-immune
       onKeyDown={(event) => {
-        // Cmd/Ctrl+S saves, like any editor.
-        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        const meta = event.metaKey || event.ctrlKey;
+        const key = event.key.toLowerCase();
+        if (meta && key === 's') {
           event.preventDefault();
           if (hasUnsavedChanges && !isLoading) void handleSave();
+          return;
+        }
+        const target = event.target as HTMLElement | null;
+        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+        if (meta && key === 'z' && !event.shiftKey) {
+          event.preventDefault();
+          undoAppearance();
+        } else if (meta && ((key === 'z' && event.shiftKey) || key === 'y')) {
+          event.preventDefault();
+          redoAppearance();
         }
       }}
     >
+      {/* Clean top bar */}
       <div className={styles.header}>
-        <div className={styles.headerText}>
+        <div>
           <h2 className={styles.title}>{activeNav.label}</h2>
           <p className={styles.subtitle}>{activeNav.hint}</p>
         </div>
-        <span className={`${styles.statusPill} ${hasUnsavedChanges ? styles.statusPillDirty : ''}`} aria-live="polite">
-          {hasUnsavedChanges ? '● Unsaved preview' : '✓ Saved'}
-        </span>
+        <div className={styles.headerActions}>
+          <button
+            type="button"
+            className={`${styles.dockToggleBtn} ${isDocked ? styles.dockToggleBtnActive : ''}`}
+            onClick={toggleDockedDrawer}
+            title={isDocked ? 'Restore floating Appearance window' : 'Dock Appearance to the right edge so you can see your desktop live'}
+          >
+            {isDocked ? '❐ Float' : '◫ Dock Right'}
+          </button>
+          <span className={`${styles.statusPill} ${hasUnsavedChanges ? styles.statusPillDirty : ''}`} aria-live="polite">
+            {hasUnsavedChanges ? '● Previewing' : '✓ Saved'}
+          </span>
+        </div>
       </div>
 
       <div className={styles.body}>
-      <nav ref={navRef} className={styles.sideNav} aria-label="Appearance sections">
-        <input
-          className={styles.navSearch}
-          type="search"
-          value={navQuery}
-          placeholder="Search settings…"
-          aria-label="Search appearance settings"
-          onChange={(event) => setNavQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && navMatches?.[0]) {
-              setActiveTab(navMatches[0].id);
-              setNavQuery('');
-            } else if (event.key === 'Escape') {
-              setNavQuery('');
-            }
-          }}
-        />
-        {(navMatches ? [{ group: navMatches.length ? 'Matches' : 'No matches', items: navMatches }] : NAV).map((group) => (
-          <div key={group.group} className={styles.navGroup}>
-            <div className={styles.navGroupLabel}>{group.group}</div>
-            {group.items.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={`${styles.navItem} ${activeTab === item.id ? styles.navItemActive : ''}`}
-                aria-current={activeTab === item.id ? 'page' : undefined}
-                onClick={() => { setActiveTab(item.id); setNavQuery(''); }}
-                title={item.hint}
-              >
-                <span className={styles.navIcon} aria-hidden="true">{item.icon}</span>
-                <span>{item.label}</span>
-              </button>
-            ))}
-          </div>
-        ))}
-      </nav>
+        {/* Simple 5-tab left rail — zero clutter, zero scrolling */}
+        <nav className={styles.sideNav} aria-label="Appearance sections">
+          {NAV_TABS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`${styles.navItem} ${activeTab === item.id ? styles.navItemActive : ''}`}
+              aria-current={activeTab === item.id ? 'page' : undefined}
+              onClick={() => setActiveTab(item.id)}
+            >
+              <span className={styles.navIcon} aria-hidden="true">{item.icon}</span>
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </nav>
 
-      <div className={styles.content}>
-        {activeTab === 'themes' && (
-          <div className={styles.sectionStack}>
-            <div className={styles.sectionHint}>Pick one as a starting point, then fine-tune it in the other sections. Nothing is saved until you press Save.</div>
-            <div className={styles.themeGrid}>
-              {THEME_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  className={`${styles.themeCard} ${selectedThemeId === preset.id ? styles.themeCardActive : ''}`}
-                  aria-pressed={selectedThemeId === preset.id}
-                  onClick={() => applyThemePreset(preset.appearance)}
-                >
-                  <div className={styles.themePreview}>
-                    <div className={styles.themePreviewDesktop} style={{ backgroundColor: preset.preview.desktop }}>
-                      <div className={styles.themePreviewWindow} style={{ backgroundColor: preset.preview.window, borderColor: preset.preview.accent }}>
-                        <div className={styles.themePreviewTitleBar} style={{ backgroundColor: preset.preview.titleBar }}>
-                          <span style={{ backgroundColor: preset.preview.accent }} />
-                          <span style={{ backgroundColor: preset.preview.accent }} />
+        <div className={styles.content}>
+          {/* ================= TAB 1: THEMES ================= */}
+          {activeTab === 'themes' && (
+            <div className={styles.stack}>
+              {/* Personal Saved Looks Wardrobe + 1-Click Room Setups */}
+              <SavedLooksSection
+                appearance={appearance}
+                wallpaper={currentWallpaper}
+                wallpaperMode={currentWallpaperMode}
+                onApplyLook={(nextAppearance, nextWp, nextMode) => {
+                  const cleared: Partial<CustomAppearance> = { designTokens: undefined, variants: undefined };
+                  for (const key of APPEARANCE_PROFILE_KEYS) cleared[key] = undefined;
+                  updateAppearance({ ...cleared, ...nextAppearance });
+                  if (nextWp) void setWallpaper(nextWp);
+                  if (nextMode) void setWallpaperMode(nextMode);
+                }}
+                onFeedback={setFeedback}
+              />
+
+              {/* Compact 1-bar generator & Surprise Me */}
+              <div className={styles.studioCard}>
+                <div className={styles.quickGenRow}>
+                  <label className={styles.seedPicker} title="Pick any seed color">
+                    <input
+                      type="color"
+                      value={harmonySeed}
+                      onChange={(e) => setHarmonySeed(e.target.value)}
+                      className={styles.nativeColorInput}
+                      aria-label="Seed color"
+                    />
+                    <span className={styles.colorDot} style={{ backgroundColor: harmonySeed }} />
+                    <span className={styles.seedLabel}>From Color</span>
+                  </label>
+                  <div className={styles.pillRow}>
+                    {(['dark', 'light', 'glass', 'vivid'] as HarmonyMood[]).map((mood) => (
+                      <button
+                        key={mood}
+                        type="button"
+                        className={styles.pillBtn}
+                        onClick={() => handleApplyHarmony(harmonySeed, mood)}
+                      >
+                        {mood === 'glass' ? 'Glass' : mood[0].toUpperCase() + mood.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                  <button type="button" className={styles.surpriseBtn} onClick={handleSurpriseMe}>
+                    ✦ Surprise Me
+                  </button>
+                </div>
+                <label className={styles.checkRow}>
+                  <input
+                    type="checkbox"
+                    checked={preserveFlair}
+                    onChange={(e) => setPreserveFlair(e.target.checked)}
+                  />
+                  <span>Keep my stickers, decorative borders, icons &amp; effects when switching presets</span>
+                </label>
+              </div>
+
+              {/* Theme Preset Grid */}
+              <div className={styles.themeGrid}>
+                {THEME_PRESETS.map((preset) => {
+                  const isActive = selectedThemeId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className={`${styles.themeCard} ${isActive ? styles.themeCardActive : ''}`}
+                      aria-pressed={isActive}
+                      onClick={() => applyThemePreset(preset.appearance)}
+                    >
+                      <div className={styles.themeThumb} style={{ backgroundColor: preset.preview.desktop }}>
+                        <div
+                          className={styles.themeThumbWin}
+                          style={{
+                            backgroundColor: preset.preview.window,
+                            borderColor: preset.preview.accent,
+                          }}
+                        >
+                          <div className={styles.themeThumbBar} style={{ backgroundColor: preset.preview.titleBar }}>
+                            <span style={{ backgroundColor: preset.preview.accent }} />
+                            <span style={{ backgroundColor: preset.preview.accent }} />
+                          </div>
+                        </div>
+                        <div className={styles.themeThumbAa} style={{ color: preset.preview.label }}>
+                          Aa
                         </div>
                       </div>
-                      <div className={styles.themePreviewIcon}>
-                        <div className={styles.themePreviewIconLabel} style={{ color: preset.preview.label }}>Aa</div>
+                      <div className={styles.themeMeta}>
+                        <span className={styles.themeName}>{preset.name}</span>
+                        <span className={styles.themeDesc}>{preset.description}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Collapsible Auto-Match From Wallpaper */}
+              <div className={styles.studioCard}>
+                <button
+                  type="button"
+                  className={styles.disclosureBtn}
+                  aria-expanded={showWallpaperMatch}
+                  onClick={() => setShowWallpaperMatch((v) => !v)}
+                >
+                  <span>✦ Auto-Match Colors From Current Wallpaper</span>
+                  <span>{showWallpaperMatch ? '▾' : '▸'}</span>
+                </button>
+                {showWallpaperMatch && (
+                  <div style={{ marginTop: 10 }}>
+                    <WallpaperRice />
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ================= TAB 2: WALLPAPER ================= */}
+          {activeTab === 'wallpaper' && (
+            <div className={styles.stack}>
+              {isApiConfigured && (
+                <div className={styles.studioCard}>
+                  <div className={styles.cardTop}>
+                    <span className={styles.cardHeading}>Custom Wallpaper</span>
+                    <span className={styles.cardHint}>JPG, PNG, GIF or WebP (max 2MB)</span>
+                  </div>
+
+                  {isCustomWallpaper && (
+                    <div className={styles.wallpaperThumbRow}>
+                      <img
+                        src={getWallpaperUrl(currentWallpaper)}
+                        alt="Current wallpaper"
+                        className={styles.wallpaperThumb}
+                      />
+                      <div className={styles.wallpaperControls}>
+                        <div className={styles.pillRow}>
+                          {(
+                            [
+                              ['cover', 'Fill'],
+                              ['tile', 'Tile (Repeat)'],
+                              ['center', 'Center'],
+                            ] as const
+                          ).map(([mode, label]) => (
+                            <button
+                              key={mode}
+                              type="button"
+                              className={`${styles.pillBtn} ${currentWallpaperMode === mode ? styles.pillBtnActive : ''}`}
+                              onClick={() => void setWallpaperMode(mode)}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        {currentWallpaperMode === 'tile' && (
+                          <CompactSlider
+                            label="Tile Scale"
+                            value={currentTileSize}
+                            min={0}
+                            max={600}
+                            step={16}
+                            unit={currentTileSize > 0 ? 'px' : ' (auto)'}
+                            onChange={(v) => setTokenValue('desktop.wallpaper.tileSize', v)}
+                          />
+                        )}
                       </div>
                     </div>
-                  </div>
-                  <div className={styles.themeInfo}>
-                    <div className={styles.themeName}>{preset.name}</div>
-                    <div className={styles.themeDesc}>{preset.description}</div>
-                    {selectedThemeId === preset.id && <div className={styles.themeSelected}>Applied to preview</div>}
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+                  )}
 
-        {activeTab === 'wallpaper' && <WallpaperRice />}
-
-        {activeTab === 'desktop' && (
-          <div className={styles.sectionStack}>
-            {/* --- Desktop Pattern --- */}
-            <div className={styles.sectionIntro}>
-              <div className={styles.sectionTitle}>Desktop Pattern</div>
-              <div className={styles.sectionHint}>Background pattern for the desktop surface.</div>
-            </div>
-            <div className={styles.patternGrid}>
-              {WALLPAPER_OPTIONS.map((option) => (
-                <button
-                  key={option.id}
-                  type="button"
-                  className={`${styles.patternButton} ${currentWallpaper === option.id ? styles.patternButtonActive : ''}`}
-                  onClick={() => void handleSelectWallpaper(option.id)}
-                  title={option.name}
-                >
-                  <div className={`${styles.patternPreview} wallpaper-${option.id}`} />
-                  <span className={styles.patternName}>{option.name}</span>
-                </button>
-              ))}
-            </div>
-
-            {/* --- Custom Wallpaper Upload --- */}
-            {isApiConfigured && (
-              <>
-                {isCustomWallpaper && (
-                  <div className={styles.wallpaperPreview}>
-                    <img
-                      src={getWallpaperUrl(currentWallpaper)}
-                      alt="Current wallpaper"
-                      className={styles.wallpaperImage}
+                  <div className={styles.actionRow}>
+                    <button
+                      type="button"
+                      className={styles.primarySoftBtn}
+                      onClick={() => wallpaperInputRef.current?.click()}
+                      disabled={uploadProgress !== null}
+                    >
+                      {uploadProgress !== null ? `Uploading ${uploadProgress}%` : 'Upload Wallpaper…'}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.pillBtn}
+                      onClick={() => {
+                        setActiveTab('themes');
+                        setShowWallpaperMatch(true);
+                      }}
+                    >
+                      ✦ Match Theme to Wallpaper
+                    </button>
+                    <input
+                      ref={wallpaperInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/gif,image/webp"
+                      style={{ display: 'none' }}
+                      onChange={handleWallpaperUpload}
                     />
                   </div>
-                )}
-                <div className={styles.uploadRow}>
-                  <button
-                    type="button"
-                    className={styles.secondaryButton}
-                    onClick={() => wallpaperInputRef.current?.click()}
-                    disabled={uploadProgress !== null}
-                  >
-                    {uploadProgress !== null ? `Uploading ${uploadProgress}%` : 'Upload Image'}
-                  </button>
-                  <span className={styles.sectionHint}>JPG or PNG, max 2MB</span>
-                  <button type="button" className={styles.secondaryButton} onClick={() => setActiveTab('wallpaper')} title="Theme every color from this wallpaper">
-                    Match colors to wallpaper →
-                  </button>
-                  <input
-                    ref={wallpaperInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png"
-                    style={{ display: 'none' }}
-                    onChange={handleWallpaperUpload}
+                  {uploadError && <div className={styles.errorText}>{uploadError}</div>}
+                </div>
+              )}
+
+              {/* Built-in Patterns & Color */}
+              <div className={styles.studioCard}>
+                <div className={styles.cardTop}>
+                  <span className={styles.cardHeading}>Patterns &amp; Background Color</span>
+                </div>
+                <div className={styles.patternGrid}>
+                  {WALLPAPER_OPTIONS.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      className={`${styles.patternCard} ${currentWallpaper === option.id ? styles.patternCardActive : ''}`}
+                      onClick={() => void handleSelectWallpaper(option.id)}
+                    >
+                      <div className={`${styles.patternSwatch} wallpaper-${option.id}`} />
+                      <span>{option.name}</span>
+                    </button>
+                  ))}
+                </div>
+                <CompactColorRow
+                  control={{ key: 'desktopColor', label: 'Desktop Color', fallback: '#C0C0C0' }}
+                  appearance={appearance}
+                  updateAppearance={updateAppearance}
+                />
+                <div className={styles.twoCol}>
+                  <CompactSlider
+                    label="Wallpaper Blur"
+                    value={wallpaperBlur}
+                    min={0}
+                    max={24}
+                    onChange={(v) => setTokenValue('desktop.wallpaper.blur', v)}
+                  />
+                  <CompactSlider
+                    label="Wallpaper Dim"
+                    value={wallpaperDim}
+                    min={0}
+                    max={75}
+                    unit="%"
+                    onChange={(v) => setTokenValue('desktop.wallpaper.dim', v)}
                   />
                 </div>
-                {uploadError && (
-                  <div className={styles.uploadError}>{uploadError}</div>
-                )}
-              </>
-            )}
-          </div>
-        )}
-
-        {activeTab === 'layout' && (
-          <div className={styles.sectionStack}>
-            <TilingSettings />
-          </div>
-        )}
-
-        {activeTab === 'bar' && <BarWidgetsSettings />}
-
-        {activeTab === 'advanced' && (
-          <div className={styles.sectionStack}>
-            <div className={styles.sectionIntro}>
-              <div className={styles.sectionTitle}>Custom CSS</div>
-              <div className={styles.sectionHint}>Write your own CSS for anything the controls don't cover. It is scoped to your desktop.</div>
-            </div>
-            <div className={styles.uploadRow}>
-              <button type="button" className={styles.secondaryButton} onClick={openCSSEditor}>Open CSS editor…</button>
-            </div>
-
-            <hr className={styles.sectionDivider} />
-
-            <div className={styles.sectionIntro}>
-              <div className={styles.sectionTitle}>Share your look</div>
-              <div className={styles.sectionHint}>
-                Export everything (colors, fonts, layout, bar, cursors, sounds, wallpaper) as one .estheme file, or import one.
-                Visitors to your public desktop can also try it on with "Try this rice".
               </div>
-            </div>
-            <div className={styles.uploadRow}>
-              <button type="button" className={styles.secondaryButton} onClick={() => void handleExportEstheme()} disabled={exporting}>
-                {exporting ? 'Exporting…' : 'Export .estheme'}
-              </button>
-              <button type="button" className={styles.secondaryButton} onClick={() => importInputRef.current?.click()}>Import…</button>
-              <button type="button" className={styles.secondaryButton} onClick={openFetchCard}>About This Desktop…</button>
-            </div>
 
-            <hr className={styles.sectionDivider} />
+              {/* Desktop Collage Stamps (1-click built-in stickers on desktop canvas) */}
+              <div className={styles.studioCard}>
+                <div className={styles.cardTop}>
+                  <span className={styles.cardHeading}>Desktop Sticker Stamps</span>
+                  <span className={styles.cardHint}>Click any stamp to place it on your wallpaper</span>
+                </div>
+                <div className={styles.pillRow}>
+                  {BUILTIN_STICKERS.map((s) => {
+                    const src = getBuiltinStickerDataUrl(s.id, appearance.accentColor, appearance.windowBorderColor);
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        className={styles.pillBtn}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '0 8px' }}
+                        title={`Stamp ${s.label} on desktop`}
+                        onClick={() => {
+                          const { addItem, items: allItems } = useDesktopStore.getState();
+                          const existingStickers = allItems.filter((i) => i.type === 'sticker' && !i.isTrashed);
+                          if (existingStickers.length >= 20) {
+                            setFeedback('Sticker limit reached (20 max).');
+                            return;
+                          }
+                          const now = Date.now();
+                          const offset = (existingStickers.length % 6) * 28;
+                          addItem({
+                            id: `sticker-${now}-${Math.random().toString(36).slice(2, 6)}`,
+                            type: 'sticker',
+                            name: s.label,
+                            parentId: null,
+                            position: { x: 180 + offset, y: 120 + offset },
+                            isPublic: true,
+                            customIcon: s.id,
+                            stickerConfig: { width: 84, height: 84, rotation: 0, opacity: 1, zIndex: 10 },
+                            createdAt: now,
+                            updatedAt: now,
+                          });
+                          setFeedback(`Stamped "${s.label}" on your desktop! Click it to rotate, flip, or resize.`);
+                        }}
+                      >
+                        {src && <img src={src} alt="" width={16} height={16} />}
+                        <span>{s.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-            <div className={styles.sectionIntro}>
-              <div className={styles.sectionTitle}>Reset</div>
-              <div className={styles.sectionHint}>Go back to the default EternalOS look. You can still discard this before saving.</div>
-            </div>
-            <div className={styles.uploadRow}>
-              <button
-                type="button"
-                className={`${styles.secondaryButton} ${styles.dangerButton}`}
-                onClick={() => {
-                  useAlertStore.getState().showConfirm(
-                    'Reset every color, font, layout and style to the defaults? Nothing is saved until you press Save.',
-                    resetAppearance,
-                    undefined,
-                    'Reset appearance?',
-                  );
-                }}
-              >
-                Reset to defaults…
-              </button>
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'palette' && (
-          <div className={styles.sectionStack}>
-            <div className={styles.sectionIntro}>
-              <div className={styles.sectionTitle}>Color Palettes</div>
-              <div className={styles.sectionHint}>Quick-apply a color scheme, then fine-tune individual colors below.</div>
-            </div>
-            <div className={styles.paletteRow}>
-              {COLOR_PALETTES.map((palette) => (
+              {/* Collapsible Floating Desktop Text */}
+              <div className={styles.studioCard}>
                 <button
-                  key={palette.name}
                   type="button"
-                  className={styles.paletteChip}
-                  onClick={() => updateAppearance(palette.colors)}
-                  title={palette.name}
+                  className={styles.disclosureBtn}
+                  aria-expanded={showDesktopText}
+                  onClick={() => setShowDesktopText((v) => !v)}
                 >
-                  <span className={styles.paletteSwatches}>
-                    <span style={{ backgroundColor: palette.colors.desktopColor }} />
-                    <span style={{ backgroundColor: palette.colors.accentColor }} />
-                    <span style={{ backgroundColor: palette.colors.windowBgColor }} />
-                    <span style={{ backgroundColor: palette.colors.titleBarBgColor }} />
-                  </span>
-                  <span className={styles.paletteName}>{palette.name}</span>
+                  <span>Floating Desktop Text {conky.enabled ? '· On' : ''}</span>
+                  <span>{showDesktopText ? '▾' : '▸'}</span>
                 </button>
-              ))}
-            </div>
-            <div className={styles.sectionIntro}>
-              <div className={styles.sectionTitle}>Fine-Tune</div>
-            </div>
-            <div className={styles.grid}>
-              {PALETTE_CONTROLS.map((control) => (
-                <ColorField
-                  key={control.key}
-                  control={control}
-                  appearance={appearance}
-                  updateAppearance={updateAppearance}
-                />
-              ))}
-            </div>
-            <TokenGroupSection tab="palette" appearance={appearance} updateAppearance={updateAppearance} />
-
-          </div>
-        )}
-
-        {activeTab === 'windows' && (
-          <div className={styles.sectionStack}>
-            {/* --- Style Variants --- */}
-            <div className={styles.sectionIntro}>
-              <div className={styles.sectionTitle}>Style</div>
-              <div className={styles.sectionHint}>Pick a visual style for each part of the window.</div>
-            </div>
-            <VariantPicker slotId="window.chrome" label="Frame" />
-            <VariantPicker slotId="window.titleBar" label="Title Bar" />
-            <VariantPicker slotId="window.buttons" label="Buttons" />
-            <VariantPicker slotId="window.resizeHandle" label="Resize Grip" />
-
-            <hr className={styles.sectionDivider} />
-
-            {/* --- Colors --- */}
-            <div className={styles.sectionIntro}>
-              <div className={styles.sectionTitle}>Colors</div>
-              <div className={styles.sectionHint}>Tune frame and title bar colors.</div>
-            </div>
-            <div className={styles.grid}>
-              {WINDOW_CONTROLS.map((control) => (
-                <ColorField
-                  key={control.key}
-                  control={control}
-                  appearance={appearance}
-                  updateAppearance={updateAppearance}
-                />
-              ))}
-            </div>
-
-            <hr className={styles.sectionDivider} />
-
-            {/* --- Shape & Depth --- */}
-            <div className={styles.sectionIntro}>
-              <div className={styles.sectionTitle}>Shape & Depth</div>
-              <div className={styles.sectionHint}>Corner rounding, shadow, and opacity.</div>
-            </div>
-            <div className={styles.grid}>
-              {SHAPE_CONTROLS.map((control) => (
-                <SliderField
-                  key={control.key}
-                  control={control}
-                  appearance={appearance}
-                  updateAppearance={updateAppearance}
-                />
-              ))}
-            </div>
-            <TokenGroupSection tab="windows" appearance={appearance} updateAppearance={updateAppearance} />
-
-            {/* Sprite upload UI — shown when any sprite variant is active */}
-            {(appearance.variants?.['window.chrome'] === 'sprite' ||
-              appearance.variants?.['window.titleBar'] === 'sprite' ||
-              appearance.variants?.['window.buttons'] === 'sprite' ||
-              appearance.variants?.['window.resizeHandle'] === 'sprite') && (
-              <>
-                <hr className={styles.sectionDivider} />
-                <div className={styles.sectionIntro}>
-                  <div className={styles.sectionTitle}>Sprite Assets</div>
-                  <div className={styles.sectionHint}>Upload custom images for your sprite-based window chrome.</div>
-                </div>
-                <SpriteEditor
-                  showChrome={appearance.variants?.['window.chrome'] === 'sprite'}
-                  showTitleBar={appearance.variants?.['window.titleBar'] === 'sprite'}
-                  showButtons={appearance.variants?.['window.buttons'] === 'sprite'}
-                  showResize={appearance.variants?.['window.resizeHandle'] === 'sprite'}
-                />
-              </>
-            )}
-          </div>
-        )}
-
-        {activeTab === 'controls' && (
-          <div className={styles.sectionStack}>
-            <div className={styles.sectionIntro}>
-              <div className={styles.sectionTitle}>Buttons & Controls</div>
-              <div className={styles.sectionHint}>Style buttons, inputs, selects, and other interactive elements.</div>
-            </div>
-            <div className={styles.grid}>
-              {BUTTON_CONTROLS.map((control) => (
-                <ColorField
-                  key={control.key}
-                  control={control}
-                  appearance={appearance}
-                  updateAppearance={updateAppearance}
-                />
-              ))}
-            </div>
-            <TokenGroupSection tab="controls" appearance={appearance} updateAppearance={updateAppearance} />
-
-            {/* Custom Cursors */}
-            <div style={{ marginTop: 12 }}>
-              <CursorEditor
-                cursorAssets={cursorAssets}
-                onAssetsChange={loadCursorAssets}
-              />
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'typography' && (
-          <div className={styles.sectionStack}>
-            <div className={styles.sectionIntro}>
-              <div className={styles.sectionTitle}>Fonts</div>
-              <div className={styles.sectionHint}>Choose fonts for each role. System fonts are bundled; others load from Google Fonts.</div>
-            </div>
-            {FONT_SLOTS.map((slot) => (
-              <FontField
-                key={slot.key}
-                slot={slot}
-                appearance={appearance}
-                updateAppearance={updateAppearance}
-              />
-            ))}
-            <div className={styles.controlCard}>
-              <div className={styles.controlHeader}>
-                <div>
-                  <div className={styles.controlLabel}>Font Smoothing</div>
-                  <div className={styles.controlHint}>Crisper retro edges or softer text rendering.</div>
-                </div>
-                <div className={styles.sliderValue}>{titleCaseBoolean(appearance.fontSmoothing)}</div>
+                {showDesktopText && (
+                  <div className={styles.disclosureBody}>
+                    <label className={styles.checkRow}>
+                      <input
+                        type="checkbox"
+                        checked={conky.enabled}
+                        onChange={(e) => setRawTokens({ 'conky.enabled': e.target.checked })}
+                      />
+                      <span>Show live text on desktop wallpaper</span>
+                    </label>
+                    {conky.enabled && (
+                      <>
+                        <div className={styles.cardHint}>
+                          Placeholders: {RICE_PLACEHOLDERS.map((p) => `{${p}}`).join(' ')}
+                        </div>
+                        <textarea
+                          rows={5}
+                          className={styles.textArea}
+                          value={conky.text}
+                          maxLength={500}
+                          spellCheck={false}
+                          onChange={(e) => setRawTokens({ 'conky.text': e.target.value })}
+                        />
+                        <div className={styles.pillRow}>
+                          {(['top-left', 'top-right', 'center', 'bottom-left', 'bottom-right'] as const).map((pos) => (
+                            <button
+                              key={pos}
+                              type="button"
+                              className={`${styles.pillBtn} ${conky.position === pos ? styles.pillBtnActive : ''}`}
+                              onClick={() => setRawTokens({ 'conky.position': pos })}
+                            >
+                              {pos.replace('-', ' ')}
+                            </button>
+                          ))}
+                        </div>
+                        <div className={styles.actionRow}>
+                          <div style={{ flex: 1 }}>
+                            <CompactSlider
+                              label="Text Size"
+                              value={conky.size}
+                              min={9}
+                              max={64}
+                              onChange={(v) => setRawTokens({ 'conky.size': v })}
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            className={styles.pillBtn}
+                            onClick={() => setRawTokens({ 'conky.text': DEFAULT_CONKY_TEXT })}
+                          >
+                            Reset
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
-              <label className={styles.toggleRow}>
-                <input
-                  type="checkbox"
-                  checked={appearance.fontSmoothing ?? false}
-                  onChange={(e) => setFontSmoothing(e.target.checked)}
-                />
-                <span>Use antialiased text</span>
-              </label>
             </div>
-          </div>
-        )}
+          )}
 
-{/* Preview tab removed — the desktop itself is the live preview */}
+          {/* ================= TAB 3: WINDOWS ================= */}
+          {activeTab === 'windows' && (
+            <div className={styles.stack}>
+              <WindowDecorSettings />
+
+              {/* Compact Window Colors */}
+              <div className={styles.studioCard}>
+                <div className={styles.cardTop}>
+                  <span className={styles.cardHeading}>Window Colors</span>
+                </div>
+                <div className={styles.twoCol}>
+                  {WINDOW_COLOR_ROWS.filter(
+                    (c) => !(c.key === 'titleBarBgColor' && appearance.variants?.['window.titleBar'] === 'gradient')
+                  ).map((control) => (
+                    <CompactColorRow
+                      key={control.key}
+                      control={control}
+                      appearance={appearance}
+                      updateAppearance={updateAppearance}
+                    />
+                  ))}
+                  {appearance.variants?.['window.titleBar'] === 'gradient' && (
+                    <>
+                      <TokenColorRow
+                        label="Title Top"
+                        value={typeof tokens['window.titleBar.gradientStart'] === 'string' ? tokens['window.titleBar.gradientStart'] : undefined}
+                        fallback="#4080C0"
+                        onChange={(v) => setTokenValue('window.titleBar.gradientStart', v)}
+                        onReset={() => setTokenValue('window.titleBar.gradientStart', '#4080C0')}
+                      />
+                      <TokenColorRow
+                        label="Title Bottom"
+                        value={typeof tokens['window.titleBar.gradientEnd'] === 'string' ? tokens['window.titleBar.gradientEnd'] : undefined}
+                        fallback="#1A3050"
+                        onChange={(v) => setTokenValue('window.titleBar.gradientEnd', v)}
+                        onReset={() => setTokenValue('window.titleBar.gradientEnd', '#1A3050')}
+                      />
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Compact Window Shape & Glass */}
+              <div className={styles.studioCard}>
+                <div className={styles.cardTop}>
+                  <span className={styles.cardHeading}>Shape, Shadow &amp; Frosted Glass</span>
+                </div>
+                <div className={styles.twoCol}>
+                  <CompactSlider
+                    label="Corner Radius"
+                    value={appearance.windowBorderRadius ?? 0}
+                    min={0}
+                    max={24}
+                    onChange={(v) => updateAppearance({ windowBorderRadius: v })}
+                  />
+                  <CompactSlider
+                    label="Shadow Depth"
+                    value={appearance.windowShadow ?? 2}
+                    min={0}
+                    max={32}
+                    onChange={(v) => updateAppearance({ windowShadow: v })}
+                  />
+                  <CompactSlider
+                    label="Frosted Blur"
+                    value={backdropBlur}
+                    min={0}
+                    max={32}
+                    onChange={(v) => setTokenValue('window.backdropBlur', v)}
+                  />
+                  <CompactSlider
+                    label="Window Opacity"
+                    value={appearance.windowOpacity ?? 100}
+                    min={30}
+                    max={100}
+                    unit="%"
+                    onChange={(v) => updateAppearance({ windowOpacity: v })}
+                  />
+                  <CompactSlider
+                    label="Top Corners"
+                    value={topRadius}
+                    min={-1}
+                    max={24}
+                    displayValue={topRadius < 0 ? 'Match' : `${topRadius}px`}
+                    onChange={(v) => setTokenValue('window.border.topRadius', v)}
+                  />
+                  <CompactSlider
+                    label="Bottom Corners"
+                    value={bottomRadius}
+                    min={-1}
+                    max={24}
+                    displayValue={bottomRadius < 0 ? 'Match' : `${bottomRadius}px`}
+                    onChange={(v) => setTokenValue('window.border.bottomRadius', v)}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ================= TAB 4: ICONS & BAR ================= */}
+          {activeTab === 'iconsBar' && (
+            <div className={styles.stack}>
+              <div className={styles.subTabBar} role="tablist" aria-label="Icons and Bar sections">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={iconsBarSub === 'icons'}
+                  className={`${styles.subTabBtn} ${iconsBarSub === 'icons' ? styles.subTabBtnActive : ''}`}
+                  onClick={() => setIconsBarSub('icons')}
+                >
+                  Icons &amp; Trash
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={iconsBarSub === 'bar'}
+                  className={`${styles.subTabBtn} ${iconsBarSub === 'bar' ? styles.subTabBtnActive : ''}`}
+                  onClick={() => setIconsBarSub('bar')}
+                >
+                  Top Menu Bar
+                </button>
+              </div>
+              {iconsBarSub === 'icons' ? <IconsSettings /> : <BarWidgetsSettings />}
+            </div>
+          )}
+
+          {/* ================= TAB 5: EFFECTS ================= */}
+          {activeTab === 'effects' && <EffectsSettings />}
+
+          {/* ================= TAB 5: FINE-TUNE ================= */}
+          {activeTab === 'more' && (
+            <div className={styles.stack}>
+              <div className={styles.subTabBar} role="tablist" aria-label="Fine-tune sections">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={moreSub === 'colors'}
+                  className={`${styles.subTabBtn} ${moreSub === 'colors' ? styles.subTabBtnActive : ''}`}
+                  onClick={() => setMoreSub('colors')}
+                >
+                  Colors &amp; Fonts
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={moreSub === 'layout'}
+                  className={`${styles.subTabBtn} ${moreSub === 'layout' ? styles.subTabBtnActive : ''}`}
+                  onClick={() => setMoreSub('layout')}
+                >
+                  Tiling &amp; Cursors
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={moreSub === 'export'}
+                  className={`${styles.subTabBtn} ${moreSub === 'export' ? styles.subTabBtnActive : ''}`}
+                  onClick={() => setMoreSub('export')}
+                >
+                  Export &amp; CSS
+                </button>
+              </div>
+
+              {moreSub === 'colors' && (
+                <>
+                  <div className={styles.studioCard}>
+                    <div className={styles.cardTop}>
+                      <span className={styles.cardHeading}>Quick Color Palettes</span>
+                    </div>
+                    <div className={styles.paletteGrid}>
+                      {COLOR_PALETTES.map((palette) => (
+                        <button
+                          key={palette.name}
+                          type="button"
+                          className={styles.paletteChip}
+                          onClick={() => {
+                            const nextTokens = { ...(appearance.designTokens || {}) };
+                            delete nextTokens['menuBar.background'];
+                            delete nextTokens['menuBar.textColor'];
+                            updateAppearance({
+                              ...palette.colors,
+                              designTokens: Object.keys(nextTokens).length > 0 ? nextTokens : undefined,
+                            });
+                            setFeedback(null);
+                          }}
+                        >
+                          <span className={styles.paletteDots}>
+                            <span style={{ background: palette.colors.desktopColor }} />
+                            <span style={{ background: palette.colors.windowBgColor }} />
+                            <span style={{ background: palette.colors.accentColor }} />
+                          </span>
+                          <span>{palette.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <div className={styles.twoCol} style={{ marginTop: 4 }}>
+                      {ALL_FINE_COLOR_ROWS.map((control) => (
+                        <CompactColorRow
+                          key={control.key}
+                          control={control}
+                          appearance={appearance}
+                          updateAppearance={updateAppearance}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className={styles.studioCard}>
+                    <div className={styles.cardTop}>
+                      <span className={styles.cardHeading}>Viewer &amp; Status Surfaces</span>
+                      <span className={styles.cardHint}>Inner viewer chrome &amp; status accents</span>
+                    </div>
+                    <div className={styles.twoCol}>
+                      <TokenColorRow
+                        label="Viewer Content"
+                        value={typeof tokens['surface.content'] === 'string' ? tokens['surface.content'] : undefined}
+                        fallback="#FFFFFF"
+                        onChange={(v) => setTokenValue('surface.content', v)}
+                        onReset={() => setTokenValue('surface.content', '')}
+                      />
+                      <TokenColorRow
+                        label="Viewer Toolbar"
+                        value={typeof tokens['surface.toolbar'] === 'string' ? tokens['surface.toolbar'] : undefined}
+                        fallback="#E5E7EB"
+                        onChange={(v) => setTokenValue('surface.toolbar', v)}
+                        onReset={() => setTokenValue('surface.toolbar', '')}
+                      />
+                      <TokenColorRow
+                        label="Preview Surface"
+                        value={typeof tokens['surface.preview'] === 'string' ? tokens['surface.preview'] : undefined}
+                        fallback="#111827"
+                        onChange={(v) => setTokenValue('surface.preview', v)}
+                        onReset={() => setTokenValue('surface.preview', '')}
+                      />
+                      <TokenColorRow
+                        label="Success"
+                        value={typeof tokens['color.status.success'] === 'string' ? tokens['color.status.success'] : undefined}
+                        fallback="#006600"
+                        onChange={(v) => setTokenValue('color.status.success', v)}
+                        onReset={() => setTokenValue('color.status.success', '')}
+                      />
+                      <TokenColorRow
+                        label="Danger"
+                        value={typeof tokens['color.status.danger'] === 'string' ? tokens['color.status.danger'] : undefined}
+                        fallback="#990000"
+                        onChange={(v) => setTokenValue('color.status.danger', v)}
+                        onReset={() => setTokenValue('color.status.danger', '')}
+                      />
+                    </div>
+                  </div>
+
+                  <div className={styles.studioCard}>
+                    <div className={styles.cardTop}>
+                      <span className={styles.cardHeading}>Scrollbars</span>
+                      <span className={styles.cardHint}>Track, thumb &amp; thickness</span>
+                    </div>
+                    <div className={styles.twoCol}>
+                      <TokenColorRow
+                        label="Track"
+                        value={typeof tokens['scrollbar.track'] === 'string' ? tokens['scrollbar.track'] : undefined}
+                        fallback="#E5E5E5"
+                        onChange={(v) => setTokenValue('scrollbar.track', v)}
+                        onReset={() => setTokenValue('scrollbar.track', '')}
+                      />
+                      <TokenColorRow
+                        label="Thumb"
+                        value={typeof tokens['scrollbar.thumb'] === 'string' ? tokens['scrollbar.thumb'] : undefined}
+                        fallback="#A3A3A3"
+                        onChange={(v) => setTokenValue('scrollbar.thumb', v)}
+                        onReset={() => setTokenValue('scrollbar.thumb', '')}
+                      />
+                    </div>
+                    <CompactSlider
+                      label="Scrollbar Width"
+                      value={scrollbarWidth}
+                      min={8}
+                      max={24}
+                      onChange={(v) => setTokenValue('scrollbar.width', v)}
+                    />
+                  </div>
+
+                  <div className={styles.studioCard}>
+                    <div className={styles.cardTop}>
+                      <span className={styles.cardHeading}>Typography</span>
+                      <label className={styles.inlineCheck}>
+                        <input
+                          type="checkbox"
+                          checked={appearance.fontSmoothing ?? false}
+                          onChange={(e) => setFontSmoothing(e.target.checked)}
+                        />
+                        <span>Smooth text</span>
+                      </label>
+                    </div>
+                    {FONT_SLOTS.map((slot) => (
+                      <CompactFontPicker
+                        key={slot.key}
+                        slot={slot}
+                        appearance={appearance}
+                        updateAppearance={updateAppearance}
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {moreSub === 'layout' && (
+                <>
+                  <div className={styles.studioCard}>
+                    <div className={styles.cardTop}>
+                      <span className={styles.cardHeading}>Controls &amp; Desktop Cursor</span>
+                      <span className={styles.cardHint}>Button roundness &amp; built-in pointer style</span>
+                    </div>
+                    <CompactSlider
+                      label="Control Border Radius"
+                      value={appearance.controlBorderRadius ?? 3}
+                      min={0}
+                      max={24}
+                      onChange={(v) => updateAppearance({ controlBorderRadius: v })}
+                    />
+                    <div className={styles.pillRow}>
+                      {BUILTIN_CURSOR_STYLES.map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          className={`${styles.pillBtn} ${cursorStyle === opt.value ? styles.pillBtnActive : ''}`}
+                          aria-pressed={cursorStyle === opt.value}
+                          onClick={() => setTokenValue('cursor.style', opt.value)}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className={styles.studioCard}>
+                    <TilingSettings />
+                  </div>
+                  <div className={styles.studioCard}>
+                    <CursorEditor cursorAssets={cursorAssets} onAssetsChange={loadCursorAssets} />
+                  </div>
+                </>
+              )}
+
+              {moreSub === 'export' && (
+                <>
+                  <div className={styles.studioCard}>
+                    <div className={styles.cardTop}>
+                      <span className={styles.cardHeading}>Share &amp; Backup (.estheme)</span>
+                      <span className={styles.cardHint}>Includes colors, frames, stickers, icons &amp; wallpaper</span>
+                    </div>
+                    <div className={styles.actionRow}>
+                      <button
+                        type="button"
+                        className={styles.primarySoftBtn}
+                        onClick={() => void handleExportEstheme()}
+                        disabled={exporting}
+                      >
+                        {exporting ? 'Exporting…' : 'Export .estheme'}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.pillBtn}
+                        onClick={() => importInputRef.current?.click()}
+                      >
+                        Import Theme…
+                      </button>
+                      <button type="button" className={styles.pillBtn} onClick={openFetchCard}>
+                        About Desktop
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className={styles.studioCard}>
+                    <div className={styles.cardTop}>
+                      <span className={styles.cardHeading}>Custom CSS &amp; Reset</span>
+                    </div>
+                    <div className={styles.actionRow}>
+                      <button type="button" className={styles.pillBtn} onClick={openCSSEditor}>
+                        Open CSS Editor…
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.dangerPillBtn}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              'Reset every color, font, frame, icon, and layout back to defaults? Nothing is saved until you click Save.'
+                            )
+                          ) {
+                            resetAppearance();
+                          }
+                        }}
+                      >
+                        Reset to Defaults
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
-      </div>
-
-      <div className={styles.footer}>
+      {/* Bottom Dock */}
+      <div className={`${styles.footer} ${hasBottomRightSticker ? styles.footerStickerClearance : ''}`}>
         <input
           ref={importInputRef}
           type="file"
@@ -1308,13 +1647,55 @@ export function AppearancePanel() {
           style={{ display: 'none' }}
           onChange={handleImport}
         />
-        <button className={styles.secondaryButton} onClick={discardChanges} disabled={!hasUnsavedChanges || isLoading} type="button" title="Go back to your last saved look">
-          Discard changes
+        <div className={styles.historyGroup}>
+          <button
+            className={styles.historyBtn}
+            onClick={() => {
+              undoAppearance();
+              setFeedback(null);
+            }}
+            disabled={!canUndo || isLoading}
+            type="button"
+            title="Undo (⌘Z)"
+            aria-label="Undo last appearance change"
+          >
+            ↶
+          </button>
+          <button
+            className={styles.historyBtn}
+            onClick={() => {
+              redoAppearance();
+              setFeedback(null);
+            }}
+            disabled={!canRedo || isLoading}
+            type="button"
+            title="Redo (⌘⇧Z)"
+            aria-label="Redo appearance change"
+          >
+            ↷
+          </button>
+        </div>
+        <button
+          className={styles.pillBtn}
+          onClick={() => {
+            discardChanges();
+            setFeedback(null);
+          }}
+          disabled={!hasUnsavedChanges || isLoading}
+          type="button"
+        >
+          Discard
         </button>
         <div className={styles.footerCopy} role="status">
-          {feedback || (hasUnsavedChanges ? 'Your desktop is previewing these changes.' : 'Everything is saved.')}
+          {feedback || (hasUnsavedChanges ? 'Live preview active' : 'All changes saved')}
         </div>
-        <button className={styles.primaryButton} disabled={isLoading || !hasUnsavedChanges} onClick={() => void handleSave()} type="button" title="Save (⌘S / Ctrl+S)">
+        <button
+          className={styles.saveBtn}
+          disabled={isLoading || !hasUnsavedChanges}
+          onClick={() => void handleSave()}
+          type="button"
+          title="Save (⌘S)"
+        >
           {isLoading ? 'Saving…' : 'Save'}
         </button>
       </div>

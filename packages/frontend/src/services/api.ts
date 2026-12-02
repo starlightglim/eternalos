@@ -22,6 +22,7 @@
 // Transport/session — public surface only.
 export {
   isApiConfigured,
+  isMissingProductionApiConfig,
   getApiUrl,
   setAuthToken,
   getAuthToken,

@@ -1,60 +1,91 @@
 /**
- * WelcomeReadMe - First-time user tutorial window
+ * WelcomeReadMe - First-time user interactive guide window
  *
- * Auto-opens on first login to introduce users to EternalOS.
- * Classic Mac "Read Me" styling with pixel-perfect typography.
+ * Introduces new users to their EternalOS desktop with direct one-click
+ * shortcuts to Appearance, Bazaar, and Visitor Preview.
  */
 
+import { openAppearance } from '../../utils/openAppearance';
+import { useAuthStore } from '../../stores/authStore';
+import { useWindowStore } from '../../stores/windowStore';
 import styles from './WelcomeReadMe.module.css';
 
 export function WelcomeReadMe() {
+  const username = useAuthStore((s) => s.profile?.username);
+  const openWindow = useWindowStore((s) => s.openWindow);
+
+  const handleOpenBazaar = () => {
+    openWindow({
+      id: 'bazaar-window',
+      title: 'Bazaar',
+      position: { x: 140, y: 64 },
+      size: { width: 640, height: 480 },
+      minimized: false,
+      maximized: false,
+      contentType: 'bazaar',
+    });
+  };
+
+  const handlePreviewVisitor = () => {
+    if (!username) return;
+    window.open(`/@${encodeURIComponent(username)}?visitor=true`, '_blank', 'noopener,noreferrer');
+  };
+
   return (
     <div className={styles.container}>
       <div className={styles.header}>
         <div className={styles.icon}>
           <WelcomeIcon />
         </div>
-        <h1 className={styles.title}>Welcome to EternalOS</h1>
+        <div>
+          <h1 className={styles.title}>Welcome to EternalOS</h1>
+          {username && <p className={styles.handle}>eternalos.me/@{username}</p>}
+        </div>
       </div>
 
       <div className={styles.content}>
         <p className={styles.intro}>
-          Your personal desktop in the browser. Here's how to get started:
+          Your personal desktop on the web. Everything you create starts <strong>private</strong> until
+          you choose to share it.
         </p>
 
+        <div className={styles.quickActions}>
+          <button type="button" className={styles.actionBtn} onClick={() => openAppearance()}>
+            Customize Appearance
+          </button>
+          <button type="button" className={styles.actionBtn} onClick={handleOpenBazaar}>
+            Browse Bazaar
+          </button>
+          {username && (
+            <button type="button" className={styles.actionBtn} onClick={handlePreviewVisitor}>
+              Preview /@{username}
+            </button>
+          )}
+        </div>
+
         <div className={styles.section}>
-          <h2>Creating Files</h2>
+          <h2>Arrange Your Space</h2>
           <ul>
-            <li><strong>New Folder:</strong> File → New Folder (or ⌘N)</li>
-            <li><strong>New Text File:</strong> File → New Text File</li>
-            <li><strong>Upload:</strong> File → Upload File... (images, text)</li>
+            <li><strong>Drop files anywhere:</strong> Photos, Markdown, audio, video, and PDFs</li>
+            <li><strong>Right-click the desktop:</strong> Add folders, notes, links, stickers, or live widgets</li>
+            <li><strong>Clean up &amp; organize:</strong> Use View → Sort or Clean Up anytime</li>
           </ul>
         </div>
 
         <div className={styles.section}>
-          <h2>Organizing Your Desktop</h2>
+          <h2>Share Only What You Want</h2>
           <ul>
-            <li><strong>Move icons:</strong> Click and drag to any position</li>
-            <li><strong>Open items:</strong> Double-click folders or files</li>
-            <li><strong>Get Info:</strong> Select item, then File → Get Info</li>
-            <li><strong>Delete:</strong> Drag items to the Trash</li>
+            <li>Your public link: <code>/@{username || 'yourusername'}</code></li>
+            <li>Right-click any item → <strong>Get Info</strong> to flip between Private and Public</li>
+            <li>Visitors get a read-only view, can sign your Guestbook, or click <strong>Try this rice</strong></li>
           </ul>
         </div>
 
         <div className={styles.section}>
-          <h2>Sharing Your Desktop</h2>
+          <h2>Make Every Pixel Yours</h2>
           <ul>
-            <li>Your public URL: <code>/@yourusername</code></li>
-            <li>Mark items as "Public" in Get Info to make them visible</li>
-            <li>Visitors can browse but not modify anything</li>
-          </ul>
-        </div>
-
-        <div className={styles.section}>
-          <h2>Customization</h2>
-          <ul>
-            <li><strong>Wallpaper:</strong> Special → Desktop Patterns...</li>
-            <li><strong>Desk Assistant:</strong> Special → Desk Assistant (AI helper)</li>
+            <li><strong>Appearance Hub:</strong> Presets, wallpaper pywal palettes, tiling layouts, bar modules &amp; Conky</li>
+            <li><strong>Bazaar &amp; .estheme:</strong> Install cursors, icons, sounds, effects, or export your full rice</li>
           </ul>
         </div>
 
@@ -67,9 +98,6 @@ export function WelcomeReadMe() {
   );
 }
 
-/**
- * Mac-style document icon for the welcome window
- */
 function WelcomeIcon() {
   return (
     <svg
@@ -77,13 +105,11 @@ function WelcomeIcon() {
       height="32"
       viewBox="0 0 32 32"
       fill="none"
+      aria-hidden="true"
       style={{ imageRendering: 'pixelated' }}
     >
-      {/* Document body */}
       <rect x="4" y="2" width="20" height="28" fill="white" stroke="black" strokeWidth="2" />
-      {/* Folded corner */}
       <polygon points="18,2 24,8 18,8" fill="#C0C0C0" stroke="black" strokeWidth="1" />
-      {/* Text lines */}
       <line x1="8" y1="12" x2="20" y2="12" stroke="black" strokeWidth="2" />
       <line x1="8" y1="16" x2="18" y2="16" stroke="black" strokeWidth="2" />
       <line x1="8" y1="20" x2="20" y2="20" stroke="black" strokeWidth="2" />

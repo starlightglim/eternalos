@@ -1,17 +1,19 @@
 /**
- * Sticker - Freely placed decoration image on the desktop
+ * Sticker — Freely placed decoration image or built-in theme-adaptive stamp on the desktop.
  *
- * Stickers are a special item type that render as images with pixel-based positioning
- * (not grid-snapped like regular icons). They support rotation, opacity, and resizing.
- *
- * Owner mode: drag to move, corner handles to resize, right-click context menu
- * Visitor mode: read-only display
+ * Owner mode:
+ *   - Drag to move, 4-corner handles to resize, right-click context menu
+ *   - Sleek floating mini-toolbar when selected: Rotate ±15°, Flip X, Opacity,
+ *     Bring Forward / Send Back, Duplicate, and Remove.
+ * Visitor mode: read-only display.
  */
 
 import { useCallback, useRef, useState, memo } from 'react';
-import type { DesktopItem } from '../../types';
+import type { DesktopItem, StickerConfig } from '../../types';
 import { getFileUrl } from '../../services/api';
 import { useFileTokenVersion } from '../../hooks/useFileToken';
+import { useAppearanceStore } from '../../stores/appearanceStore';
+import { getBuiltinStickerDataUrl } from '../../utils/decorativeFrames';
 import { slugify } from '../../utils/slugify';
 import styles from './Sticker.module.css';
 
@@ -23,7 +25,12 @@ interface StickerProps {
   onContextMenu?: (item: DesktopItem, e: React.MouseEvent) => void;
   onMove?: (id: string, position: { x: number; y: number }) => void;
   onResize?: (id: string, config: { width: number; height: number }) => void;
+  onUpdateConfig?: (id: string, patch: Partial<StickerConfig>) => void;
+  onDuplicate?: (item: DesktopItem) => void;
+  onDelete?: (id: string) => void;
 }
+
+type Corner = 'nw' | 'ne' | 'sw' | 'se';
 
 function StickerInner({
   item,
@@ -33,8 +40,13 @@ function StickerInner({
   onContextMenu,
   onMove,
   onResize,
+  onUpdateConfig,
+  onDuplicate,
+  onDelete,
 }: StickerProps) {
-  const config = item.stickerConfig || { width: 120, height: 120, rotation: 0, opacity: 1 };
+  const config: StickerConfig = item.stickerConfig || { width: 120, height: 120, rotation: 0, opacity: 1 };
+  const accentColor = useAppearanceStore((s) => s.appearance.accentColor);
+  const borderColor = useAppearanceStore((s) => s.appearance.windowBorderColor);
 
   // Drag state
   const [isDragging, setIsDragging] = useState(false);
@@ -46,13 +58,18 @@ function StickerInner({
   const dragActiveRef = useRef(false);
 
   // Resize state
-  const isResizing = useRef(false);
+  const isResizing = useRef<Corner | null>(null);
   const resizeStartMouse = useRef({ x: 0, y: 0 });
   const resizeStartSize = useRef({ width: 0, height: 0 });
 
-  // Re-render when the file token rotates so the URL stays signed.
   useFileTokenVersion();
-  const imageUrl = item.r2Key ? getFileUrl(item.r2Key) : '';
+  const imageUrl = (() => {
+    if (item.r2Key) return getFileUrl(item.r2Key);
+    if (typeof item.customIcon === 'string' && item.customIcon.startsWith('builtin:')) {
+      return getBuiltinStickerDataUrl(item.customIcon, accentColor, borderColor) ?? '';
+    }
+    return '';
+  })();
 
   // --- Drag handlers (owner only) ---
   const handlePointerDown = useCallback((e: React.PointerEvent) => {
@@ -85,10 +102,7 @@ function StickerInner({
   }, [isDragging]);
 
   const finishDrag = useCallback(() => {
-    if (!dragActiveRef.current && !isDragging) {
-      return;
-    }
-
+    if (!dragActiveRef.current && !isDragging) return;
     dragActiveRef.current = false;
 
     if (isDragging && dragOffset) {
@@ -112,46 +126,46 @@ function StickerInner({
     capturedPointerIdRef.current = null;
   }, [item.id, dragOffset, dragStartPos, isDragging, onMove]);
 
-  const handlePointerUp = useCallback(() => {
-    finishDrag();
-  }, [finishDrag]);
+  const handlePointerUp = useCallback(() => finishDrag(), [finishDrag]);
+  const handlePointerCancel = useCallback(() => finishDrag(), [finishDrag]);
+  const handleLostPointerCapture = useCallback(() => finishDrag(), [finishDrag]);
 
-  const handlePointerCancel = useCallback(() => {
-    finishDrag();
-  }, [finishDrag]);
+  // --- 4-Corner Resize handlers ---
+  const handleResizeStart = useCallback(
+    (corner: Corner) => (e: React.PointerEvent) => {
+      if (!isOwner) return;
+      e.stopPropagation();
+      e.preventDefault();
 
-  const handleLostPointerCapture = useCallback(() => {
-    finishDrag();
-  }, [finishDrag]);
+      isResizing.current = corner;
+      resizeStartMouse.current = { x: e.clientX, y: e.clientY };
+      resizeStartSize.current = { width: config.width, height: config.height };
 
-  // --- Resize handlers ---
-  const handleResizeStart = useCallback((e: React.PointerEvent) => {
-    if (!isOwner) return;
-    e.stopPropagation();
-    e.preventDefault();
+      (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    },
+    [isOwner, config.width, config.height]
+  );
 
-    isResizing.current = true;
-    resizeStartMouse.current = { x: e.clientX, y: e.clientY };
-    resizeStartSize.current = { width: config.width, height: config.height };
+  const handleResizeMove = useCallback(
+    (e: React.PointerEvent) => {
+      const corner = isResizing.current;
+      if (!corner) return;
 
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-  }, [isOwner, config.width, config.height]);
+      const rawDx = e.clientX - resizeStartMouse.current.x;
+      const rawDy = e.clientY - resizeStartMouse.current.y;
+      const dx = corner === 'nw' || corner === 'sw' ? -rawDx : rawDx;
+      const dy = corner === 'nw' || corner === 'ne' ? -rawDy : rawDy;
+      const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+      const newWidth = Math.max(36, Math.round(resizeStartSize.current.width + delta));
+      const newHeight = Math.max(36, Math.round(resizeStartSize.current.height + delta));
 
-  const handleResizeMove = useCallback((e: React.PointerEvent) => {
-    if (!isResizing.current) return;
-
-    const dx = e.clientX - resizeStartMouse.current.x;
-    const dy = e.clientY - resizeStartMouse.current.y;
-    // Maintain aspect ratio using the larger delta
-    const delta = Math.max(dx, dy);
-    const newWidth = Math.max(40, resizeStartSize.current.width + delta);
-    const newHeight = Math.max(40, resizeStartSize.current.height + delta);
-
-    onResize?.(item.id, { width: newWidth, height: newHeight });
-  }, [item.id, onResize]);
+      onResize?.(item.id, { width: newWidth, height: newHeight });
+    },
+    [item.id, onResize]
+  );
 
   const handleResizeEnd = useCallback((e: React.PointerEvent) => {
-    isResizing.current = false;
+    isResizing.current = null;
     try {
       (e.target as HTMLElement).releasePointerCapture(e.pointerId);
     } catch {
@@ -160,26 +174,43 @@ function StickerInner({
   }, []);
 
   // --- Context menu ---
-  const handleContextMenu = useCallback((e: React.MouseEvent) => {
-    if (!isOwner) return;
-    e.preventDefault();
-    e.stopPropagation();
-    onContextMenu?.(item, e);
-  }, [isOwner, item, onContextMenu]);
+  const handleContextMenu = useCallback(
+    (e: React.MouseEvent) => {
+      if (!isOwner) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onContextMenu?.(item, e);
+    },
+    [isOwner, item, onContextMenu]
+  );
 
-  // Compute position
   const x = dragOffset ? dragStartPos.x + dragOffset.x : item.position.x;
   const y = dragOffset ? dragStartPos.y + dragOffset.y : item.position.y;
+  // Keep stickers cleanly layered between icons (2) and open windows (101+)
+  const clampedZ = Math.max(3, Math.min(90, config.zIndex ?? 10));
+  const zIndex = isDragging ? 95 : isSelected ? 92 : clampedZ;
 
   const className = [
     styles.sticker,
-    'sticker', // Plain class for user custom CSS targeting
+    'sticker',
     isOwner && styles.stickerOwner,
     isDragging && dragOffset && styles.stickerDragging,
     isSelected && styles.stickerSelected,
   ]
     .filter(Boolean)
     .join(' ');
+
+  const imgTransform = [
+    config.rotation ? `rotate(${config.rotation}deg)` : '',
+    config.flipX ? 'scaleX(-1)' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const rotateBy = (delta: number) => {
+    const next = (((config.rotation || 0) + delta + 180) % 360) - 180;
+    onUpdateConfig?.(item.id, { rotation: Math.max(-360, Math.min(360, next)) });
+  };
 
   return (
     <div
@@ -191,8 +222,7 @@ function StickerInner({
         top: y,
         width: config.width,
         height: config.height,
-        transform: config.rotation ? `rotate(${config.rotation}deg)` : undefined,
-        opacity: config.opacity,
+        zIndex,
       }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -206,20 +236,113 @@ function StickerInner({
           src={imageUrl}
           alt={item.name}
           className={styles.stickerImage}
-          style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'contain',
+            opacity: config.opacity,
+            transform: imgTransform || undefined,
+          }}
           draggable={false}
         />
       )}
 
-      {/* Resize handles (owner only) */}
+      {/* 4-corner resize handles (owner only) */}
       {isOwner && (
         <div className={styles.handles}>
-          <div
-            className={`${styles.handle} ${styles.handleSE}`}
-            onPointerDown={handleResizeStart}
-            onPointerMove={handleResizeMove}
-            onPointerUp={handleResizeEnd}
+          {(['nw', 'ne', 'sw', 'se'] as Corner[]).map((corner) => (
+            <div
+              key={corner}
+              className={`${styles.handle} ${styles[`handle${corner.toUpperCase()}`]}`}
+              onPointerDown={handleResizeStart(corner)}
+              onPointerMove={handleResizeMove}
+              onPointerUp={handleResizeEnd}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Floating Sticker Studio Mini-Toolbar when selected (owner only) */}
+      {isOwner && isSelected && !isDragging && (
+        <div
+          className={styles.floatingToolbar}
+          data-theme-immune
+          role="toolbar"
+          aria-label="Sticker controls"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            className={styles.tbBtn}
+            title="Rotate left 15°"
+            onClick={() => rotateBy(-15)}
+          >
+            ⟲
+          </button>
+          <button
+            type="button"
+            className={styles.tbBtn}
+            title="Rotate right 15°"
+            onClick={() => rotateBy(15)}
+          >
+            ⟳
+          </button>
+          <button
+            type="button"
+            className={`${styles.tbBtn} ${config.flipX ? styles.tbBtnActive : ''}`}
+            title="Flip horizontal"
+            onClick={() => onUpdateConfig?.(item.id, { flipX: !config.flipX })}
+          >
+            ⇄
+          </button>
+          <input
+            type="range"
+            className={styles.tbSlider}
+            min={0.2}
+            max={1}
+            step={0.05}
+            value={config.opacity}
+            title={`Opacity ${Math.round(config.opacity * 100)}%`}
+            aria-label="Sticker opacity"
+            onChange={(e) => onUpdateConfig?.(item.id, { opacity: Number(e.target.value) })}
           />
+          <button
+            type="button"
+            className={styles.tbBtn}
+            title="Bring forward"
+            onClick={() => onUpdateConfig?.(item.id, { zIndex: Math.min(90, (config.zIndex ?? 10) + 10) })}
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            className={styles.tbBtn}
+            title="Send backward"
+            onClick={() => onUpdateConfig?.(item.id, { zIndex: Math.max(3, (config.zIndex ?? 10) - 10) })}
+          >
+            ↓
+          </button>
+          {onDuplicate && (
+            <button
+              type="button"
+              className={styles.tbBtn}
+              title="Duplicate sticker"
+              onClick={() => onDuplicate(item)}
+            >
+              ⧉
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              className={`${styles.tbBtn} ${styles.tbDanger}`}
+              title="Delete sticker"
+              onClick={() => onDelete(item.id)}
+            >
+              ✕
+            </button>
+          )}
         </div>
       )}
     </div>

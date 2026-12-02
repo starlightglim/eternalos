@@ -1,920 +1,608 @@
 /**
  * Custom Icon Library for EternalOS
- * 32x32 pixel art icons for user customization
- *
- * Categories:
- * - Colored Folders (6 colors)
- * - Emoji-style Icons (25+ icons)
+ * Cohesive minimal architectural duotone icons that automatically harmonize
+ * with the active theme, custom icon tint, and selected icon pack.
  */
 
-interface IconProps {
-  className?: string;
-  size?: number;
+import type { ReactNode } from 'react';
+import { StyledFolderIcon, type FolderColorOverrides, type IconProps } from './PixelIcons';
+import { useIconPack } from './iconPack';
+
+// =============================================================================
+// EDITORIAL COLORED FOLDERS (respects icon.pack: tinted / line / pixel / glass)
+// =============================================================================
+
+function makeFolderPalette(hex: string): FolderColorOverrides {
+  return {
+    accent: hex,
+    fill: `color-mix(in srgb, ${hex} 32%, var(--surface, #ffffff))`,
+    back: `color-mix(in srgb, ${hex} 48%, var(--surface, #ffffff))`,
+    stroke: `color-mix(in srgb, ${hex} 72%, var(--desktop-text-color, var(--text, #1c1e26)) 28%)`,
+  };
+}
+
+const RED_FOLDER = makeFolderPalette('#e05d6f');
+const BLUE_FOLDER = makeFolderPalette('#4c8bf5');
+const GREEN_FOLDER = makeFolderPalette('#3ca87a');
+const PURPLE_FOLDER = makeFolderPalette('#8b6cf6');
+const ORANGE_FOLDER = makeFolderPalette('#e68a3e');
+const PINK_FOLDER = makeFolderPalette('#dc6ca4');
+
+export function RedFolderIcon(props: IconProps) {
+  return <StyledFolderIcon {...props} colors={RED_FOLDER} />;
+}
+export function BlueFolderIcon(props: IconProps) {
+  return <StyledFolderIcon {...props} colors={BLUE_FOLDER} />;
+}
+export function GreenFolderIcon(props: IconProps) {
+  return <StyledFolderIcon {...props} colors={GREEN_FOLDER} />;
+}
+export function PurpleFolderIcon(props: IconProps) {
+  return <StyledFolderIcon {...props} colors={PURPLE_FOLDER} />;
+}
+export function OrangeFolderIcon(props: IconProps) {
+  return <StyledFolderIcon {...props} colors={ORANGE_FOLDER} />;
+}
+export function PinkFolderIcon(props: IconProps) {
+  return <StyledFolderIcon {...props} colors={PINK_FOLDER} />;
+}
+export function FolderBadgeIcon({
+  badgeColor = '#e05d6f',
+  ...props
+}: IconProps & { badgeColor?: string }) {
+  return <StyledFolderIcon {...props} badgeColor={badgeColor} />;
 }
 
 // =============================================================================
-// COLORED FOLDERS
+// SHARED THEME-ADAPTIVE GLYPH SHELL FOR ALL 31 CUSTOM ICONS
 // =============================================================================
 
-/**
- * Red Folder Icon
- */
-export function RedFolderIcon({ className, size = 32 }: IconProps) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <rect x="2" y="6" width="10" height="4" fill="#E53935" stroke="#000" strokeWidth="1" />
-      <rect x="2" y="9" width="28" height="18" fill="#E53935" stroke="#000" strokeWidth="1" />
-      <line x1="3" y1="10" x2="29" y2="10" stroke="#FF6659" strokeWidth="1" />
-      <line x1="3" y1="10" x2="3" y2="26" stroke="#FF6659" strokeWidth="1" />
-      <line x1="29" y1="10" x2="29" y2="26" stroke="#B71C1C" strokeWidth="1" />
-      <line x1="3" y1="26" x2="29" y2="26" stroke="#B71C1C" strokeWidth="1" />
-    </svg>
-  );
+const C = {
+  accent: 'var(--eos-icon-tint, var(--accent, #5b8af5))',
+  fillSoft: 'color-mix(in srgb, var(--eos-icon-tint, var(--accent, #5b8af5)) 17%, var(--surface, #ffffff))',
+  fillMid: 'color-mix(in srgb, var(--eos-icon-tint, var(--accent, #5b8af5)) 30%, var(--surface, #ffffff))',
+  stroke: 'color-mix(in srgb, var(--eos-icon-tint, var(--accent, #5b8af5)) 46%, var(--desktop-text-color, var(--text, #1c1e26)) 54%)',
+  lineInk: 'var(--eos-icon-tint, var(--desktop-text-color, var(--text, #1c1e26)))',
+  glassBg: 'color-mix(in srgb, var(--eos-icon-tint, var(--accent, #5b8af5)) 18%, color-mix(in srgb, var(--surface, #ffffff) 32%, transparent))',
+  glassBorder: 'color-mix(in srgb, #ffffff 42%, var(--eos-icon-tint, var(--accent, #5b8af5)) 32%)',
+  glassGlyph: 'color-mix(in srgb, var(--desktop-text-color, var(--text, #1c1e26)) 82%, var(--eos-icon-tint, var(--accent, #5b8af5)) 18%)',
+} as const;
+
+interface GlyphRenderCtx {
+  fill: string;
+  fillAlt: string;
+  stroke: string;
+  accent: string;
 }
 
-/**
- * Blue Folder Icon
- */
-export function BlueFolderIcon({ className, size = 32 }: IconProps) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <rect x="2" y="6" width="10" height="4" fill="#1E88E5" stroke="#000" strokeWidth="1" />
-      <rect x="2" y="9" width="28" height="18" fill="#1E88E5" stroke="#000" strokeWidth="1" />
-      <line x1="3" y1="10" x2="29" y2="10" stroke="#64B5F6" strokeWidth="1" />
-      <line x1="3" y1="10" x2="3" y2="26" stroke="#64B5F6" strokeWidth="1" />
-      <line x1="29" y1="10" x2="29" y2="26" stroke="#0D47A1" strokeWidth="1" />
-      <line x1="3" y1="26" x2="29" y2="26" stroke="#0D47A1" strokeWidth="1" />
-    </svg>
-  );
-}
+function CustomGlyph({
+  className,
+  size = 40,
+  pack: packOverride,
+  render,
+}: IconProps & { render: (ctx: GlyphRenderCtx) => ReactNode }) {
+  const pack = useIconPack(packOverride);
 
-/**
- * Green Folder Icon
- */
-export function GreenFolderIcon({ className, size = 32 }: IconProps) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <rect x="2" y="6" width="10" height="4" fill="#43A047" stroke="#000" strokeWidth="1" />
-      <rect x="2" y="9" width="28" height="18" fill="#43A047" stroke="#000" strokeWidth="1" />
-      <line x1="3" y1="10" x2="29" y2="10" stroke="#81C784" strokeWidth="1" />
-      <line x1="3" y1="10" x2="3" y2="26" stroke="#81C784" strokeWidth="1" />
-      <line x1="29" y1="10" x2="29" y2="26" stroke="#1B5E20" strokeWidth="1" />
-      <line x1="3" y1="26" x2="29" y2="26" stroke="#1B5E20" strokeWidth="1" />
-    </svg>
-  );
-}
+  if (pack === 'glass') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 40 40" fill="none" className={className} aria-hidden="true">
+        <rect x="3" y="3" width="34" height="34" rx="9" fill={C.glassBg} stroke={C.glassBorder} strokeWidth="1.25" />
+        <path d="M9 4.4H31" stroke="rgba(255,255,255,0.52)" strokeWidth="1.1" strokeLinecap="round" />
+        <path
+          d="M4.2 12C4.2 7.5 7.5 4.2 12 4.2H28C32.5 4.2 35.8 7.5 35.8 12V17.5C28 20 12 20 4.2 17.5V12Z"
+          fill="rgba(255,255,255,0.2)"
+        />
+        <g transform="translate(6 6) scale(0.7)">
+          {render({
+            fill: 'color-mix(in srgb, var(--eos-icon-tint, var(--accent, #5b8af5)) 26%, transparent)',
+            fillAlt: 'color-mix(in srgb, var(--eos-icon-tint, var(--accent, #5b8af5)) 42%, transparent)',
+            stroke: C.glassGlyph,
+            accent: C.accent,
+          })}
+        </g>
+      </svg>
+    );
+  }
 
-/**
- * Purple Folder Icon
- */
-export function PurpleFolderIcon({ className, size = 32 }: IconProps) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <rect x="2" y="6" width="10" height="4" fill="#8E24AA" stroke="#000" strokeWidth="1" />
-      <rect x="2" y="9" width="28" height="18" fill="#8E24AA" stroke="#000" strokeWidth="1" />
-      <line x1="3" y1="10" x2="29" y2="10" stroke="#BA68C8" strokeWidth="1" />
-      <line x1="3" y1="10" x2="3" y2="26" stroke="#BA68C8" strokeWidth="1" />
-      <line x1="29" y1="10" x2="29" y2="26" stroke="#4A148C" strokeWidth="1" />
-      <line x1="3" y1="26" x2="29" y2="26" stroke="#4A148C" strokeWidth="1" />
-    </svg>
-  );
-}
+  const isLine = pack === 'line';
+  const ctx: GlyphRenderCtx = isLine
+    ? { fill: 'none', fillAlt: 'none', stroke: C.lineInk, accent: C.accent }
+    : { fill: C.fillSoft, fillAlt: C.fillMid, stroke: C.stroke, accent: C.accent };
 
-/**
- * Orange Folder Icon
- */
-export function OrangeFolderIcon({ className, size = 32 }: IconProps) {
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 32 32"
+      viewBox="0 0 40 40"
+      fill="none"
+      shapeRendering={pack === 'pixel' ? 'crispEdges' : undefined}
       className={className}
-      style={{ imageRendering: 'pixelated' }}
+      aria-hidden="true"
     >
-      <rect x="2" y="6" width="10" height="4" fill="#FB8C00" stroke="#000" strokeWidth="1" />
-      <rect x="2" y="9" width="28" height="18" fill="#FB8C00" stroke="#000" strokeWidth="1" />
-      <line x1="3" y1="10" x2="29" y2="10" stroke="#FFB74D" strokeWidth="1" />
-      <line x1="3" y1="10" x2="3" y2="26" stroke="#FFB74D" strokeWidth="1" />
-      <line x1="29" y1="10" x2="29" y2="26" stroke="#E65100" strokeWidth="1" />
-      <line x1="3" y1="26" x2="29" y2="26" stroke="#E65100" strokeWidth="1" />
-    </svg>
-  );
-}
-
-/**
- * Pink Folder Icon
- */
-export function PinkFolderIcon({ className, size = 32 }: IconProps) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <rect x="2" y="6" width="10" height="4" fill="#EC407A" stroke="#000" strokeWidth="1" />
-      <rect x="2" y="9" width="28" height="18" fill="#EC407A" stroke="#000" strokeWidth="1" />
-      <line x1="3" y1="10" x2="29" y2="10" stroke="#F48FB1" strokeWidth="1" />
-      <line x1="3" y1="10" x2="3" y2="26" stroke="#F48FB1" strokeWidth="1" />
-      <line x1="29" y1="10" x2="29" y2="26" stroke="#AD1457" strokeWidth="1" />
-      <line x1="3" y1="26" x2="29" y2="26" stroke="#AD1457" strokeWidth="1" />
+      {render(ctx)}
     </svg>
   );
 }
 
 // =============================================================================
-// EMOJI-STYLE ICONS
+// SYMBOLS, MEDIA, OBJECTS, NATURE & TECH
 // =============================================================================
 
-/**
- * Star Icon - Classic 5-point star
- */
-export function StarIcon({ className, size = 32 }: IconProps) {
+export function StarIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <polygon
-        points="16,2 20,12 30,12 22,18 25,28 16,22 7,28 10,18 2,12 12,12"
-        fill="#FFD700"
-        stroke="#000"
-        strokeWidth="1"
-      />
-      <polygon
-        points="16,5 18,11 12,11"
-        fill="#FFF59D"
-      />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fillAlt, stroke }) => (
+        <path
+          d="M20 5.5L24.3 14.3L34 15.7L27 22.5L28.6 32.2L20 27.6L11.4 32.2L13 22.5L6 15.7L15.7 14.3L20 5.5Z"
+          fill={fillAlt}
+          stroke={stroke}
+          strokeWidth="1.45"
+          strokeLinejoin="round"
+        />
+      )}
+    />
   );
 }
 
-/**
- * Heart Icon - Classic heart shape
- */
-export function HeartIcon({ className, size = 32 }: IconProps) {
+export function HeartIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <path
-        d="M16 28 C16 28 4 18 4 10 C4 5 8 2 12 2 C14 2 16 4 16 6 C16 4 18 2 20 2 C24 2 28 5 28 10 C28 18 16 28 16 28"
-        fill="#E53935"
-        stroke="#000"
-        strokeWidth="1"
-      />
-      <ellipse cx="10" cy="8" rx="2" ry="1" fill="#FF8A80" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fillAlt, stroke }) => (
+        <path
+          d="M20 33.5C20 33.5 6.5 25.2 6.5 15.2C6.5 10.6 10 7.5 14.2 7.5C16.9 7.5 19 9 20 11.2C21 9 23.1 7.5 25.8 7.5C30 7.5 33.5 10.6 33.5 15.2C33.5 25.2 20 33.5 20 33.5Z"
+          fill={fillAlt}
+          stroke={stroke}
+          strokeWidth="1.45"
+          strokeLinejoin="round"
+        />
+      )}
+    />
   );
 }
 
-/**
- * Music Note Icon - Single eighth note
- */
-export function MusicNoteIcon({ className, size = 32 }: IconProps) {
+export function MusicNoteIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <ellipse cx="10" cy="24" rx="6" ry="4" fill="#1E88E5" stroke="#000" strokeWidth="1" />
-      <rect x="14" y="6" width="3" height="18" fill="#1E88E5" stroke="#000" strokeWidth="1" />
-      <path
-        d="M17 6 Q24 4 26 10 Q24 14 17 12 Z"
-        fill="#1E88E5"
-        stroke="#000"
-        strokeWidth="1"
-      />
-      <line x1="15" y1="8" x2="15" y2="12" stroke="#64B5F6" strokeWidth="1" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fillAlt, stroke, accent }) => (
+        <>
+          <path d="M15.5 27.5V11.5L30.5 8.5V24.5" stroke={stroke} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M15.5 15.5L30.5 12.5" stroke={accent} strokeWidth="1.35" />
+          <ellipse cx="12.2" cy="28" rx="3.8" ry="2.8" fill={fillAlt} stroke={stroke} strokeWidth="1.45" />
+          <ellipse cx="27.2" cy="25" rx="3.8" ry="2.8" fill={fillAlt} stroke={stroke} strokeWidth="1.45" />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Camera Icon - Classic camera
- */
-export function CameraIcon({ className, size = 32 }: IconProps) {
+export function CameraIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <rect x="2" y="10" width="28" height="18" fill="#424242" stroke="#000" strokeWidth="1" />
-      <rect x="10" y="6" width="12" height="5" fill="#616161" stroke="#000" strokeWidth="1" />
-      <circle cx="16" cy="19" r="6" fill="#1E88E5" stroke="#000" strokeWidth="1" />
-      <circle cx="16" cy="19" r="3" fill="#0D47A1" stroke="#000" strokeWidth="1" />
-      <circle cx="15" cy="18" r="1" fill="#64B5F6" />
-      <rect x="24" y="12" width="4" height="3" fill="#E53935" stroke="#000" strokeWidth="1" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fill, fillAlt, stroke, accent }) => (
+        <>
+          <path d="M13.5 12L15.4 8.5H24.6L26.5 12H32C33.66 12 35 13.34 35 15V29C35 30.66 33.66 32 32 32H8C6.34 32 5 30.66 5 29V15C5 13.34 6.34 12 8 12H13.5Z" fill={fill} stroke={stroke} strokeWidth="1.45" strokeLinejoin="round" />
+          <circle cx="20" cy="22" r="6" fill={fillAlt} stroke={stroke} strokeWidth="1.4" />
+          <circle cx="20" cy="22" r="2.2" fill={accent} />
+          <circle cx="30" cy="16.2" r="1.2" fill={accent} />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Book Icon - Closed book
- */
-export function BookIcon({ className, size = 32 }: IconProps) {
+export function BookIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <rect x="6" y="4" width="20" height="24" fill="#8D6E63" stroke="#000" strokeWidth="1" />
-      <rect x="8" y="4" width="16" height="24" fill="#D32F2F" stroke="#000" strokeWidth="1" />
-      <line x1="9" y1="4" x2="9" y2="28" stroke="#EF5350" strokeWidth="1" />
-      <rect x="10" y="6" width="12" height="3" fill="#FFECB3" stroke="#000" strokeWidth="1" />
-      <line x1="12" y1="12" x2="20" y2="12" stroke="#FFECB3" strokeWidth="1" />
-      <line x1="12" y1="15" x2="18" y2="15" stroke="#FFECB3" strokeWidth="1" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fill, fillAlt, stroke, accent }) => (
+        <>
+          <path d="M8.5 8.5C8.5 6.84 9.84 5.5 11.5 5.5H30.5C31.6 5.5 32.5 6.4 32.5 7.5V29.5H12C10.07 29.5 8.5 31.07 8.5 33V8.5Z" fill={fill} stroke={stroke} strokeWidth="1.45" strokeLinejoin="round" />
+          <path d="M32.5 29.5V33.5H12C10.07 33.5 8.5 32.2 8.5 30.5" stroke={stroke} strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+          <line x1="13.5" y1="6" x2="13.5" y2="29" stroke={stroke} strokeWidth="1.2" strokeOpacity="0.45" />
+          <rect x="17" y="12" width="11" height="2.4" rx="1.2" fill={accent} opacity="0.85" />
+          <rect x="17" y="17.5" width="9" height="1.8" rx="0.9" fill={fillAlt} />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Game Controller Icon
- */
-export function GameControllerIcon({ className, size = 32 }: IconProps) {
+export function GameControllerIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <path
-        d="M4 12 Q4 8 8 8 L24 8 Q28 8 28 12 L28 20 Q28 26 22 26 L20 20 L12 20 L10 26 Q4 26 4 20 Z"
-        fill="#424242"
-        stroke="#000"
-        strokeWidth="1"
-      />
-      <rect x="7" y="13" width="2" height="6" fill="#616161" stroke="#000" strokeWidth="1" />
-      <rect x="6" y="15" width="4" height="2" fill="#616161" stroke="#000" strokeWidth="1" />
-      <circle cx="22" cy="13" r="2" fill="#E53935" stroke="#000" strokeWidth="1" />
-      <circle cx="25" cy="16" r="2" fill="#1E88E5" stroke="#000" strokeWidth="1" />
-      <rect x="14" y="18" width="4" height="1" fill="#616161" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fill, stroke, accent }) => (
+        <>
+          <path
+            d="M11 12.5H29C32.4 12.5 35 15.2 35.4 18.6L36 25.4C36.4 28.9 33.7 31.5 30.4 31.5C28.4 31.5 26.6 30.4 25.6 28.6L24 25.8H16L14.4 28.6C13.4 30.4 11.6 31.5 9.6 31.5C6.3 31.5 3.6 28.9 4 25.4L4.6 18.6C5 15.2 7.6 12.5 11 12.5Z"
+            fill={fill}
+            stroke={stroke}
+            strokeWidth="1.45"
+            strokeLinejoin="round"
+          />
+          <path d="M12.5 16.5V22.5M9.5 19.5H15.5" stroke={stroke} strokeWidth="1.6" strokeLinecap="round" />
+          <circle cx="27.5" cy="18" r="1.4" fill={accent} />
+          <circle cx="30.5" cy="21" r="1.4" fill={accent} />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Coffee Icon - Coffee cup
- */
-export function CoffeeIcon({ className, size = 32 }: IconProps) {
+export function CoffeeIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <path d="M8 10 L10 28 L22 28 L24 10 Z" fill="#FFFFFF" stroke="#000" strokeWidth="1" />
-      <rect x="8" y="10" width="16" height="4" fill="#6D4C41" stroke="#000" strokeWidth="1" />
-      <path d="M24 12 Q30 12 30 18 Q30 24 24 24" fill="none" stroke="#000" strokeWidth="2" />
-      <path d="M10 6 Q11 4 12 6" fill="none" stroke="#9E9E9E" strokeWidth="1" />
-      <path d="M15 5 Q16 3 17 5" fill="none" stroke="#9E9E9E" strokeWidth="1" />
-      <path d="M20 6 Q21 4 22 6" fill="none" stroke="#9E9E9E" strokeWidth="1" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fill, stroke, accent }) => (
+        <>
+          <path d="M14 10.5C13.3 9 14.7 7.8 14 6.5M19 10.5C18.3 9 19.7 7.8 19 6.5M24 10.5C23.3 9 24.7 7.8 24 6.5" stroke={accent} strokeWidth="1.35" strokeLinecap="round" />
+          <path d="M8.5 14.5H29.5V25.5C29.5 30.2 25.7 34 21 34H17C12.3 34 8.5 30.2 8.5 25.5V14.5Z" fill={fill} stroke={stroke} strokeWidth="1.45" strokeLinejoin="round" />
+          <path d="M29.5 17H32.2C34.3 17 36 18.7 36 20.8C36 22.9 34.3 24.6 32.2 24.6H29.5" stroke={stroke} strokeWidth="1.45" strokeLinecap="round" />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Planet Icon - Saturn-like planet with ring
- */
-export function PlanetIcon({ className, size = 32 }: IconProps) {
+export function PlanetIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <ellipse cx="16" cy="16" rx="14" ry="4" fill="none" stroke="#FFB74D" strokeWidth="2" />
-      <circle cx="16" cy="16" r="8" fill="#FF7043" stroke="#000" strokeWidth="1" />
-      <ellipse cx="16" cy="16" rx="14" ry="4" fill="none" stroke="#000" strokeWidth="1"
-        strokeDasharray="0 12 28 100" />
-      <path d="M12 12 Q14 10 18 12" fill="none" stroke="#FFAB91" strokeWidth="1" />
-      <line x1="10" y1="18" x2="22" y2="18" stroke="#BF360C" strokeWidth="1" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fillAlt, stroke, accent }) => (
+        <>
+          <circle cx="20" cy="20" r="10" fill={fillAlt} stroke={stroke} strokeWidth="1.45" />
+          <ellipse cx="20" cy="20" rx="16.5" ry="5" transform="rotate(-18 20 20)" stroke={accent} strokeWidth="1.6" />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Lightning Icon - Lightning bolt
- */
-export function LightningIcon({ className, size = 32 }: IconProps) {
+export function LightningIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <polygon
-        points="18,2 8,14 14,14 12,30 24,16 17,16 22,2"
-        fill="#FFD600"
-        stroke="#000"
-        strokeWidth="1"
-      />
-      <polygon
-        points="17,4 10,13 14,13"
-        fill="#FFFF8D"
-      />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fillAlt, stroke }) => (
+        <path d="M22.5 5L9.5 21.5H19L16.5 35L30.5 18H20.8L22.5 5Z" fill={fillAlt} stroke={stroke} strokeWidth="1.45" strokeLinejoin="round" />
+      )}
+    />
   );
 }
 
-/**
- * Fire Icon - Flame
- */
-export function FireIcon({ className, size = 32 }: IconProps) {
+export function FireIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <path
-        d="M16 2 Q22 8 22 14 Q26 10 24 18 Q28 16 26 24 Q26 30 16 30 Q6 30 6 24 Q4 16 8 18 Q6 10 10 14 Q10 8 16 2"
-        fill="#FF6D00"
-        stroke="#000"
-        strokeWidth="1"
-      />
-      <path
-        d="M16 10 Q20 14 18 20 Q18 26 16 28 Q14 26 14 20 Q12 14 16 10"
-        fill="#FFD600"
-      />
-      <path
-        d="M16 16 Q18 18 17 22 Q17 26 16 26 Q15 26 15 22 Q14 18 16 16"
-        fill="#FFFF8D"
-      />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fill, fillAlt, stroke }) => (
+        <>
+          <path d="M21 5.5C21 5.5 28.5 11.2 28.5 18.2C28.5 20.2 27.9 21.8 27 23C29 21.5 30.2 19.2 30.2 16.8C32.2 19.6 33 22.8 33 25.5C33 31.6 27.5 35.5 20 35.5C12.5 35.5 7 31.6 7 25.5C7 20.2 11.2 16 13.5 13.5C13.2 15.5 14 17.5 15.5 18.6C14.8 14 17 9 21 5.5Z" fill={fill} stroke={stroke} strokeWidth="1.45" strokeLinejoin="round" />
+          <path d="M20 20C20 20 24.5 23.8 24.5 28C24.5 31 22.5 33 20 33C17.5 33 15.5 31 15.5 28C15.5 24.5 18 22 20 20Z" fill={fillAlt} />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Sparkle Icon - Magic sparkle/star burst
- */
-export function SparkleIcon({ className, size = 32 }: IconProps) {
+export function SparkleIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <polygon
-        points="16,2 18,12 28,16 18,20 16,30 14,20 4,16 14,12"
-        fill="#AB47BC"
-        stroke="#000"
-        strokeWidth="1"
-      />
-      <polygon
-        points="16,6 17,13 14,13"
-        fill="#E1BEE7"
-      />
-      <circle cx="8" cy="8" r="2" fill="#CE93D8" stroke="#000" strokeWidth="1" />
-      <circle cx="26" cy="24" r="2" fill="#CE93D8" stroke="#000" strokeWidth="1" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fillAlt, stroke, accent }) => (
+        <>
+          <path d="M18.5 6L21.5 15.5L31 18.5L21.5 21.5L18.5 31L15.5 21.5L6 18.5L15.5 15.5L18.5 6Z" fill={fillAlt} stroke={stroke} strokeWidth="1.45" strokeLinejoin="round" />
+          <path d="M30.5 7L31.7 10.8L35.5 12L31.7 13.2L30.5 17L29.3 13.2L25.5 12L29.3 10.8L30.5 7Z" fill={accent} />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Clock Icon - Wall clock
- */
-export function ClockIcon({ className, size = 32 }: IconProps) {
+export function ClockIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <circle cx="16" cy="16" r="13" fill="#FFFFFF" stroke="#000" strokeWidth="2" />
-      <circle cx="16" cy="16" r="11" fill="#FAFAFA" stroke="#000" strokeWidth="1" />
-      <line x1="16" y1="6" x2="16" y2="8" stroke="#000" strokeWidth="2" />
-      <line x1="16" y1="24" x2="16" y2="26" stroke="#000" strokeWidth="2" />
-      <line x1="6" y1="16" x2="8" y2="16" stroke="#000" strokeWidth="2" />
-      <line x1="24" y1="16" x2="26" y2="16" stroke="#000" strokeWidth="2" />
-      <line x1="16" y1="16" x2="16" y2="9" stroke="#000" strokeWidth="2" />
-      <line x1="16" y1="16" x2="22" y2="16" stroke="#000" strokeWidth="2" />
-      <circle cx="16" cy="16" r="2" fill="#E53935" stroke="#000" strokeWidth="1" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fill, stroke, accent }) => (
+        <>
+          <circle cx="20" cy="20" r="14" fill={fill} stroke={stroke} strokeWidth="1.45" />
+          <path d="M20 12.5V20L25.5 22.5" stroke={stroke} strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="20" cy="20" r="1.8" fill={accent} />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Mail Icon - Envelope
- */
-export function MailIcon({ className, size = 32 }: IconProps) {
+export function MailIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <rect x="2" y="6" width="28" height="20" fill="#FFFFFF" stroke="#000" strokeWidth="1" />
-      <polyline points="2,6 16,18 30,6" fill="none" stroke="#000" strokeWidth="1" />
-      <line x1="2" y1="26" x2="12" y2="16" stroke="#000" strokeWidth="1" />
-      <line x1="30" y1="26" x2="20" y2="16" stroke="#000" strokeWidth="1" />
-      <polygon points="2,6 16,18 30,6 30,8 16,20 2,8" fill="#E0E0E0" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fill, stroke, accent }) => (
+        <>
+          <rect x="5" y="9" width="30" height="22" rx="4" fill={fill} stroke={stroke} strokeWidth="1.45" />
+          <path d="M6.5 11.5L20 22L33.5 11.5" stroke={accent} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Key Icon - Classic key
- */
-export function KeyIcon({ className, size = 32 }: IconProps) {
+export function KeyIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <circle cx="10" cy="10" r="6" fill="#FFD600" stroke="#000" strokeWidth="1" />
-      <circle cx="10" cy="10" r="2" fill="#FFFFFF" stroke="#000" strokeWidth="1" />
-      <rect x="14" y="8" width="14" height="4" fill="#FFD600" stroke="#000" strokeWidth="1" />
-      <rect x="24" y="12" width="3" height="4" fill="#FFD600" stroke="#000" strokeWidth="1" />
-      <rect x="20" y="12" width="3" height="3" fill="#FFD600" stroke="#000" strokeWidth="1" />
-      <line x1="9" y1="6" x2="11" y2="8" stroke="#FFFF8D" strokeWidth="1" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fillAlt, stroke }) => (
+        <>
+          <circle cx="13.5" cy="20" r="7" fill={fillAlt} stroke={stroke} strokeWidth="1.45" />
+          <circle cx="12.5" cy="20" r="2.2" fill="none" stroke={stroke} strokeWidth="1.35" />
+          <path d="M20.5 20H34.5V24.5M29 20V23.5" stroke={stroke} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Lock Icon - Padlock
- */
-export function LockIcon({ className, size = 32 }: IconProps) {
+export function LockIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <rect x="6" y="14" width="20" height="14" fill="#FFD600" stroke="#000" strokeWidth="1" />
-      <path d="M10 14 L10 10 Q10 4 16 4 Q22 4 22 10 L22 14" fill="none" stroke="#000" strokeWidth="2" />
-      <circle cx="16" cy="21" r="2" fill="#000" />
-      <rect x="15" y="21" width="2" height="4" fill="#000" />
-      <line x1="8" y1="16" x2="24" y2="16" stroke="#FFFF8D" strokeWidth="1" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fillAlt, stroke, accent }) => (
+        <>
+          <path d="M13.5 17.5V13C13.5 9.4 16.4 6.5 20 6.5C23.6 6.5 26.5 9.4 26.5 13V17.5" stroke={stroke} strokeWidth="1.6" strokeLinecap="round" />
+          <rect x="8.5" y="17.5" width="23" height="16.5" rx="4" fill={fillAlt} stroke={stroke} strokeWidth="1.45" />
+          <circle cx="20" cy="25" r="2" fill={accent} />
+          <line x1="20" y1="27" x2="20" y2="30" stroke={accent} strokeWidth="1.6" strokeLinecap="round" />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Gift Icon - Wrapped present
- */
-export function GiftIcon({ className, size = 32 }: IconProps) {
+export function GiftIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <rect x="4" y="12" width="24" height="16" fill="#E53935" stroke="#000" strokeWidth="1" />
-      <rect x="4" y="8" width="24" height="5" fill="#EF5350" stroke="#000" strokeWidth="1" />
-      <rect x="14" y="8" width="4" height="20" fill="#FFD600" stroke="#000" strokeWidth="1" />
-      <rect x="4" y="10" width="24" height="4" fill="none" stroke="none" />
-      <rect x="6" y="10" width="8" height="3" fill="#FFD600" stroke="#000" strokeWidth="1" />
-      <rect x="18" y="10" width="8" height="3" fill="#FFD600" stroke="#000" strokeWidth="1" />
-      <ellipse cx="12" cy="6" rx="4" ry="3" fill="#FFD600" stroke="#000" strokeWidth="1" />
-      <ellipse cx="20" cy="6" rx="4" ry="3" fill="#FFD600" stroke="#000" strokeWidth="1" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fill, fillAlt, stroke, accent }) => (
+        <>
+          <rect x="7.5" y="17.5" width="25" height="16.5" rx="3" fill={fill} stroke={stroke} strokeWidth="1.45" />
+          <rect x="5.5" y="12" width="29" height="6" rx="2" fill={fillAlt} stroke={stroke} strokeWidth="1.45" />
+          <line x1="20" y1="12" x2="20" y2="34" stroke={accent} strokeWidth="1.8" />
+          <path d="M20 12C20 12 13 11.5 13 8.5C13 6.8 14.5 6 16 6C18.5 6 20 9.2 20 12ZM20 12C20 12 27 11.5 27 8.5C27 6.8 25.5 6 24 6C21.5 6 20 9.2 20 12Z" stroke={accent} strokeWidth="1.45" strokeLinejoin="round" />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Flag Icon - Waving flag
- */
-export function FlagIcon({ className, size = 32 }: IconProps) {
+export function FlagIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <rect x="6" y="4" width="2" height="26" fill="#8D6E63" stroke="#000" strokeWidth="1" />
-      <path
-        d="M8 4 L28 4 Q26 10 28 16 L8 16 Z"
-        fill="#E53935"
-        stroke="#000"
-        strokeWidth="1"
-      />
-      <line x1="8" y1="6" x2="26" y2="6" stroke="#EF5350" strokeWidth="1" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fillAlt, stroke }) => (
+        <>
+          <line x1="10" y1="6.5" x2="10" y2="34.5" stroke={stroke} strokeWidth="1.7" strokeLinecap="round" />
+          <path d="M10 8C15 6.5 19.5 10 24.5 8.5C27.5 7.6 29.5 7.2 31.5 8V22C29.2 21 27 21.5 24.2 22.4C19.5 23.8 15 20.5 10 22V8Z" fill={fillAlt} stroke={stroke} strokeWidth="1.45" strokeLinejoin="round" />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Leaf Icon - Nature leaf
- */
-export function LeafIcon({ className, size = 32 }: IconProps) {
+export function LeafIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <path
-        d="M16 4 Q28 4 28 16 Q28 28 16 28 Q16 16 6 16 Q6 4 16 4"
-        fill="#43A047"
-        stroke="#000"
-        strokeWidth="1"
-      />
-      <path d="M16 28 Q16 16 28 16" fill="none" stroke="#81C784" strokeWidth="2" />
-      <path d="M8 28 Q10 22 16 28" fill="none" stroke="#6D4C41" strokeWidth="2" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fillAlt, stroke, accent }) => (
+        <>
+          <path d="M32 8C20 8 10 14 10 26C10 29 11 31 12.5 32.5C14 33.5 16 34 19 34C30 34 33 22 32 8Z" fill={fillAlt} stroke={stroke} strokeWidth="1.45" strokeLinejoin="round" />
+          <path d="M8.5 34.5C13.5 29.5 19 23 27.5 14" stroke={accent} strokeWidth="1.5" strokeLinecap="round" />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Sun Icon - Bright sun
- */
-export function SunIcon({ className, size = 32 }: IconProps) {
+export function SunIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <circle cx="16" cy="16" r="7" fill="#FFD600" stroke="#000" strokeWidth="1" />
-      <line x1="16" y1="2" x2="16" y2="6" stroke="#FFD600" strokeWidth="2" />
-      <line x1="16" y1="26" x2="16" y2="30" stroke="#FFD600" strokeWidth="2" />
-      <line x1="2" y1="16" x2="6" y2="16" stroke="#FFD600" strokeWidth="2" />
-      <line x1="26" y1="16" x2="30" y2="16" stroke="#FFD600" strokeWidth="2" />
-      <line x1="6" y1="6" x2="9" y2="9" stroke="#FFD600" strokeWidth="2" />
-      <line x1="23" y1="23" x2="26" y2="26" stroke="#FFD600" strokeWidth="2" />
-      <line x1="6" y1="26" x2="9" y2="23" stroke="#FFD600" strokeWidth="2" />
-      <line x1="23" y1="9" x2="26" y2="6" stroke="#FFD600" strokeWidth="2" />
-      <circle cx="14" cy="14" r="2" fill="#FFFF8D" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fillAlt, stroke, accent }) => (
+        <>
+          <circle cx="20" cy="20" r="7.5" fill={fillAlt} stroke={stroke} strokeWidth="1.45" />
+          <g stroke={accent} strokeWidth="1.65" strokeLinecap="round">
+            <line x1="20" y1="5.5" x2="20" y2="8.5" />
+            <line x1="20" y1="31.5" x2="20" y2="34.5" />
+            <line x1="5.5" y1="20" x2="8.5" y2="20" />
+            <line x1="31.5" y1="20" x2="34.5" y2="20" />
+            <line x1="9.8" y1="9.8" x2="12" y2="12" />
+            <line x1="28" y1="28" x2="30.2" y2="30.2" />
+            <line x1="30.2" y1="9.8" x2="28" y2="12" />
+            <line x1="12" y1="28" x2="9.8" y2="30.2" />
+          </g>
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Moon Icon - Crescent moon
- */
-export function MoonIcon({ className, size = 32 }: IconProps) {
+export function MoonIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <path
-        d="M20 4 Q28 8 28 16 Q28 24 20 28 Q24 24 24 16 Q24 8 20 4"
-        fill="#FFD600"
-        stroke="#000"
-        strokeWidth="1"
-      />
-      <circle cx="8" cy="8" r="1" fill="#FFFF8D" />
-      <circle cx="12" cy="24" r="1" fill="#FFFF8D" />
-      <circle cx="6" cy="18" r="2" fill="#FFFF8D" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fillAlt, stroke, accent }) => (
+        <>
+          <path d="M30 25.5C28 26.4 25.8 26.8 23.5 26.8C16.2 26.8 10.5 21 10.5 13.8C10.5 11.2 11.2 8.8 12.6 6.8C8.8 9.2 6.5 13.4 6.5 18.2C6.5 26 12.8 32.5 20.6 32.5C25.2 32.5 29.2 30.2 31.8 26.8C31.2 26.4 30.6 26 30 25.5Z" fill={fillAlt} stroke={stroke} strokeWidth="1.45" strokeLinejoin="round" />
+          <circle cx="28" cy="12" r="1.5" fill={accent} />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Cloud Icon - Fluffy cloud
- */
-export function CloudIcon({ className, size = 32 }: IconProps) {
+export function CloudIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <path
-        d="M8 24 Q2 24 2 18 Q2 14 6 14 Q6 8 14 8 Q20 8 22 12 Q28 12 28 18 Q28 24 22 24 Z"
-        fill="#FFFFFF"
-        stroke="#000"
-        strokeWidth="1"
-      />
-      <path
-        d="M6 16 Q4 16 4 18 Q4 22 8 22"
-        fill="none"
-        stroke="#E0E0E0"
-        strokeWidth="1"
-      />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fill, stroke }) => (
+        <path d="M12.5 30H29C32.6 30 35.5 27.1 35.5 23.5C35.5 20.1 32.9 17.4 29.6 17C28.6 12.2 24.4 8.5 19.3 8.5C13.8 8.5 9.3 12.8 9 18.2C6.5 19.1 4.8 21.4 4.8 24.1C4.8 27.4 8.2 30 12.5 30Z" fill={fill} stroke={stroke} strokeWidth="1.45" strokeLinejoin="round" />
+      )}
+    />
   );
 }
 
-/**
- * Rainbow Icon - Colorful rainbow arc
- */
-export function RainbowIcon({ className, size = 32 }: IconProps) {
+export function RainbowIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <path d="M2 28 Q2 8 16 8 Q30 8 30 28" fill="none" stroke="#E53935" strokeWidth="3" />
-      <path d="M5 28 Q5 11 16 11 Q27 11 27 28" fill="none" stroke="#FF9800" strokeWidth="3" />
-      <path d="M8 28 Q8 14 16 14 Q24 14 24 28" fill="none" stroke="#FFEB3B" strokeWidth="3" />
-      <path d="M11 28 Q11 17 16 17 Q21 17 21 28" fill="none" stroke="#4CAF50" strokeWidth="3" />
-      <path d="M14 28 Q14 20 16 20 Q18 20 18 28" fill="none" stroke="#2196F3" strokeWidth="3" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ stroke, accent }) => (
+        <>
+          <path d="M6 29C6 19.6 12.3 12 20 12C27.7 12 34 19.6 34 29" stroke={accent} strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M10.5 29C10.5 22.1 14.8 16.5 20 16.5C25.2 16.5 29.5 22.1 29.5 29" stroke={stroke} strokeWidth="2" strokeLinecap="round" strokeOpacity="0.72" />
+          <path d="M15 29C15 24.6 17.2 21 20 21C22.8 21 25 24.6 25 29" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" strokeOpacity="0.4" />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Diamond Icon - Gem/crystal
- */
-export function DiamondIcon({ className, size = 32 }: IconProps) {
+export function DiamondIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <polygon points="16,2 28,12 16,30 4,12" fill="#4FC3F7" stroke="#000" strokeWidth="1" />
-      <polygon points="16,2 22,12 16,12 10,12 16,2" fill="#81D4FA" stroke="#000" strokeWidth="1" />
-      <polygon points="10,12 16,12 16,30 4,12" fill="#29B6F6" stroke="#000" strokeWidth="1" />
-      <line x1="16" y1="12" x2="16" y2="30" stroke="#000" strokeWidth="1" />
-      <polygon points="16,4 18,10 14,10" fill="#E1F5FE" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fill, fillAlt, stroke }) => (
+        <>
+          <path d="M11.5 8H28.5L35 16.5L20 34L5 16.5L11.5 8Z" fill={fill} stroke={stroke} strokeWidth="1.45" strokeLinejoin="round" />
+          <path d="M5 16.5H35M11.5 8L15.5 16.5L20 34L24.5 16.5L28.5 8" stroke={stroke} strokeWidth="1.15" strokeOpacity="0.55" strokeLinejoin="round" />
+          <polygon points="20,8 24.5,16.5 15.5,16.5" fill={fillAlt} />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Lightbulb Icon - Idea bulb
- */
-export function LightbulbIcon({ className, size = 32 }: IconProps) {
+export function LightbulbIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <path
-        d="M12 20 Q8 18 8 12 Q8 4 16 4 Q24 4 24 12 Q24 18 20 20 Z"
-        fill="#FFD600"
-        stroke="#000"
-        strokeWidth="1"
-      />
-      <rect x="12" y="20" width="8" height="4" fill="#E0E0E0" stroke="#000" strokeWidth="1" />
-      <rect x="13" y="24" width="6" height="2" fill="#9E9E9E" stroke="#000" strokeWidth="1" />
-      <path d="M14 26 Q16 28 18 26" fill="#9E9E9E" stroke="#000" strokeWidth="1" />
-      <line x1="14" y1="21" x2="18" y2="21" stroke="#000" strokeWidth="1" />
-      <line x1="14" y1="23" x2="18" y2="23" stroke="#000" strokeWidth="1" />
-      <path d="M12 10 Q14 8 16 10" fill="none" stroke="#FFFF8D" strokeWidth="1" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fillAlt, stroke, accent }) => (
+        <>
+          <path d="M20 6C13.6 6 8.5 11.1 8.5 17.5C8.5 21.7 10.7 25.3 14 27.3C14.6 27.7 15 28.3 15 29V30H25V29C25 28.3 25.4 27.7 26 27.3C29.3 25.3 31.5 21.7 31.5 17.5C31.5 11.1 26.4 6 20 6Z" fill={fillAlt} stroke={stroke} strokeWidth="1.45" />
+          <line x1="15.5" y1="33" x2="24.5" y2="33" stroke={stroke} strokeWidth="1.6" strokeLinecap="round" />
+          <line x1="17.5" y1="36" x2="22.5" y2="36" stroke={stroke} strokeWidth="1.6" strokeLinecap="round" />
+          <path d="M16 14C16.8 11.8 18.4 10.5 20.5 10.5" stroke={accent} strokeWidth="1.5" strokeLinecap="round" />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Rocket Icon - Space rocket
- */
-export function RocketIcon({ className, size = 32 }: IconProps) {
+export function RocketIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <path
-        d="M16 2 Q22 8 22 18 L20 24 L12 24 L10 18 Q10 8 16 2"
-        fill="#E0E0E0"
-        stroke="#000"
-        strokeWidth="1"
-      />
-      <ellipse cx="16" cy="12" rx="3" ry="4" fill="#4FC3F7" stroke="#000" strokeWidth="1" />
-      <polygon points="10,18 6,24 10,22" fill="#E53935" stroke="#000" strokeWidth="1" />
-      <polygon points="22,18 26,24 22,22" fill="#E53935" stroke="#000" strokeWidth="1" />
-      <polygon points="12,24 16,30 20,24" fill="#FF9800" stroke="#000" strokeWidth="1" />
-      <polygon points="14,24 16,28 18,24" fill="#FFD600" />
-      <line x1="14" y1="6" x2="15" y2="8" stroke="#FFFFFF" strokeWidth="1" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fill, fillAlt, stroke, accent }) => (
+        <>
+          <path d="M20 5.5C24.8 9.6 27 16 27 23.5L24.5 29.5H15.5L13 23.5C13 16 15.2 9.6 20 5.5Z" fill={fill} stroke={stroke} strokeWidth="1.45" strokeLinejoin="round" />
+          <path d="M13.5 21L7.5 28.5L14 27.5M26.5 21L32.5 28.5L26 27.5" fill={fillAlt} stroke={stroke} strokeWidth="1.35" strokeLinejoin="round" />
+          <circle cx="20" cy="18" r="3" fill={accent} />
+          <path d="M17.5 30L20 35.5L22.5 30" stroke={accent} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Palette Icon - Artist palette
- */
-export function PaletteIcon({ className, size = 32 }: IconProps) {
+export function PaletteIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <ellipse cx="16" cy="16" rx="13" ry="11" fill="#8D6E63" stroke="#000" strokeWidth="1" />
-      <ellipse cx="20" cy="22" rx="3" ry="2" fill="#8D6E63" stroke="#000" strokeWidth="1" />
-      <circle cx="10" cy="12" r="3" fill="#E53935" stroke="#000" strokeWidth="1" />
-      <circle cx="16" cy="9" r="2" fill="#FFD600" stroke="#000" strokeWidth="1" />
-      <circle cx="22" cy="11" r="2" fill="#4CAF50" stroke="#000" strokeWidth="1" />
-      <circle cx="10" cy="20" r="2" fill="#2196F3" stroke="#000" strokeWidth="1" />
-      <circle cx="16" cy="18" r="2" fill="#9C27B0" stroke="#000" strokeWidth="1" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fill, stroke, accent }) => (
+        <>
+          <path d="M20 6.5C11.4 6.5 4.5 12.8 4.5 20.5C4.5 28.2 11.4 33.8 20 33.8C22.6 33.8 24.5 32.2 24.5 30C24.5 28.8 24 27.8 23.3 27.1C22.7 26.5 23.2 25.4 24.1 25.4H26.8C31.6 25.4 35.5 21.8 35.5 17.3C35.5 11.2 28.6 6.5 20 6.5Z" fill={fill} stroke={stroke} strokeWidth="1.45" />
+          <circle cx="12.5" cy="18.5" r="2.2" fill={accent} />
+          <circle cx="16.5" cy="12.5" r="2" fill={stroke} opacity="0.65" />
+          <circle cx="24" cy="12.5" r="2" fill={stroke} opacity="0.65" />
+          <circle cx="29" cy="17.5" r="2" fill={accent} opacity="0.7" />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Pencil Icon - Writing pencil
- */
-export function PencilIcon({ className, size = 32 }: IconProps) {
+export function PencilIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <polygon points="4,28 6,20 12,26" fill="#FFCC80" stroke="#000" strokeWidth="1" />
-      <rect x="6" y="6" width="6" height="18" fill="#FFD600" stroke="#000" strokeWidth="1" transform="rotate(45 9 15)" />
-      <polygon points="21,3 27,9 24,12 18,6" fill="#EF9A9A" stroke="#000" strokeWidth="1" />
-      <line x1="5" y1="27" x2="7" y2="22" stroke="#000" strokeWidth="1" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fillAlt, stroke, accent }) => (
+        <>
+          <path d="M27.5 7.5L32.5 12.5L14.5 30.5L7.5 32.5L9.5 25.5L27.5 7.5Z" fill={fillAlt} stroke={stroke} strokeWidth="1.45" strokeLinejoin="round" />
+          <line x1="23.5" y1="11.5" x2="28.5" y2="16.5" stroke={accent} strokeWidth="1.5" />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Terminal Icon - Command prompt
- */
-export function TerminalIcon({ className, size = 32 }: IconProps) {
+export function TerminalIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <rect x="2" y="4" width="28" height="24" fill="#1E1E1E" stroke="#000" strokeWidth="1" />
-      <rect x="4" y="6" width="24" height="20" fill="#0D0D0D" stroke="#333" strokeWidth="1" />
-      <polyline points="8,12 12,16 8,20" fill="none" stroke="#4CAF50" strokeWidth="2" />
-      <line x1="14" y1="20" x2="22" y2="20" stroke="#4CAF50" strokeWidth="2" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fill, stroke, accent }) => (
+        <>
+          <rect x="4.5" y="7" width="31" height="26" rx="4.5" fill={fill} stroke={stroke} strokeWidth="1.45" />
+          <path d="M11 16L16 20L11 24" stroke={accent} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          <line x1="19" y1="24" x2="28" y2="24" stroke={stroke} strokeWidth="1.7" strokeLinecap="round" />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Folder with Badge - Generic folder with customizable badge
- */
-export function FolderBadgeIcon({ className, size = 32, badgeColor = '#E53935' }: IconProps & { badgeColor?: string }) {
+export function PhotoIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <rect x="2" y="6" width="10" height="4" fill="#FFCC00" stroke="#000" strokeWidth="1" />
-      <rect x="2" y="9" width="28" height="18" fill="#FFCC00" stroke="#000" strokeWidth="1" />
-      <line x1="3" y1="10" x2="29" y2="10" stroke="#FFE066" strokeWidth="1" />
-      <line x1="3" y1="10" x2="3" y2="26" stroke="#FFE066" strokeWidth="1" />
-      <line x1="29" y1="10" x2="29" y2="26" stroke="#CC9900" strokeWidth="1" />
-      <line x1="3" y1="26" x2="29" y2="26" stroke="#CC9900" strokeWidth="1" />
-      <circle cx="24" cy="12" r="5" fill={badgeColor} stroke="#000" strokeWidth="1" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fill, fillAlt, stroke, accent }) => (
+        <>
+          <rect x="7" y="5" width="26" height="30" rx="3.4" fill={fill} stroke={stroke} strokeWidth="1.45" />
+          <rect x="10.2" y="8.2" width="19.6" height="17.5" rx="1.6" fill={fillAlt} stroke={stroke} strokeWidth="1.1" strokeOpacity="0.45" />
+          <circle cx="24.5" cy="13" r="2" fill={accent} />
+          <path d="M11 25.5L16.5 18.5L21 23L24 20L29 25.5" stroke={stroke} strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Photo Icon - Instant photo
- */
-export function PhotoIcon({ className, size = 32 }: IconProps) {
+export function HeadphonesIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <rect x="4" y="2" width="24" height="28" fill="#FFFFFF" stroke="#000" strokeWidth="1" />
-      <rect x="6" y="4" width="20" height="18" fill="#87CEEB" stroke="#000" strokeWidth="1" />
-      <polygon points="6,18 12,12 18,16 26,10 26,22 6,22" fill="#43A047" />
-      <circle cx="20" cy="10" r="3" fill="#FFD600" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fillAlt, stroke }) => (
+        <>
+          <path d="M8.5 22V19.5C8.5 13 13.6 7.8 20 7.8C26.4 7.8 31.5 13 31.5 19.5V22" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" />
+          <rect x="5.5" y="20" width="6.5" height="11.5" rx="3" fill={fillAlt} stroke={stroke} strokeWidth="1.45" />
+          <rect x="28" y="20" width="6.5" height="11.5" rx="3" fill={fillAlt} stroke={stroke} strokeWidth="1.45" />
+        </>
+      )}
+    />
   );
 }
 
-/**
- * Headphones Icon - Music headphones
- */
-export function HeadphonesIcon({ className, size = 32 }: IconProps) {
+export function HomeIcon(props: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <path d="M6 18 Q6 6 16 6 Q26 6 26 18" fill="none" stroke="#424242" strokeWidth="3" />
-      <rect x="4" y="16" width="6" height="10" rx="2" fill="#424242" stroke="#000" strokeWidth="1" />
-      <rect x="22" y="16" width="6" height="10" rx="2" fill="#424242" stroke="#000" strokeWidth="1" />
-      <rect x="5" y="18" width="4" height="6" fill="#9E9E9E" stroke="#000" strokeWidth="1" />
-      <rect x="23" y="18" width="4" height="6" fill="#9E9E9E" stroke="#000" strokeWidth="1" />
-    </svg>
+    <CustomGlyph
+      {...props}
+      render={({ fill, fillAlt, stroke, accent }) => (
+        <>
+          <path d="M6.5 19L20 7.5L33.5 19" stroke={stroke} strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M10 17V31.5C10 32.6 10.9 33.5 12 33.5H28C29.1 33.5 30 32.6 30 31.5V17" fill={fill} stroke={stroke} strokeWidth="1.45" strokeLinejoin="round" />
+          <path d="M16.5 33.5V24.5C16.5 23.4 17.4 22.5 18.5 22.5H21.5C22.6 22.5 23.5 23.4 23.5 24.5V33.5" fill={fillAlt} stroke={accent} strokeWidth="1.35" />
+        </>
+      )}
+    />
   );
 }
-
-/**
- * Home Icon - House
- */
-export function HomeIcon({ className, size = 32 }: IconProps) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      className={className}
-      style={{ imageRendering: 'pixelated' }}
-    >
-      <polygon points="16,4 2,16 6,16 6,28 26,28 26,16 30,16" fill="#8D6E63" stroke="#000" strokeWidth="1" />
-      <rect x="8" y="16" width="6" height="12" fill="#FFCC80" stroke="#000" strokeWidth="1" />
-      <rect x="18" y="18" width="5" height="5" fill="#87CEEB" stroke="#000" strokeWidth="1" />
-      <polygon points="16,4 4,14 6,16 16,8 26,16 28,14" fill="#D32F2F" stroke="#000" strokeWidth="1" />
-      <rect x="22" y="6" width="3" height="6" fill="#757575" stroke="#000" strokeWidth="1" />
-    </svg>
-  );
-}
-
-// =============================================================================
-// ICON REGISTRY
-// =============================================================================
-
-/**
- * All available custom icons with metadata
- */

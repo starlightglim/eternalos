@@ -23,8 +23,6 @@
   color: var(--text);
   cursor: default;
   white-space: nowrap;
-  -webkit-font-smoothing: none;
-  -moz-osx-font-smoothing: unset;
 }
 
 .item:hover,

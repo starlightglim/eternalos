@@ -1,6 +1,7 @@
 import { openAppearance } from '../../utils/openAppearance';
 import { takePendingRice } from '../../estheme/pendingRice';
 import { ConkyLayer } from './ConkyLayer';
+import { DesktopDock } from './DesktopDock';
 import { useTiling } from '../../hooks/useTiling';
 import { useCallback, useRef, useState, useEffect, useLayoutEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
@@ -18,7 +19,8 @@ import { useDesktopStore } from '../../stores/desktopStore';
 import { useAuthStore } from '../../stores/authStore';
 import { useClipboardStore } from '../../stores/clipboardStore';
 import { useCSSPickerStore } from '../../stores/cssPickerStore';
-import { isApiConfigured, getWallpaperUrl } from '../../services/api';
+import { useAppearanceStore } from '../../stores/appearanceStore';
+import { isApiConfigured, getWallpaperUrl, uploadWallpaper } from '../../services/api';
 import { createStickerFromFile } from './stickerUpload';
 import { clientToDesktopPoint, clientToGridCell, countTrashed, activeDescendantId } from './desktopSurface';
 import { useEsthemePreviewStore } from '../../estheme/themePreviewStore';
@@ -51,7 +53,11 @@ export const WALLPAPER_OPTIONS = [
 
 export type WallpaperId = typeof WALLPAPER_OPTIONS[number]['id'];
 
-const GRID_CELL_SIZE = 80; // 80x80 pixel grid cells
+const BASE_GRID_CELL_SIZE = 80; // Base 80x80 pixel grid cells; expands smoothly for large icons (42–64px)
+function getDynamicGridCellSize(): number {
+  const iconSize = Number(useAppearanceStore.getState().appearance.designTokens?.['icon.size']) || 40;
+  return Math.max(BASE_GRID_CELL_SIZE, iconSize + 40);
+}
 
 /**
  * A callback whose identity never changes but always runs the latest
@@ -106,6 +112,13 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
 
   // CSS Element Picker state
   const pickerActive = useCSSPickerStore((state) => state.isActive);
+  const wallpaperTileSize = useAppearanceStore(
+    (state) => Number(state.appearance.designTokens?.['desktop.wallpaper.tileSize']) || 0
+  );
+  const iconSizeToken = useAppearanceStore(
+    (state) => Number(state.appearance.designTokens?.['icon.size']) || 40
+  );
+  const gridCellSize = Math.max(BASE_GRID_CELL_SIZE, iconSizeToken + 40);
 
   // Note: Desktop items are loaded by useDesktopSync, called from
   // OwnerDesktop in App.tsx (above the desktop/mobile layout switch).
@@ -221,6 +234,13 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
   const [showWidgetPicker, setShowWidgetPicker] = useState(false);
   const [widgetPickerPosition, setWidgetPickerPosition] = useState<{ x: number; y: number } | null>(null);
   const [showStickerLimitAlert, setShowStickerLimitAlert] = useState(false);
+  const [pendingImageDrop, setPendingImageDrop] = useState<{
+    files: File[];
+    dropX: number;
+    dropY: number;
+    gridX: number;
+    gridY: number;
+  } | null>(null);
 
   // Hidden file input for "Upload Files..." context menu item
   const uploadInputRef = useRef<HTMLInputElement>(null);
@@ -461,8 +481,9 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
             // Calculate grid position from drop location
             const dropX = event.detail.clientX - desktopRect.left;
             const dropY = event.detail.clientY - desktopRect.top;
-            const gridX = Math.floor(dropX / GRID_CELL_SIZE);
-            const gridY = Math.floor(dropY / GRID_CELL_SIZE);
+            const cellSize = getDynamicGridCellSize();
+            const gridX = Math.floor(dropX / cellSize);
+            const gridY = Math.floor(dropY / cellSize);
 
             // Find nearest available position
             const finalPos = findNearestAvailablePosition(gridX, gridY);
@@ -512,6 +533,42 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
     const currentConfig = item.stickerConfig || { width: 120, height: 120, rotation: 0, opacity: 1 };
     updateItem(id, { stickerConfig: { ...currentConfig, ...size } });
   }, [items]);
+
+  const handleStickerUpdateConfig = useCallback((id: string, patch: Partial<import('../../types').StickerConfig>) => {
+    const item = items.find((i) => i.id === id);
+    if (!item) return;
+    const { updateItem } = useDesktopStore.getState();
+    const currentConfig = item.stickerConfig || { width: 120, height: 120, rotation: 0, opacity: 1 };
+    updateItem(id, { stickerConfig: { ...currentConfig, ...patch } });
+  }, [items]);
+
+  const handleStickerDuplicate = useCallback((item: DesktopItem) => {
+    if (stickerItems.length >= 20) {
+      setShowStickerLimitAlert(true);
+      return;
+    }
+    const { addItem } = useDesktopStore.getState();
+    const now = Date.now();
+    addItem({
+      id: `sticker-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      type: 'sticker',
+      name: item.name,
+      parentId: null,
+      position: { x: item.position.x + 28, y: item.position.y + 28 },
+      isPublic: item.isPublic,
+      r2Key: item.r2Key,
+      customIcon: item.customIcon,
+      stickerConfig: item.stickerConfig ? { ...item.stickerConfig } : { width: 96, height: 96, rotation: 0, opacity: 1 },
+      createdAt: now,
+      updatedAt: now,
+    });
+  }, [stickerItems.length]);
+
+  const handleStickerDelete = useCallback((id: string) => {
+    const { removeItem } = useDesktopStore.getState();
+    removeItem(id);
+    setSelectedStickerId((prev) => (prev === id ? null : prev));
+  }, []);
 
   const handleStickerContextMenu = useCallback((item: DesktopItem, e: React.MouseEvent) => {
     if (isVisitorMode) return;
@@ -764,9 +821,10 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
       latestDragPointer.current = { x: e.clientX, y: e.clientY };
 
       if (desktopRectRef.current) {
+        const cellSize = getDynamicGridCellSize();
         dragPointerOffset.current = {
-          x: e.clientX - (desktopRectRef.current.left + item.position.x * GRID_CELL_SIZE),
-          y: e.clientY - (desktopRectRef.current.top + item.position.y * GRID_CELL_SIZE),
+          x: e.clientX - (desktopRectRef.current.left + item.position.x * cellSize),
+          y: e.clientY - (desktopRectRef.current.top + item.position.y * cellSize),
         };
 
         const draggedIds = draggedItemsStartPos.current
@@ -776,14 +834,14 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
         folderHitTargetsRef.current = rootItems
           .filter((candidate) => candidate.type === 'folder' && !draggedIds.has(candidate.id))
           .map((candidate) => {
-            const left = desktopRectRef.current!.left + candidate.position.x * GRID_CELL_SIZE;
-            const top = desktopRectRef.current!.top + candidate.position.y * GRID_CELL_SIZE;
+            const left = desktopRectRef.current!.left + candidate.position.x * cellSize;
+            const top = desktopRectRef.current!.top + candidate.position.y * cellSize;
             return {
               id: candidate.id,
               left,
               top,
-              right: left + GRID_CELL_SIZE,
-              bottom: top + GRID_CELL_SIZE,
+              right: left + cellSize,
+              bottom: top + cellSize,
             };
           });
       } else {
@@ -976,9 +1034,10 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
 
       // Calculate new grid positions if we actually dragged
       if (hasDragged.current && dragStartPos.current && dragItemStartGridPos.current) {
+        const cellSize = getDynamicGridCellSize();
         // Calculate delta in grid units
-        const deltaGridX = Math.round((e.clientX - dragStartPos.current.x) / GRID_CELL_SIZE);
-        const deltaGridY = Math.round((e.clientY - dragStartPos.current.y) / GRID_CELL_SIZE);
+        const deltaGridX = Math.round((e.clientX - dragStartPos.current.x) / cellSize);
+        const deltaGridY = Math.round((e.clientY - dragStartPos.current.y) / cellSize);
 
         if (isDraggingMultiple) {
           // Move all selected items by the same delta, checking for overlaps
@@ -1031,8 +1090,8 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
             return;
           }
 
-          let newGridX = Math.round((e.clientX - desktopRect.left - pointerOffset.x) / GRID_CELL_SIZE);
-          let newGridY = Math.round((e.clientY - desktopRect.top - pointerOffset.y) / GRID_CELL_SIZE);
+          let newGridX = Math.round((e.clientX - desktopRect.left - pointerOffset.x) / cellSize);
+          let newGridY = Math.round((e.clientY - desktopRect.top - pointerOffset.y) / cellSize);
           newGridX = Math.max(0, newGridX);
           newGridY = Math.max(0, newGridY);
           const finalPos = findNearestAvailablePosition(newGridX, newGridY, draggingId);
@@ -1169,11 +1228,12 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
       if (right - left > 5 || bottom - top > 5) {
         // Find items within selection bounds
         const itemsToSelect: string[] = [];
+        const cellSize = getDynamicGridCellSize();
         rootItems.forEach((item) => {
-          const itemLeft = item.position.x * GRID_CELL_SIZE;
-          const itemTop = item.position.y * GRID_CELL_SIZE;
-          const itemRight = itemLeft + GRID_CELL_SIZE;
-          const itemBottom = itemTop + GRID_CELL_SIZE;
+          const itemLeft = item.position.x * cellSize;
+          const itemTop = item.position.y * cellSize;
+          const itemRight = itemLeft + cellSize;
+          const itemBottom = itemTop + cellSize;
 
           // Check if item overlaps with selection rectangle
           if (
@@ -1279,8 +1339,9 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
       const rect = e.currentTarget.getBoundingClientRect();
       const dropX = e.clientX - rect.left;
       const dropY = e.clientY - rect.top;
-      const gridX = Math.floor(dropX / GRID_CELL_SIZE);
-      const gridY = Math.floor(dropY / GRID_CELL_SIZE);
+      const cellSize = getDynamicGridCellSize();
+      const gridX = Math.floor(dropX / cellSize);
+      const gridY = Math.floor(dropY / cellSize);
 
       // Check for files first (OS file drop)
       const files = Array.from(e.dataTransfer.files);
@@ -1295,11 +1356,16 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
           void useEsthemePreviewStore.getState().beginImport(themeFiles[0]);
         }
         if (otherFiles.length > 0 && isApiConfigured) {
-          // Upload each remaining file
-          for (let i = 0; i < otherFiles.length; i++) {
-            const file = otherFiles[i];
-            const position = findNearestAvailablePosition(gridX, gridY + i);
-            await uploadFile(file, null, position);
+          const allImages = otherFiles.every((f) => f.type.startsWith('image/'));
+          if (allImages) {
+            // Offer smart collage drop actions (Open as Frame, Sticker, Wallpaper, or File)
+            setPendingImageDrop({ files: otherFiles, dropX, dropY, gridX, gridY });
+          } else {
+            for (let i = 0; i < otherFiles.length; i++) {
+              const file = otherFiles[i];
+              const position = findNearestAvailablePosition(gridX, gridY + i);
+              await uploadFile(file, null, position);
+            }
           }
         }
         if (otherFiles.length > 0 || themeFiles.length > 0) return;
@@ -1373,7 +1439,7 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
           name,
           parentId: null,
           position,
-          isPublic: true,
+          isPublic: false,
           url,
           createdAt: now,
           updatedAt: now,
@@ -1463,7 +1529,7 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
     // to the desktop (which starts below the menu bar).
     const menuPoint = contextMenu?.position ?? null;
     const menuGridCell = () =>
-      clientToGridCell(menuPoint, desktopRef.current?.getBoundingClientRect(), GRID_CELL_SIZE);
+      clientToGridCell(menuPoint, desktopRef.current?.getBoundingClientRect(), getDynamicGridCellSize());
     const { addItem, updateItem } = useDesktopStore.getState();
 
     if (contextMenu?.targetItem?.type === 'sticker') {
@@ -1638,7 +1704,7 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
               name: 'Untitled Folder',
               parentId: null,
               position: finalPos,
-              isPublic: true,
+              isPublic: false,
               createdAt: now,
               updatedAt: now,
             });
@@ -1657,7 +1723,7 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
               name: 'Untitled.txt',
               parentId: null,
               position: finalPos,
-              isPublic: true,
+              isPublic: false,
               textContent: '',
               createdAt: now,
               updatedAt: now,
@@ -1753,7 +1819,7 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
       name,
       parentId: null,
       position: finalPos,
-      isPublic: true,
+      isPublic: false,
       url,
       createdAt: now,
       updatedAt: now,
@@ -1767,8 +1833,48 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
     setLinkDialogPosition(null);
   }, []);
 
+  const desktopWallpaperClass = profile?.wallpaper?.startsWith('custom:')
+    ? ''
+    : `wallpaper-${profile?.wallpaper || 'default'}`;
+
+  const desktopWallpaperStyle = profile?.wallpaper?.startsWith('custom:')
+    ? (() => {
+        const mode = profile?.wallpaperMode || 'cover';
+        const tileSize = wallpaperTileSize;
+        const base = { backgroundImage: `url(${getWallpaperUrl(profile.wallpaper)})` };
+        switch (mode) {
+          case 'tile':
+            return {
+              ...base,
+              backgroundSize: tileSize > 0 ? `${tileSize}px` : 'auto',
+              backgroundRepeat: 'repeat',
+              backgroundPosition: 'top left',
+            };
+          case 'center':
+            return { ...base, backgroundSize: 'auto', backgroundRepeat: 'no-repeat', backgroundPosition: 'center' };
+          case 'cover':
+          default:
+            return { ...base, backgroundSize: 'cover', backgroundRepeat: 'no-repeat', backgroundPosition: 'center' };
+        }
+      })()
+    : undefined;
+
   return (
     <>
+      {/* Full-viewport wallpaper backdrop behind transparent/floating menu bars (zero gray gap) */}
+      <div
+        aria-hidden="true"
+        className={desktopWallpaperClass}
+        style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex: 0,
+          pointerEvents: 'none',
+          backgroundColor: 'var(--custom-desktop-color, var(--platinum))',
+          ...desktopWallpaperStyle,
+        }}
+      />
+
       {/* Loading overlay while fetching desktop data */}
       {loading && <LoadingOverlay message="Loading your desktop..." />}
 
@@ -1779,20 +1885,8 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
         ref={desktopRef}
         data-desktop
         eos-name="desktop"
-        className={`${styles.desktop} user-desktop ${isFileDragOver ? styles.dragOver : ''} ${isDesktopDropTarget ? styles.desktopDropTarget : ''} ${profile?.wallpaper?.startsWith('custom:') ? '' : `wallpaper-${profile?.wallpaper || 'default'}`}`}
-        style={profile?.wallpaper?.startsWith('custom:') ? (() => {
-          const mode = profile?.wallpaperMode || 'cover';
-          const base = { backgroundImage: `url(${getWallpaperUrl(profile.wallpaper)})` };
-          switch (mode) {
-            case 'tile':
-              return { ...base, backgroundSize: 'auto', backgroundRepeat: 'repeat', backgroundPosition: 'top left' };
-            case 'center':
-              return { ...base, backgroundSize: 'auto', backgroundRepeat: 'no-repeat', backgroundPosition: 'center' };
-            case 'cover':
-            default:
-              return { ...base, backgroundSize: 'cover', backgroundRepeat: 'no-repeat', backgroundPosition: 'center' };
-          }
-        })() : undefined}
+        className={`${styles.desktop} user-desktop ${isFileDragOver ? styles.dragOver : ''} ${isDesktopDropTarget ? styles.desktopDropTarget : ''} ${desktopWallpaperClass}`}
+        style={desktopWallpaperStyle}
         onClick={handleDesktopClick}
         onContextMenu={handleDesktopContextMenu}
         onPointerDown={handleSelectionStart}
@@ -1827,7 +1921,7 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
               key={item.id}
               item={item}
               isSelected={selectedIds.has(item.id)}
-              gridCellSize={GRID_CELL_SIZE}
+              gridCellSize={gridCellSize}
               listboxOption
               onSelect={handleIconSelect}
               onDoubleClick={iconOpenHandler}
@@ -1868,36 +1962,173 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
           onContextMenu={handleStickerContextMenu}
           onMove={handleStickerMove}
           onResize={handleStickerResize}
+          onUpdateConfig={handleStickerUpdateConfig}
+          onDuplicate={handleStickerDuplicate}
+          onDelete={handleStickerDelete}
         />
       ))}
 
-        {/* Minimized windows dock - shows minimized windows as small title bars at bottom */}
-        {windows.filter((w) => w.minimized).length > 0 && (
-          <div className={styles.minimizedDock}>
-            {windows
-              .filter((w) => w.minimized)
-              .map((win) => (
-                <button
-                  key={win.id}
-                  className={styles.minimizedWindow}
-                  onClick={() => {
-                    const { restoreWindow, focusWindow } = useWindowStore.getState();
-                    restoreWindow(win.id);
-                    focusWindow(win.id);
-                  }}
-                  title={`Restore "${win.title}"`}
-                >
-                  <span className={styles.minimizedTitle}>{win.title}</span>
-                </button>
-              ))}
-          </div>
-        )}
+        {/* Switchable bottom dock / minimized windows bar */}
+        <DesktopDock isVisitorMode={isVisitorMode} />
 
         {/* Window Manager renders all open windows */}
         <WindowManager folderWindowDropTargetId={folderWindowDropTargetId} />
 
         {/* Upload Progress indicator */}
         {!isVisitorMode && <UploadProgress />}
+
+        {/* Smart Image Drop Chooser (Collage Frame / Sticker / Wallpaper / File) */}
+        {!isVisitorMode && pendingImageDrop && (
+          <div
+            data-theme-immune
+            role="dialog"
+            aria-label="Choose how to add dropped image"
+            style={{
+              position: 'absolute',
+              left: Math.max(12, Math.min(pendingImageDrop.dropX, window.innerWidth - 360)),
+              top: Math.max(12, Math.min(pendingImageDrop.dropY, window.innerHeight - 120)),
+              zIndex: 10040,
+              display: 'flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 6,
+              padding: '8px 10px',
+              borderRadius: 10,
+              background: 'var(--surface, var(--window-bg, #ffffff))',
+              color: 'var(--window-text-color, var(--text, #111))',
+              border: '1px solid color-mix(in srgb, var(--control-border, #666) 55%, transparent)',
+              boxShadow: '0 14px 36px rgba(0, 0, 0, 0.32)',
+              fontFamily: "'Inter', -apple-system, sans-serif",
+              fontSize: 11,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              style={{
+                padding: '5px 10px',
+                borderRadius: 6,
+                border: '1px solid var(--accent, #3b82f6)',
+                background: 'var(--accent, #3b82f6)',
+                color: 'var(--selection-text, #fff)',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+              onClick={async () => {
+                const drop = pendingImageDrop;
+                setPendingImageDrop(null);
+                for (let i = 0; i < drop.files.length; i++) {
+                  const file = drop.files[i];
+                  const pos = findNearestAvailablePosition(drop.gridX, drop.gridY + i);
+                  const created = await uploadFile(file, null, pos);
+                  if (created) {
+                    openWindow({
+                      id: `image-${created.id}`,
+                      title: created.name,
+                      position: { x: Math.max(20, drop.dropX - 140 + i * 28), y: Math.max(20, drop.dropY - 110 + i * 28) },
+                      size: { width: 320, height: 260 },
+                      minimized: false,
+                      maximized: false,
+                      contentType: 'image',
+                      contentId: created.id,
+                    });
+                  }
+                }
+              }}
+            >
+              ▣ Open as Collage Frame
+            </button>
+            <button
+              type="button"
+              style={{
+                padding: '5px 9px',
+                borderRadius: 6,
+                border: '1px solid color-mix(in srgb, var(--control-border, #888) 50%, transparent)',
+                background: 'var(--surface, #fff)',
+                color: 'inherit',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+              onClick={async () => {
+                const drop = pendingImageDrop;
+                setPendingImageDrop(null);
+                for (let i = 0; i < drop.files.length; i++) {
+                  if (stickerItems.length + i >= 20) {
+                    setShowStickerLimitAlert(true);
+                    break;
+                  }
+                  await createStickerFromFile(drop.files[i], {
+                    x: Math.max(0, drop.dropX - 50 + i * 24),
+                    y: Math.max(0, drop.dropY - 50 + i * 24),
+                  });
+                }
+              }}
+            >
+              ✦ Place as Sticker
+            </button>
+            {pendingImageDrop.files.length === 1 && (
+              <button
+                type="button"
+                style={{
+                  padding: '5px 9px',
+                  borderRadius: 6,
+                  border: '1px solid color-mix(in srgb, var(--control-border, #888) 50%, transparent)',
+                  background: 'var(--surface, #fff)',
+                  color: 'inherit',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+                onClick={async () => {
+                  const file = pendingImageDrop.files[0];
+                  setPendingImageDrop(null);
+                  try {
+                    const res = await uploadWallpaper(file);
+                    await useAuthStore.getState().setWallpaper(res.wallpaper);
+                  } catch (err) {
+                    console.error('Wallpaper drop failed:', err);
+                  }
+                }}
+              >
+                ▦ Set Wallpaper
+              </button>
+            )}
+            <button
+              type="button"
+              style={{
+                padding: '5px 9px',
+                borderRadius: 6,
+                border: '1px solid color-mix(in srgb, var(--control-border, #888) 50%, transparent)',
+                background: 'transparent',
+                color: 'inherit',
+                cursor: 'pointer',
+              }}
+              onClick={async () => {
+                const drop = pendingImageDrop;
+                setPendingImageDrop(null);
+                for (let i = 0; i < drop.files.length; i++) {
+                  const pos = findNearestAvailablePosition(drop.gridX, drop.gridY + i);
+                  await uploadFile(drop.files[i], null, pos);
+                }
+              }}
+            >
+              Save File
+            </button>
+            <button
+              type="button"
+              aria-label="Cancel drop"
+              style={{
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--text-muted, #888)',
+                cursor: 'pointer',
+                padding: '2px 5px',
+              }}
+              onClick={() => setPendingImageDrop(null)}
+            >
+              ✕
+            </button>
+          </div>
+        )}
 
         {/* Hidden file input for context menu upload */}
         {!isVisitorMode && (
@@ -1984,7 +2215,7 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
                 name,
                 parentId: null,
                 position: finalPos,
-                isPublic: true,
+                isPublic: false,
                 createdAt: now,
                 updatedAt: now,
                 widgetType,

@@ -75,12 +75,33 @@
 
   /* Spacing */
   --menu-bar-height: 20px;
-  --icon-size: 36px;
+  --icon-size: 40px;
   --icon-grid-cell: 88px;
 
   /* Window constraints */
   --window-min-width: 200px;
   --window-min-height: 150px;
+  --eos-motion-ms: 180ms;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .user-desktop {
+    transition: background-color var(--eos-motion-ms, 180ms) ease;
+  }
+
+  .user-desktop .window {
+    transition:
+      background-color var(--eos-motion-ms, 180ms) ease,
+      border-color var(--eos-motion-ms, 180ms) ease,
+      box-shadow var(--eos-motion-ms, 180ms) ease,
+      border-radius var(--eos-motion-ms, 180ms) ease;
+  }
+
+  .user-desktop [eos-part='titlebar'] {
+    transition:
+      background-color var(--eos-motion-ms, 180ms) ease,
+      color var(--eos-motion-ms, 180ms) ease;
+  }
 }
 
 /* ============================================
@@ -102,7 +123,8 @@ html, body {
 body {
   font-family: var(--font-chicago);
   font-size: var(--font-size-ui);
-  background-color: var(--platinum);
+  background-color: var(--custom-desktop-color, var(--platinum));
+  background-image: var(--custom-desktop-image, none);
   /* Use theme-aware text color that auto-adapts to dark/light themes */
   color: var(--text-color, var(--black));
   /* CRITICAL: Disable font smoothing for pixel-perfect retro fonts */

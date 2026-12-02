@@ -105,6 +105,28 @@ export interface StickerConfig {
   height: number;
   rotation: number; // degrees
   opacity: number; // 0-1
+  flipX?: boolean;
+  zIndex?: number; // 1-200
+}
+
+export type WindowFrameOverride =
+  | 'default'
+  | 'frameless'
+  | 'polaroid'
+  | 'hearts'
+  | 'bows'
+  | 'stars'
+  | 'lace'
+  | 'checker'
+  | 'sparkles';
+
+/** Optional per-window collage styling persisted for owner and visitors */
+export interface WindowStyleOverride {
+  frame?: WindowFrameOverride;
+  /** 'default' = inherit global theme sticker, 'none' = hide, or 'builtin:*' */
+  sticker?: string;
+  /** Subtle scrapbook tilt in degrees (-12..12) */
+  tilt?: number;
 }
 
 /** AI / metadata enrichment for uploaded images */

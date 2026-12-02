@@ -1,5 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo } from 'react';
 import { Window } from './Window';
+import { SnapGuidesOverlay } from './SnapGuidesOverlay';
 import { useWindowStore } from '../../stores/windowStore';
 import { useDesktopStore } from '../../stores/desktopStore';
 import { slugify } from '../../utils/slugify';
@@ -88,6 +89,7 @@ export function WindowManager({ isVisitorMode = false, visitorItems, folderWindo
           />
         );
       })}
+      <SnapGuidesOverlay />
     </>
   );
 }
@@ -139,6 +141,8 @@ const ManagedWindow = memo(function ManagedWindow({
       eosType={item?.type || win.contentType}
       eosExtension={item ? getItemExtension(item) : undefined}
       eosFolder={parentName ? slugify(parentName) : undefined}
+      styleOverride={win.styleOverride}
+      isVisitorMode={isVisitorMode}
     >
       {/* A crashing viewer (or a lazy chunk gone after a deploy) breaks only its own window. */}
       <WindowErrorBoundary title={win.title} onClose={handleClose}>

@@ -1,6 +1,6 @@
 /**
  * Cursor trail renderers.
- * Each is a simple object with init/spawn/update/render methods.
+ * Each supports custom effect tint color while preserving its signature look at #FFFFFF.
  */
 
 export interface TrailParticle {
@@ -10,12 +10,26 @@ export interface TrailParticle {
   [key: string]: unknown;
 }
 
+function hexToRgb(hex: string): [number, number, number] | null {
+  const m = /^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/.exec(hex.trim());
+  if (!m) return null;
+  return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+}
+
 // ---------------------------------------------------------------------------
-// Sparkle Trail — golden particles with gravity
+// Sparkle Trail — twinkling particles with gentle gravity (respects tint color)
 // ---------------------------------------------------------------------------
 export function renderSparkleTrail(
-  ctx: CanvasRenderingContext2D, particles: TrailParticle[], dt: number, mx: number, my: number, active: boolean
+  ctx: CanvasRenderingContext2D,
+  particles: TrailParticle[],
+  dt: number,
+  mx: number,
+  my: number,
+  active: boolean,
+  color = '#FFFFFF'
 ) {
+  const customRgb = color.toUpperCase() !== '#FFFFFF' ? hexToRgb(color) : null;
+
   // Spawn
   if (active) {
     for (let i = 0; i < 2; i++) {
@@ -25,7 +39,7 @@ export function renderSparkleTrail(
         x: mx + (Math.random() - 0.5) * 4, y: my + (Math.random() - 0.5) * 4,
         vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - 20,
         life: 0, maxLife: 0.3 + Math.random() * 0.5,
-        r: 1 + Math.random() * 2, hue: Math.random() * 60 + 30,
+        r: 1.2 + Math.random() * 2.1, hue: Math.random() * 60 + 30,
       });
     }
   }
@@ -38,9 +52,12 @@ export function renderSparkleTrail(
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     const t = p.life / p.maxLife;
+    const alpha = Math.max(0, 1 - t);
     ctx.beginPath();
     ctx.arc(p.x, p.y, (p.r as number) * (1 - t * 0.5), 0, Math.PI * 2);
-    ctx.fillStyle = `hsla(${p.hue}, 100%, 70%, ${1 - t})`;
+    ctx.fillStyle = customRgb
+      ? `rgba(${customRgb[0]},${customRgb[1]},${customRgb[2]},${alpha})`
+      : `hsla(${p.hue}, 100%, 70%, ${alpha})`;
     ctx.fill();
   }
 }
@@ -51,7 +68,13 @@ export function renderSparkleTrail(
 interface RainbowPoint { x: number; y: number; age: number; }
 
 export function renderRainbowTrail(
-  ctx: CanvasRenderingContext2D, trail: RainbowPoint[], dt: number, mx: number, my: number, active: boolean, hueRef: { v: number }
+  ctx: CanvasRenderingContext2D,
+  trail: RainbowPoint[],
+  dt: number,
+  mx: number,
+  my: number,
+  active: boolean,
+  hueRef: { v: number }
 ) {
   hueRef.v = (hueRef.v + dt * 200) % 360;
   if (active) {
@@ -81,7 +104,14 @@ export function renderRainbowTrail(
 interface Ghost { x: number; y: number; age: number; }
 
 export function renderGhostTrail(
-  ctx: CanvasRenderingContext2D, ghosts: Ghost[], dt: number, mx: number, my: number, active: boolean, timer: { v: number }, color: string
+  ctx: CanvasRenderingContext2D,
+  ghosts: Ghost[],
+  dt: number,
+  mx: number,
+  my: number,
+  active: boolean,
+  timer: { v: number },
+  color: string
 ) {
   timer.v += dt;
   if (active && timer.v >= 0.04) {
@@ -97,13 +127,13 @@ export function renderGhostTrail(
     ctx.save();
     ctx.translate(g.x, g.y);
     ctx.scale(1 + t * 0.3, 1 + t * 0.3);
-    ctx.globalAlpha = (1 - t) * 0.5;
+    ctx.globalAlpha = (1 - t) * 0.55;
     // Small cursor arrow shape
     ctx.beginPath();
     ctx.moveTo(0, 0); ctx.lineTo(0, 12); ctx.lineTo(4, 9);
     ctx.lineTo(7, 14); ctx.lineTo(9, 13); ctx.lineTo(6, 8); ctx.lineTo(10, 8);
     ctx.closePath();
-    ctx.fillStyle = color === '#FFFFFF' ? 'rgba(255,255,255,1)' : color;
+    ctx.fillStyle = color.toUpperCase() === '#FFFFFF' ? 'rgba(255,255,255,1)' : color;
     ctx.fill();
     ctx.restore();
   }

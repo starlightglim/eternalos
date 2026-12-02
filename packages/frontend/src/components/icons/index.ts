@@ -1,11 +1,23 @@
 export { DesktopIcon } from './DesktopIcon';
+export {
+  ICON_PACKS,
+  resolveIconPack,
+  useIconPack,
+  type IconPackId,
+  type IconPackMeta,
+} from './iconPack';
 export { Trash } from './Trash';
 export { ThumbnailIcon } from './ThumbnailIcon';
 export {
   FolderIcon,
   TextFileIcon,
   ImageFileIcon,
+  AudioFileIcon,
+  VideoFileIcon,
+  PDFFileIcon,
   LinkIcon,
+  WidgetIcon,
+  AppIcon,
   TrashEmptyIcon,
   TrashFullIcon,
   AssistantIcon,

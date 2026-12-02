@@ -137,7 +137,7 @@ interface DesktopDataSlice {
   // Actions
   setItems: (items: DesktopItem[]) => void;
   setUid: (uid: string | null) => void;
-  addItem: (item: DesktopItem) => void;
+  addItem: (item: DesktopItem) => Promise<DesktopItem | null>;
   removeItem: (id: string) => void;
   updateItem: (id: string, updates: Partial<DesktopItem>) => Promise<boolean>;
   moveItem: (id: string, position: { x: number; y: number }) => void;
@@ -567,13 +567,27 @@ export const useDesktopStore = create<DesktopStore>()((set, get, api) => {
 
       // Sync to API if configured
       if (isApiConfigured) {
-        persistItemMutation(item.id, () => apiCreateItem(item))
+        let serverCreated: DesktopItem | null = null;
+        return persistItemMutation(item.id, async () => {
+          serverCreated = await apiCreateItem(item);
+        })
           .then((savedInSession) => {
-            // The server now knows the item exactly as created.
-            if (savedInSession) noteAcknowledgedCreate(item);
+            if (!savedInSession) return null;
+            // Reconcile the temporary client ID with the authoritative server ID
+            // so child items (e.g. files created inside a new folder) send a valid parentId.
+            const canonical = serverCreated && serverCreated.id ? { ...item, ...serverCreated } : item;
+            if (canonical.id !== item.id) {
+              set((state) => {
+                const updated = state.items.map((cur) => (cur.id === item.id ? canonical : cur));
+                cacheItems(updated);
+                return { items: updated };
+              });
+            }
+            noteAcknowledgedCreate(canonical);
+            return canonical;
           })
           .catch((error) => {
-            if (version !== currentDesktopSession()) return;
+            if (version !== currentDesktopSession()) return null;
             // The create failed: no phantom item, and nothing acknowledged.
             forgetAcknowledgedItems([item.id]);
             setDisplayedItems(get().items.filter((current) => current.id !== item.id));
@@ -582,8 +596,10 @@ export const useDesktopStore = create<DesktopStore>()((set, get, api) => {
               `Could not create "${item.name}". ${error instanceof Error ? error.message : 'Please try again.'}`,
               'Create Failed'
             );
+            return null;
           });
       }
+      return Promise.resolve(item);
     },
 
     removeItem: (id) => {

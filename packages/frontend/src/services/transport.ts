@@ -24,6 +24,16 @@ export const API_URL = import.meta.env.VITE_API_URL || '';
 // Check if API is configured
 export const isApiConfigured = !!API_URL;
 
+/**
+ * Production builds must never silently fall back to local mock/demo mode when
+ * VITE_API_URL is omitted (unless explicitly opted into via VITE_ALLOW_DEMO_MODE=true).
+ */
+export function isMissingProductionApiConfig(
+  env: { PROD?: boolean; VITE_API_URL?: string; VITE_ALLOW_DEMO_MODE?: string } = import.meta.env,
+): boolean {
+  return Boolean(env.PROD) && !env.VITE_API_URL && env.VITE_ALLOW_DEMO_MODE !== 'true';
+}
+
 /** Get full URL for an API-relative path (e.g. /api/bazaar/assets/... → https://api.example.com/api/bazaar/assets/...) */
 export function getApiUrl(path: string): string {
   return `${API_URL}${path}`;

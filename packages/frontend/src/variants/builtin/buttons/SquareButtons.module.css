@@ -37,7 +37,7 @@
 }
 
 .zoomBox {
-  right: 22px;
+  right: calc(var(--eos-window-button-size, 11px) + 12px);
 }
 
 .collapseBox {

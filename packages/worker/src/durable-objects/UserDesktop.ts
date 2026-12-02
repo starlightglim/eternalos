@@ -17,6 +17,7 @@ import type {
   StickerConfig,
   SoundAssetMeta,
   CursorAssetMeta,
+  WindowStyleOverride,
 } from '../types';
 import type { CSSAssetMeta } from '../routes/upload';
 import { sanitizeText, isFirstPartyAssetUrl } from '../utils/sanitize';
@@ -44,6 +45,7 @@ export interface SavedWindowState {
   collapsed?: boolean;
   contentType: string;
   contentId?: string;
+  styleOverride?: WindowStyleOverride;
 }
 
 /**
@@ -696,13 +698,13 @@ export class UserDesktop {
       );
     }
     const record = config as Record<string, unknown>;
-    const expectedKeys = new Set<keyof StickerConfig>(['width', 'height', 'rotation', 'opacity']);
+    const expectedKeys = new Set<keyof StickerConfig>(['width', 'height', 'rotation', 'opacity', 'flipX', 'zIndex']);
     for (const key of Object.keys(record)) {
       if (!expectedKeys.has(key as keyof StickerConfig)) {
         throw new HttpError(400, `Invalid stickerConfig: unknown field "${key}"`);
       }
     }
-    const bounds: Array<{ field: keyof StickerConfig; min: number; max?: number }> = [
+    const bounds: Array<{ field: 'width' | 'height' | 'rotation' | 'opacity'; min: number; max?: number }> = [
       { field: 'width', min: 1 },
       { field: 'height', min: 1 },
       { field: 'rotation', min: -360, max: 360 },
@@ -717,6 +719,15 @@ export class UserDesktop {
         const range = max === undefined ? `at least ${min}` : `between ${min} and ${max}`;
         throw new HttpError(400, `Invalid stickerConfig.${field}: must be a finite number ${range}`);
       }
+    }
+    if (record.flipX !== undefined && typeof record.flipX !== 'boolean') {
+      throw new HttpError(400, 'Invalid stickerConfig.flipX: must be a boolean');
+    }
+    if (
+      record.zIndex !== undefined &&
+      (typeof record.zIndex !== 'number' || !Number.isFinite(record.zIndex) || record.zIndex < 1 || record.zIndex > 200)
+    ) {
+      throw new HttpError(400, 'Invalid stickerConfig.zIndex: must be a finite number between 1 and 200');
     }
   }
 
@@ -1619,18 +1630,57 @@ export class UserDesktop {
       }
     });
     // Limit to MAX_WINDOWS windows to prevent storage abuse
-    this.windows = (entries as SavedWindowState[]).map((w) => ({
-      id: w.id,
-      title: String(w.title || '').slice(0, 200),
-      position: { x: Number(w.position?.x) || 0, y: Number(w.position?.y) || 0 },
-      size: { width: Number(w.size?.width) || 300, height: Number(w.size?.height) || 200 },
-      zIndex: Number(w.zIndex) || 1,
-      minimized: Boolean(w.minimized),
-      maximized: Boolean(w.maximized),
-      collapsed: w.collapsed ? true : undefined,
-      contentType: String(w.contentType || 'folder'),
-      contentId: w.contentId ? String(w.contentId) : undefined,
-    }));
+    const allowedFrames = new Set([
+      'default', 'frameless', 'polaroid', 'hearts', 'bows', 'stars', 'lace', 'checker', 'sparkles',
+    ]);
+    this.windows = (entries as SavedWindowState[]).map((w, index) => {
+      let styleOverride: WindowStyleOverride | undefined;
+      if (w.styleOverride !== undefined && w.styleOverride !== null) {
+        if (typeof w.styleOverride !== 'object' || Array.isArray(w.styleOverride)) {
+          throw new HttpError(400, `Window ${index}: "styleOverride" must be an object`);
+        }
+        const so = w.styleOverride as Record<string, unknown>;
+        const nextOverride: WindowStyleOverride = {};
+        if (so.frame !== undefined) {
+          if (typeof so.frame !== 'string' || !allowedFrames.has(so.frame)) {
+            throw new HttpError(400, `Window ${index}: invalid styleOverride.frame`);
+          }
+          nextOverride.frame = so.frame as WindowStyleOverride['frame'];
+        }
+        if (so.sticker !== undefined) {
+          if (
+            typeof so.sticker !== 'string' ||
+            so.sticker.length > 64 ||
+            !(so.sticker === 'default' || so.sticker === 'none' || /^builtin:[a-z0-9-]+$/i.test(so.sticker))
+          ) {
+            throw new HttpError(400, `Window ${index}: invalid styleOverride.sticker`);
+          }
+          nextOverride.sticker = so.sticker;
+        }
+        if (so.tilt !== undefined) {
+          if (typeof so.tilt !== 'number' || !Number.isFinite(so.tilt) || so.tilt < -12 || so.tilt > 12) {
+            throw new HttpError(400, `Window ${index}: styleOverride.tilt must be between -12 and 12`);
+          }
+          nextOverride.tilt = so.tilt;
+        }
+        if (Object.keys(nextOverride).length > 0) {
+          styleOverride = nextOverride;
+        }
+      }
+      return {
+        id: w.id,
+        title: String(w.title || '').slice(0, 200),
+        position: { x: Number(w.position?.x) || 0, y: Number(w.position?.y) || 0 },
+        size: { width: Number(w.size?.width) || 300, height: Number(w.size?.height) || 200 },
+        zIndex: Number(w.zIndex) || 1,
+        minimized: Boolean(w.minimized),
+        maximized: Boolean(w.maximized),
+        collapsed: w.collapsed ? true : undefined,
+        contentType: String(w.contentType || 'folder'),
+        contentId: w.contentId ? String(w.contentId) : undefined,
+        ...(styleOverride ? { styleOverride } : {}),
+      };
+    });
     await this.state.storage.put('windows', this.windows);
     await this.syncPublicSnapshot();
     this.broadcastWindows();

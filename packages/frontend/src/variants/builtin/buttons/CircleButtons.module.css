@@ -19,7 +19,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 8px;
+  font-size: clamp(7px, calc(var(--eos-window-button-size, 12px) * 0.66), 14px);
   line-height: 1;
   color: transparent;
 }

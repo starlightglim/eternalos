@@ -1,10 +1,22 @@
 /* Unified Window Chrome — variant-driven via CSS classes */
 
+@keyframes windowSpringIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.95) translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
 .window {
   position: absolute;
   will-change: transform;
   min-width: 200px;
   min-height: 150px;
+  animation: windowSpringIn var(--eos-motion-ms, 180ms) cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .windowInner {
@@ -39,6 +51,10 @@
   border: none;
   border-radius: 8px;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.floating .windowInner {
+  border-radius: var(--eos-window-inner-radius, 8px);
   overflow: hidden;
 }
 
@@ -97,4 +113,80 @@
 .frameless,
 .frameless .windowInner {
   pointer-events: none;
+}
+
+/* === Floating Window Corner Sticker === */
+.hasSticker {
+  overflow: visible !important;
+}
+
+.windowSticker {
+  position: absolute;
+  pointer-events: none;
+  user-select: none;
+  object-fit: contain;
+  z-index: 6;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.24));
+}
+
+.sticker_bottom-right {
+  right: var(--eos-sticker-offset, -13px);
+  bottom: var(--eos-sticker-offset, -13px);
+}
+
+.sticker_bottom-left {
+  left: var(--eos-sticker-offset, -13px);
+  bottom: var(--eos-sticker-offset, -13px);
+}
+
+.sticker_top-right {
+  right: var(--eos-sticker-offset, -13px);
+  top: var(--eos-sticker-offset, -13px);
+}
+
+.sticker_top-left {
+  left: var(--eos-sticker-offset, -13px);
+  top: var(--eos-sticker-offset, -13px);
+}
+
+/* === Per-Window Collage Overrides === */
+.overrideFrameless,
+.overrideFrameless.beveled,
+.overrideFrameless.flat,
+.overrideFrameless.floating,
+.overrideFrameless.sprite {
+  border: none !important;
+  border-image: none !important;
+  border-radius: 10px !important;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.28) !important;
+}
+
+.overrideFrameless .windowInner {
+  border: none !important;
+  border-radius: 10px !important;
+  overflow: hidden !important;
+}
+
+.overridePolaroid,
+.overridePolaroid.beveled,
+.overridePolaroid.flat,
+.overridePolaroid.floating,
+.overridePolaroid.sprite {
+  background: #fffdf8 !important;
+  border: 1px solid rgba(0, 0, 0, 0.14) !important;
+  border-image: none !important;
+  border-radius: 3px !important;
+  padding: 10px 10px 30px 10px !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.14) !important;
+}
+
+.overridePolaroid .windowInner {
+  border: 1px solid rgba(0, 0, 0, 0.08) !important;
+  border-radius: 1px !important;
+  overflow: hidden !important;
+}
+
+.overridePattern .windowInner,
+.overridePattern .titleBar {
+  border-radius: 0 !important;
 }

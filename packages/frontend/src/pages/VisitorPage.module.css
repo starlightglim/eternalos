@@ -10,7 +10,7 @@
 
 .desktop {
   position: absolute;
-  top: var(--menu-bar-height, 20px);
+  top: calc(var(--menu-bar-height, 20px) + var(--eos-bar-extra-top, 0px));
   left: 0;
   right: 0;
   bottom: 0;

@@ -77,6 +77,10 @@ export function useTiling(enabled: boolean): void {
     useTilingStore.getState().setLayout(false, [], {});
   }, [enabled, tiling]);
 
+  const barHeightToken = tokens?.['menuBar.height'];
+  const barStyleToken = tokens?.['bar.style'];
+  const iconSizeToken = tokens?.['icon.size'];
+
   useEffect(() => {
     if (!tiling || dragging) return;
     const tileable = windows.filter((w) => !w.minimized && !w.collapsed && !w.maximized && !chrome[w.id]?.size);
@@ -90,7 +94,8 @@ export function useTiling(enabled: boolean): void {
     const box = desktop?.getBoundingClientRect();
     const width = box?.width || viewport.width;
     const height = box?.height || viewport.height - getMenuBarHeight();
-    const left = settings.reserveIcons ? ICON_COLUMN_WIDTH : 0;
+    const dynamicIconCol = Math.max(ICON_COLUMN_WIDTH, (Number(iconSizeToken) || 40) + 56);
+    const left = settings.reserveIcons ? dynamicIconCol : 0;
     const area: Rect = { x: left, y: 0, width: Math.max(220, width - left), height: Math.max(170, height) };
     const tiles = computeTiles(nextOrder, area, settings);
 
@@ -107,5 +112,5 @@ export function useTiling(enabled: boolean): void {
     if (!current.active || current.order.join('|') !== nextOrder.join('|') || JSON.stringify(current.tiles) !== JSON.stringify(tiles)) {
       current.setLayout(true, nextOrder, tiles);
     }
-  }, [tiling, dragging, windows, chrome, order, settings, viewport]);
+  }, [tiling, dragging, windows, chrome, order, settings, viewport, barHeightToken, barStyleToken, iconSizeToken]);
 }

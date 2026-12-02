@@ -10,7 +10,8 @@
 .content {
   flex: 1;
   overflow: hidden;
-  background: var(--white);
+  background: var(--surface, var(--window-bg, var(--white)));
+  color: var(--text, var(--window-text-color, var(--black)));
   position: relative;
   display: flex;
   flex-direction: column;

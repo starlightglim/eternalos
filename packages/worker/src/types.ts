@@ -19,6 +19,8 @@ export type {
   LinkBoardConfig,
   WidgetConfig,
   StickerConfig,
+  WindowFrameOverride,
+  WindowStyleOverride,
   ImageAnalysisMetadata,
   ProfileLink,
   DesktopItem,
@@ -69,6 +71,12 @@ export interface UserRecord {
   // email+password is unavailable. Regenerating invalidates the prior set.
   recoveryCodesHashed?: string[];
   recoveryCodesGeneratedAt?: number;
+  // Legal consent captured at signup (Terms of Service, Privacy Policy, 13+ age gate)
+  tosAcceptedAt?: number;
+  tosVersionAccepted?: string;
+  privacyAcceptedAt?: number;
+  privacyVersionAccepted?: string;
+  ageConfirmedAt?: number;
 }
 
 export interface SessionRecord {

@@ -1,6 +1,6 @@
 // Signup Page - Classic Mac OS styled registration
 import { useState, type FormEvent, useEffect, useRef } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuthStore } from '../stores/authStore'
 import { isApiConfigured } from '../services/api'
 import { getGoogleClientId, redirectToGoogle } from '../utils/googleOAuth'
@@ -9,13 +9,20 @@ import { RecoveryCodesDialog } from '../components/ui/RecoveryCodesDialog'
 import { useDocumentMeta } from '../hooks/useDocumentMeta'
 import { validatePassword, PASSWORD_MAX_LENGTH } from '../utils/passwordRules'
 import { PasswordRuleHints } from './PasswordRuleHints'
+import { POLICY_VERSION } from '../content/legalDocs'
 import styles from './AuthPage.module.css'
 
 export function SignupPage() {
+  const [searchParams] = useSearchParams()
+  const initialUsername = (searchParams.get('username') || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '')
+    .slice(0, 24)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [username, setUsername] = useState('')
+  const [username, setUsername] = useState(initialUsername)
+  const [acceptedPolicies, setAcceptedPolicies] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null)
@@ -61,6 +68,11 @@ export function SignupPage() {
       return
     }
 
+    if (!acceptedPolicies) {
+      setLocalError('Please confirm you are at least 13 and accept the Terms of Service and Privacy Policy.')
+      return
+    }
+
     // Turnstile gate (only enforced when site key is configured)
     if (TURNSTILE_ENABLED && !turnstileToken) {
       setLocalError('Please complete the CAPTCHA before continuing.')
@@ -69,7 +81,11 @@ export function SignupPage() {
 
     let failed = false
     try {
-      const codes = await signup(email, password, username, turnstileToken)
+      const codes = await signup(email, password, username, turnstileToken, {
+        acceptedTerms: true,
+        confirmedAge: true,
+        policyVersion: POLICY_VERSION,
+      })
       // The store records failures in `error` instead of throwing.
       failed = !useAuthStore.getState().user
       if (codes && codes.length > 0) {
@@ -197,12 +213,27 @@ export function SignupPage() {
               />
             </div>
 
+            <label className={styles.consentRow}>
+              <input
+                type="checkbox"
+                checked={acceptedPolicies}
+                onChange={(e) => setAcceptedPolicies(e.target.checked)}
+                required
+              />
+              <span>
+                I am at least 13 years old and agree to the{' '}
+                <Link to="/terms" className={styles.link}>Terms of Service</Link>
+                {' '}and{' '}
+                <Link to="/privacy" className={styles.link}>Privacy Policy</Link>.
+              </span>
+            </label>
+
             <Turnstile ref={turnstileRef} onToken={setTurnstileToken} action="signup" />
 
             <button
               type="submit"
               className={styles.submitButton}
-              disabled={loading || (TURNSTILE_ENABLED && !turnstileToken)}
+              disabled={loading || !acceptedPolicies || (TURNSTILE_ENABLED && !turnstileToken)}
             >
               {loading ? 'Creating account...' : 'Create Account'}
             </button>

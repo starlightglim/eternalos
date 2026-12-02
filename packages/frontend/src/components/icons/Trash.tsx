@@ -1,5 +1,8 @@
 import { useCallback, useRef } from 'react';
 import { TrashEmptyIcon, TrashFullIcon } from './PixelIcons';
+import { useAppearanceStore } from '../../stores/appearanceStore';
+import { getCSSAssetUrl } from '../../services/api';
+import { getBuiltinStickerDataUrl } from '../../utils/decorativeFrames';
 import styles from './Trash.module.css';
 
 interface TrashProps {
@@ -29,6 +32,25 @@ export function Trash({
 }: TrashProps) {
   const clickTimeoutRef = useRef<number | null>(null);
   const clickCountRef = useRef(0);
+  const trashEmptyToken = useAppearanceStore((s) => s.appearance.designTokens?.['icon.trashEmpty']);
+  const trashFullToken = useAppearanceStore((s) => s.appearance.designTokens?.['icon.trashFull']);
+  const accentColor = useAppearanceStore((s) => s.appearance.accentColor);
+  const borderColor = useAppearanceStore((s) => s.appearance.windowBorderColor);
+
+  const customTrashSrc = (() => {
+    const raw = isFull
+      ? (typeof trashFullToken === 'string' && trashFullToken.trim() ? trashFullToken : trashEmptyToken)
+      : trashEmptyToken;
+    if (typeof raw !== 'string' || !raw.trim()) return null;
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('builtin:')) {
+      return getBuiltinStickerDataUrl(trimmed, accentColor, borderColor);
+    }
+    if (trimmed.startsWith('/api/') || trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+      return getCSSAssetUrl(trimmed);
+    }
+    return null;
+  })();
 
   const handleClick = useCallback(
     (e: React.MouseEvent) => {
@@ -63,15 +85,31 @@ export function Trash({
 
   return (
     <div
-      className={trashClasses}
+      className={`${trashClasses} desktopIcon`}
+      data-selected={isSelected ? 'true' : undefined}
       onClick={handleClick}
       onDragOver={onDragOver}
       onDrop={onDrop}
     >
-      <div className={styles.iconImage}>
-        {isFull ? <TrashFullIcon size={32} /> : <TrashEmptyIcon size={32} />}
+      <div className={styles.iconImage} eos-part="icon">
+        {customTrashSrc ? (
+          <img
+            src={customTrashSrc}
+            alt="Trash"
+            style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+            draggable={false}
+          />
+        ) : isFull ? (
+          <TrashFullIcon size={40} />
+        ) : (
+          <TrashEmptyIcon size={40} />
+        )}
       </div>
-      <div className={`${styles.iconLabel} ${isSelected ? styles.labelSelected : ''}`}>
+      <div
+        className={`${styles.iconLabel} ${isSelected ? styles.labelSelected : ''}`}
+        eos-part="label"
+        data-selected={isSelected ? 'true' : undefined}
+      >
         <span>Trash</span>
       </div>
     </div>

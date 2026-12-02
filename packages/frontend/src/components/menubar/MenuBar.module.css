@@ -19,8 +19,16 @@
   z-index: 10000; /* Always on top */
   font-family: var(--font-chicago);
   font-size: var(--font-size-ui);
-  -webkit-font-smoothing: none;
   user-select: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .menuBar {
+    transition:
+      background-color var(--eos-motion-ms, 180ms) ease,
+      color var(--eos-motion-ms, 180ms) ease,
+      border-color var(--eos-motion-ms, 180ms) ease;
+  }
 }
 
 /* ============================================
@@ -53,9 +61,37 @@
   outline: none;
 }
 
-/* When focused, invert the apple icon too (matches the hover/active rule) */
+/* SVG brand mark inherits currentColor automatically (no invert clash) */
 .menuItem:focus-visible .appleIconSvg {
-  filter: invert(1);
+  color: inherit;
+}
+
+.centerBanner {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(36vw, 340px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: inherit;
+}
+
+.customBrandImg {
+  width: clamp(13px, calc(var(--menu-bar-height, 20px) - 5px), 24px);
+  height: clamp(13px, calc(var(--menu-bar-height, 20px) - 5px), 24px);
+  object-fit: contain;
+  display: block;
+}
+
+.rightCharm {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px 0 4px;
+  flex-shrink: 0;
 }
 
 /* Apple logo menu (leftmost) */
@@ -163,10 +199,9 @@
   display: block;
 }
 
-/* When menu is active, invert the apple icon */
 .menuItem.active .appleIconSvg,
 .menuItem:hover .appleIconSvg {
-  filter: invert(1);
+  color: inherit;
 }
 
 /* ============================================
@@ -217,7 +252,7 @@
 }
 
 .visitorText {
-  color: var(--menu-bar-text, var(--text));
+  color: inherit;
 }
 
 /* ============================================
@@ -274,10 +309,12 @@
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
 }
 
-/* Transparent bar: text straight on the wallpaper. */
+/* Transparent / Glass bar: frosted glass straight over the wallpaper (explicit menuBar.textColor always wins). */
 .transparentBar {
   background: transparent;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border-bottom-color: transparent;
-  color: var(--desktop-text-color, var(--eos-menubar-text, var(--text)));
+  color: var(--eos-menubar-text, var(--desktop-text-color, var(--text)));
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 }

@@ -10,11 +10,15 @@ import { useDesktopStore } from '../../stores/desktopStore';
 import { useAuthStore } from '../../stores/authStore';
 import { useClipboardStore } from '../../stores/clipboardStore';
 import { useAlertStore } from '../../stores/alertStore';
-import { isApiConfigured } from '../../services/api';
+import { isApiConfigured, getCSSAssetUrl } from '../../services/api';
+import { getBuiltinStickerDataUrl } from '../../utils/decorativeFrames';
 import { downloadDesktopExport } from '../../utils/exportDesktop';
 import { isModalOpen } from '../../utils/modalGate';
+import { FEATURES } from '../../utils/features';
 import type { MenuItem } from '../../types';
 import { MenuBarDropdown } from './MenuBarDropdown';
+import { EternalLogoMark } from './EternalLogoMark';
+import { RoomSoundtrackPill } from './RoomSoundtrackPill';
 import styles from './MenuBar.module.css';
 
 // The top-level menus, in display order. Keyboard navigation (F10, Left/
@@ -108,6 +112,14 @@ export function MenuBar() {
   // documented way in.
   const [focusedMenu, setFocusedMenu] = useState<MenuName | null>(null);
   const barStyle = useAppearanceStore((state) => barFromTokens(state.appearance.designTokens).style);
+  const centerTextRaw = useAppearanceStore((state) => state.appearance.designTokens?.['menuBar.centerText']);
+  const brandIconRaw = useAppearanceStore((state) => state.appearance.designTokens?.['menuBar.brandIcon']);
+  const rightIconRaw = useAppearanceStore((state) => state.appearance.designTokens?.['menuBar.rightIcon']);
+  const accentColor = useAppearanceStore((state) => state.appearance.accentColor);
+  const borderColor = useAppearanceStore((state) => state.appearance.windowBorderColor);
+  const centerText = typeof centerTextRaw === 'string' ? centerTextRaw.trim() : '';
+  const brandIconVal = typeof brandIconRaw === 'string' ? brandIconRaw.trim() : '';
+  const rightIconVal = typeof rightIconRaw === 'string' ? rightIconRaw.trim() : '';
   const menuBarRef = useRef<HTMLDivElement>(null);
   const topItemRefs = useRef<Partial<Record<MenuName, HTMLDivElement | null>>>({});
   // Where focus was before F10 moved it into the menubar; the second Escape
@@ -140,7 +152,7 @@ export function MenuBar() {
       name: 'Untitled Folder',
       parentId: targetParentId,
       position: { x: 0, y: maxY + 1 },
-      isPublic: true,
+      isPublic: false,
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
@@ -876,7 +888,11 @@ export function MenuBar() {
       { label: 'Clean Up', action: handleCleanUp },
     ],
     special: [
+      { label: 'Appearance...', action: handleOpenAppearance },
+      { label: 'Wallpaper...', action: handleOpenWallpaperPicker },
       { label: 'Bazaar...', action: handleOpenBazaar },
+      { label: 'Custom CSS...', action: handleOpenCSSEditor },
+      { label: 'Cursor Creator...', action: handleOpenCursorCreator },
       { divider: true, label: '' },
       { label: 'About Me...', action: () => {
         const { openWindow } = useWindowStore.getState();
@@ -890,27 +906,22 @@ export function MenuBar() {
           contentType: 'profile',
         });
       }},
+      { label: 'About This Desktop...', action: handleOpenFetch },
+      { label: 'Share Desktop...', action: handleShareDesktop, disabled: !profile?.username },
+      { label: 'Preview as Visitor', action: handlePreviewAsVisitor, disabled: !profile?.username },
       { divider: true, label: '' },
       { label: 'Calculator', action: handleOpenCalculator },
       { label: 'Clock', action: handleOpenClock },
-      { label: 'Ask Eternal...', action: handleOpenAgentChat, disabled: !isApiConfigured },
+      ...(FEATURES.aiAssistant ? [{ label: 'Ask Eternal...', action: handleOpenAgentChat, disabled: !isApiConfigured }] : []),
+      ...(FEATURES.appSkins ? [{ label: 'App Skins...', action: handleOpenAppSkins, disabled: !topAppWindowId }] : []),
+      ...(FEATURES.customApps ? [{ label: 'Developer Studio...', action: handleOpenDeveloperStudio }] : []),
+      ...(FEATURES.cartridgeConsole ? [
+        { label: 'Game Console...', action: handleOpenGameConsole },
+        { label: 'Cartridge Studio...', action: handleOpenCartridgeStudio, disabled: !isApiConfigured },
+      ] : []),
       { divider: true, label: '' },
-      { label: 'About This Desktop...', action: handleOpenFetch },
-      { label: 'Appearance...', action: handleOpenAppearance },
-      { label: 'App Skins...', action: handleOpenAppSkins, disabled: !topAppWindowId },
-      { label: 'Cursor Creator...', action: handleOpenCursorCreator },
-      { label: 'Custom CSS...', action: handleOpenCSSEditor },
-      { label: 'Developer Studio...', action: handleOpenDeveloperStudio },
-      { label: 'Game Console...', action: handleOpenGameConsole },
-      { label: 'Cartridge Studio...', action: handleOpenCartridgeStudio, disabled: !isApiConfigured },
-
-      { label: 'Wallpaper...', action: handleOpenWallpaperPicker },
       { label: 'Settings...', action: handleOpenPreferences },
-      { divider: true, label: '' },
       { label: 'Empty Trash...', action: handleEmptyTrash },
-      { divider: true, label: '' },
-      { label: 'Share Desktop...', action: handleShareDesktop, disabled: !profile?.username },
-      { label: 'Preview as Visitor', action: handlePreviewAsVisitor, disabled: !profile?.username },
       { divider: true, label: '' },
       { label: 'Log Out', action: handleLogout, disabled: !isApiConfigured },
     ],
@@ -954,23 +965,59 @@ export function MenuBar() {
       aria-label="Main menu"
       ref={menuBarRef}
     >
-      {renderTopLevel('apple', <AppleIcon />)}
+      {renderTopLevel('apple', <MenuBarCharm value={brandIconVal} accent={accentColor} border={borderColor} fallback />)}
       {renderTopLevel('file', 'File')}
       {renderTopLevel('edit', 'Edit')}
       {renderTopLevel('view', 'View')}
       {renderTopLevel('special', 'Special')}
 
-      {/* Right side: polybar-style modules (Appearance → Bar & Widgets) */}
+      {centerText && (
+        <div className={styles.centerBanner} aria-hidden="true">
+          {centerText}
+        </div>
+      )}
+
+      {/* Right side: optional ambient soundtrack pill + polybar-style modules */}
+      <RoomSoundtrackPill />
       <BarModules onOpenBazaar={handleOpenBazaar} />
+      {rightIconVal && (
+        <div className={styles.rightCharm} aria-hidden="true">
+          <MenuBarCharm value={rightIconVal} accent={accentColor} border={borderColor} />
+        </div>
+      )}
     </div>
   );
 }
 
 /**
- * Custom EternalOS logo icon for the menu bar
+ * Renders either a custom uploaded menu bar icon, built-in charm, symbol/emoji,
+ * or the default EternalOS logo mark.
  */
-function AppleIcon() {
-  return (
-    <span className={styles.appleIconSvg}>𐬽𐬻𐬽𐬻𐬽</span>
-  );
+function MenuBarCharm({
+  value,
+  accent,
+  border,
+  fallback = false,
+}: {
+  value: string;
+  accent?: string;
+  border?: string;
+  fallback?: boolean;
+}) {
+  if (value.startsWith('builtin:')) {
+    const dataUrl = getBuiltinStickerDataUrl(value, accent, border);
+    if (dataUrl) {
+      return <img src={dataUrl} alt="" className={styles.customBrandImg} draggable={false} />;
+    }
+  }
+  if (value.startsWith('/api/') || value.startsWith('https://') || value.startsWith('http://')) {
+    return <img src={getCSSAssetUrl(value)} alt="" className={styles.customBrandImg} draggable={false} />;
+  }
+  if (value) {
+    return <span className={styles.appleIconSvg}>{value.slice(0, 6)}</span>;
+  }
+  if (fallback) {
+    return <EternalLogoMark size={14} className={styles.appleIconSvg} />;
+  }
+  return null;
 }

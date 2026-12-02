@@ -108,15 +108,15 @@ export function IconPicker({ currentIcon, itemId, onSelect, onClose }: IconPicke
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Validate file type
-    if (file.type !== 'image/png') {
-      setUploadError('Only PNG files are allowed');
+    // Validate file type (PNG, GIF, WebP)
+    if (!['image/png', 'image/gif', 'image/webp'].includes(file.type)) {
+      setUploadError('Only PNG, GIF, or WebP files are allowed');
       return;
     }
 
-    // Validate file size (50KB max)
-    if (file.size > 50 * 1024) {
-      setUploadError('File must be under 50KB');
+    // Validate file size (500KB max)
+    if (file.size > 500 * 1024) {
+      setUploadError('File must be under 500KB');
       return;
     }
 
@@ -174,13 +174,13 @@ export function IconPicker({ currentIcon, itemId, onSelect, onClose }: IconPicke
           {activeCategory === 'upload' ? (
             <div className={styles.uploadSection}>
               <p className={styles.uploadText}>
-                Upload a custom PNG icon (32×32 or 64×64 pixels recommended, max 50KB)
+                Upload a custom PNG, GIF, or WebP icon (transparent background recommended, max 500KB)
               </p>
 
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/png"
+                accept="image/png,image/gif,image/webp"
                 onChange={handleFileSelect}
                 style={{ display: 'none' }}
               />
@@ -191,7 +191,7 @@ export function IconPicker({ currentIcon, itemId, onSelect, onClose }: IconPicke
                 onClick={handleUploadClick}
                 disabled={isUploading}
               >
-                {isUploading ? 'Uploading...' : 'Choose PNG File...'}
+                {isUploading ? 'Uploading...' : 'Choose Image File...'}
               </button>
 
               {uploadError && (
@@ -226,7 +226,7 @@ export function IconPicker({ currentIcon, itemId, onSelect, onClose }: IconPicke
                     aria-pressed={isSelected}
                   >
                     <div className={styles.iconPreview}>
-                      <IconComponent size={32} />
+                      <IconComponent size={38} />
                     </div>
                     <span className={styles.iconLabel}>{icon.label}</span>
                   </button>

@@ -8,7 +8,7 @@
  */
 
 import type { Env } from '../index';
-import type { DesktopItem, UserProfile, SoundPack, UserRecord } from '../types';
+import type { DesktopItem, UserProfile, SoundPack, UserRecord, WindowStyleOverride } from '../types';
 
 /**
  * True when the account behind `uid` is soft-deleted (`deletedAt` set on its
@@ -37,6 +37,7 @@ interface SavedWindowState {
   collapsed?: boolean;
   contentType: string;
   contentId?: string;
+  styleOverride?: WindowStyleOverride;
 }
 
 interface VisitorResponse {

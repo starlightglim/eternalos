@@ -17,10 +17,12 @@ import { sanitizeFilename, sanitizeText } from '../utils/sanitize';
 
 // Allowed MIME types for regular file uploads
 
-// Allowed MIME types for wallpaper uploads (images only)
+// Allowed MIME types for wallpaper uploads (images & animated GIFs)
 const WALLPAPER_ALLOWED_TYPES: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
 };
 
 // Allowed MIME types for CSS assets (images for use in custom CSS)
@@ -41,8 +43,8 @@ const MAX_CSS_ASSETS_PER_USER = 25; // Increased for sprite chrome (frame + titl
 // Max wallpaper size: 2MB
 const MAX_WALLPAPER_SIZE = 2 * 1024 * 1024;
 
-// Max custom icon size: 50KB
-const MAX_ICON_SIZE = 50 * 1024;
+// Max custom icon size: 500KB (supports high-res PNG/GIF/WebP stickers & pixel icons)
+const MAX_ICON_SIZE = 500 * 1024;
 const MAX_IMAGE_ANALYSIS_SIZE = 2 * 1024 * 1024;
 const IMAGE_ANALYSIS_MODEL_FALLBACKS = [
   '@cf/meta/llama-4-scout-17b-16e-instruct',
@@ -51,9 +53,11 @@ const IMAGE_ANALYSIS_MODEL_FALLBACKS = [
   '@cf/google/gemma-3-12b-it',
 ] as const;
 
-// Allowed MIME types for custom icons (PNG only for pixel art)
+// Allowed MIME types for custom icons
 const ICON_ALLOWED_TYPES: Record<string, string> = {
   'image/png': 'png',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
 };
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {

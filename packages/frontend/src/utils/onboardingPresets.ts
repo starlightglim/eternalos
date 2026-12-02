@@ -177,6 +177,9 @@ export const THEME_PRESETS: ThemePreset[] = [
       windowBorderRadius: 0,
       controlBorderRadius: 0,
       windowShadow: 0,
+      designTokens: {
+        'icon.pack': 'pixel',
+      },
     },
     preview: {
       desktop: '#0A0A0A',
@@ -276,6 +279,9 @@ export const THEME_PRESETS: ThemePreset[] = [
       windowBorderRadius: 0,
       controlBorderRadius: 0,
       windowShadow: 0,
+      designTokens: {
+        'icon.pack': 'pixel',
+      },
     },
     preview: {
       desktop: '#FFFFFF',
@@ -458,10 +464,10 @@ export const THEME_PRESETS: ThemePreset[] = [
         'menuBar.height': 26,
         'scrollbar.track': '#F1EFE2',
         'scrollbar.thumb': '#C1D2EE',
-        'icon.size': 48,
+        'icon.size': 42,
         'icon.labelSize': 11,
         'icon.labelShadow': '1px 1px 2px rgba(0,0,0,0.7)',
-        'icon.selectedStyle': 'highlight',
+        'icon.selectedStyle': 'subtle',
       },
     },
     preview: {
@@ -480,9 +486,11 @@ export const THEME_PRESETS: ThemePreset[] = [
     highlights: ['Frosted-glass windows', 'Glossy aqua highlights', 'Floating bubble desktop'],
     appearance: {
       accentColor: '#1E9BD7',
-      desktopColor: '#8FD4F2',
-      // Translucent surfaces — the glass comes from backdrop-filter in customCSS
-      windowBgColor: 'rgba(255, 255, 255, 0.52)',
+      desktopColor:
+        'radial-gradient(circle at 15% 82%, rgba(255,255,255,0.42) 0, rgba(255,255,255,0.42) 14px, rgba(255,255,255,0) 15px), radial-gradient(circle at 21% 71%, rgba(255,255,255,0.3) 0, rgba(255,255,255,0.3) 8px, rgba(255,255,255,0) 9px), radial-gradient(circle at 83% 60%, rgba(255,255,255,0.34) 0, rgba(255,255,255,0.34) 18px, rgba(255,255,255,0) 19px), radial-gradient(circle at 89% 74%, rgba(255,255,255,0.26) 0, rgba(255,255,255,0.26) 10px, rgba(255,255,255,0) 11px), radial-gradient(circle at 64% 86%, rgba(255,255,255,0.22) 0, rgba(255,255,255,0.22) 7px, rgba(255,255,255,0) 8px), radial-gradient(ellipse 80% 45% at 70% 6%, rgba(255,255,255,0.55), rgba(255,255,255,0) 70%), linear-gradient(165deg, #C9EEFF 0%, #8FD4F2 40%, #5AB9E6 72%, #6CCDBE 100%)',
+      // Translucent glass surfaces driven by first-class tokens so blur,
+      // borders, wallpapers, frames, shadows, and label shadows stay editable.
+      windowBgColor: 'rgba(255, 255, 255, 0.42)',
       titleBarBgColor:
         'linear-gradient(180deg, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.5) 46%, rgba(196,234,255,0.3) 52%, rgba(168,226,255,0.45) 100%)',
       titleBarTextColor: '#0A4D6E',
@@ -500,6 +508,8 @@ export const THEME_PRESETS: ThemePreset[] = [
       controlBorderRadius: 12,
       windowShadow: 16,
       designTokens: {
+        'window.backdropBlur': 18,
+        'window.border.width': 1,
         'window.titleBar.stripes': false,
         'window.innerBevel': false,
         'window.titleBar.textShadow': '0 1px 2px rgba(255,255,255,0.75)',
@@ -509,51 +519,15 @@ export const THEME_PRESETS: ThemePreset[] = [
         'menuBar.textColor': '#0A4D6E',
         'scrollbar.track': 'rgba(255,255,255,0.4)',
         'scrollbar.thumb': 'rgba(125,202,238,0.85)',
+        'icon.pack': 'glass',
         'icon.labelShadow': '0 1px 3px rgba(255,255,255,0.9)',
       },
-      customCSS: `/* Frutiger Aero — frosted glass + glossy sky */
-
-/* Re-tint the platinum chrome palette to translucent glass.
-   Viewer toolbars, scrollbars, and bevels all read these vars. */
+      customCSS: `/* Frutiger Aero — aqua chrome tint variables (leaves wallpapers, borders, blur & shadows editable) */
 .user-desktop {
   --platinum: rgba(222, 242, 252, 0.55);
   --white: rgba(255, 255, 255, 0.6);
   --highlight: rgba(255, 255, 255, 0.85);
   --shadow: rgba(108, 168, 200, 0.6);
-}
-
-/* Bright humid sky with a soft sun haze and floating bubbles */
-.user-desktop {
-  background:
-    radial-gradient(circle at 15% 82%, rgba(255,255,255,0.42) 0, rgba(255,255,255,0.42) 14px, rgba(255,255,255,0) 15px),
-    radial-gradient(circle at 21% 71%, rgba(255,255,255,0.3) 0, rgba(255,255,255,0.3) 8px, rgba(255,255,255,0) 9px),
-    radial-gradient(circle at 83% 60%, rgba(255,255,255,0.34) 0, rgba(255,255,255,0.34) 18px, rgba(255,255,255,0) 19px),
-    radial-gradient(circle at 89% 74%, rgba(255,255,255,0.26) 0, rgba(255,255,255,0.26) 10px, rgba(255,255,255,0) 11px),
-    radial-gradient(circle at 64% 86%, rgba(255,255,255,0.22) 0, rgba(255,255,255,0.22) 7px, rgba(255,255,255,0) 8px),
-    radial-gradient(ellipse 80% 45% at 70% 6%, rgba(255,255,255,0.55), rgba(255,255,255,0) 70%),
-    linear-gradient(165deg, #C9EEFF 0%, #8FD4F2 40%, #5AB9E6 72%, #6CCDBE 100%);
-  background-attachment: fixed;
-}
-
-/* Frosted glass windows */
-.window {
-  background: rgba(255, 255, 255, 0.32);
-  backdrop-filter: blur(18px) saturate(170%);
-  -webkit-backdrop-filter: blur(18px) saturate(170%);
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  box-shadow:
-    0 16px 44px rgba(15, 90, 130, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.95);
-}
-
-/* Crisp glass edge on the title strip */
-[eos-part="titlebar"] {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.65);
-}
-
-/* Aqua-gel selection glow on desktop icon labels */
-[eos-part="label"] {
-  text-shadow: 0 1px 3px rgba(255, 255, 255, 0.9);
 }`,
     },
     preview: {
@@ -562,6 +536,73 @@ export const THEME_PRESETS: ThemePreset[] = [
       window: 'rgba(255,255,255,0.65)',
       accent: '#1E9BD7',
       label: '#063A52',
+    },
+  },
+  {
+    id: 'sweetCollage',
+    name: 'Sweet Collage',
+    description: 'Scrapbook pastel desktop with pixel-heart borders, corner stickers, custom menu bar banner & heart Trash.',
+    wallpaper: 'default',
+    highlights: ['Pixel-heart borders', 'Corner stickers', 'Custom menu bar banner'],
+    appearance: {
+      accentColor: '#E85D8F',
+      desktopColor:
+        'radial-gradient(circle at 20px 20px, rgba(232,93,143,0.18) 3px, transparent 4px), radial-gradient(circle at 60px 60px, rgba(255,255,255,0.75) 5px, transparent 6px), linear-gradient(180deg, #FFE4F0 0%, #FFD3E7 100%)',
+      windowBgColor: '#FFF5FA',
+      titleBarBgColor: '#FFC2DD',
+      titleBarTextColor: '#6D183A',
+      windowBorderColor: '#8B224B',
+      buttonBgColor: '#FFE8F2',
+      buttonTextColor: '#6D183A',
+      buttonBorderColor: '#C44574',
+      labelColor: '#6D183A',
+      systemFont: 'geneva',
+      bodyFont: 'geneva',
+      monoFont: 'monaco',
+      fontSmoothing: true,
+      windowBorderRadius: 0,
+      controlBorderRadius: 4,
+      windowShadow: 4,
+      variants: {
+        'window.buttons': 'text',
+      },
+      designTokens: {
+        'window.titleBar.stripes': false,
+        'window.frame.pattern': 'hearts',
+        'window.frame.width': 13,
+        'window.titleBar.motif': 'hearts',
+        'window.sticker': 'builtin:kitty',
+        'window.sticker.position': 'bottom-right',
+        'window.sticker.size': 42,
+        'window.buttons.closeChar': '♡',
+        'window.buttons.zoomChar': '✧',
+        'window.buttons.collapseChar': '−',
+        'menuBar.background': '#FFC2DD',
+        'menuBar.textColor': '#6D183A',
+        'menuBar.brandIcon': 'builtin:kitty',
+        'menuBar.rightIcon': 'builtin:bow',
+        'icon.pack': 'pixel',
+        'icon.tint': '#E85D8F',
+        'icon.trashEmpty': 'builtin:heart-bin',
+        'icon.selectedStyle': 'subtle',
+        'icon.labelShadow': '0 1px 0 rgba(255,255,255,0.9)',
+      },
+      customCSS: `.user-desktop.wallpaper-default {
+  background-size: 80px 80px, 80px 80px, cover;
+}
+.user-desktop {
+  --platinum: #FFE0EE;
+  --white: #FFF7FB;
+  --highlight: #FFFFFF;
+  --shadow: #C45A84;
+}`,
+    },
+    preview: {
+      desktop: '#FFD6E8',
+      titleBar: '#FFC2DD',
+      window: '#FFF5FA',
+      accent: '#E85D8F',
+      label: '#6D183A',
     },
   },
 ];
@@ -666,6 +707,17 @@ export function findNextGridPosition(items: DesktopItem[], parentId: string | nu
 
   let x = 0;
   let y = 0;
+  if (parentId === null) {
+    // Fill down the left icon rail first so starter icons stay clear of tiled windows.
+    while (occupied.has(`${x},${y}`)) {
+      y++;
+      if (y >= 7) {
+        y = 0;
+        x++;
+      }
+    }
+    return { x, y };
+  }
   while (occupied.has(`${x},${y}`)) {
     x++;
     if (x >= 8) {

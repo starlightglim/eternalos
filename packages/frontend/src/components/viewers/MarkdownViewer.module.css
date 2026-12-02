@@ -16,8 +16,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 4px 8px;
-  background: var(--platinum);
-  border-bottom: 1px solid var(--shadow);
+  background: var(--surface-chrome);
+  border-bottom: 1px solid var(--control-border);
   min-height: 24px;
 }
 
@@ -25,8 +25,6 @@
   font-family: var(--font-chicago);
   font-size: 11px;
   color: var(--text);
-  -webkit-font-smoothing: none;
-  -moz-osx-font-smoothing: unset;
 }
 
 .fileNameEditable {
@@ -77,7 +75,7 @@
 .readOnly {
   font-family: var(--font-geneva);
   font-size: 9px;
-  color: var(--shadow);
+  color: var(--text-muted);
   font-style: italic;
 }
 
@@ -100,8 +98,6 @@
   color: var(--text);
   white-space: pre-wrap;
   word-wrap: break-word;
-  -webkit-font-smoothing: none;
-  -moz-osx-font-smoothing: unset;
 }
 
 /* Rendered markdown view */
@@ -110,8 +106,6 @@
   font-size: 12px;
   line-height: 1.5;
   color: var(--text);
-  -webkit-font-smoothing: none;
-  -moz-osx-font-smoothing: unset;
 }
 
 /* Markdown element styles */
@@ -225,15 +219,15 @@
   align-items: center;
   justify-content: space-between;
   padding: 4px 8px;
-  background: var(--platinum);
-  border-top: 1px solid var(--shadow);
+  background: var(--surface-chrome);
+  border-top: 1px solid var(--control-border);
   min-height: 24px;
 }
 
 .charCount {
   font-family: var(--font-geneva);
   font-size: 9px;
-  color: var(--shadow);
+  color: var(--text-muted);
 }
 
 .downloadButton {

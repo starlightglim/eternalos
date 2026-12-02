@@ -22,7 +22,7 @@ import {
 } from '../services/api';
 import { useWindowStore } from './windowStore';
 import { useDesktopStore } from './desktopStore';
-import { useAppearanceStore } from './appearanceStore';
+import { clearAppearance, useAppearanceStore } from './appearanceStore';
 
 interface AuthState {
   user: AuthUser | null;
@@ -35,7 +35,13 @@ interface AuthState {
 }
 
 interface AuthActions {
-  signup: (email: string, password: string, username: string, turnstileToken?: string | null) => Promise<string[] | undefined>;
+  signup: (
+    email: string,
+    password: string,
+    username: string,
+    turnstileToken?: string | null,
+    consent?: { acceptedTerms: boolean; confirmedAge: boolean; policyVersion: string },
+  ) => Promise<string[] | undefined>;
   login: (email: string, password: string, turnstileToken?: string | null) => Promise<void>;
   googleLogin: (code: string, redirectUri: string) => Promise<{ isNewUser: boolean }>;
   logout: () => Promise<void>;
@@ -246,7 +252,13 @@ export const useAuthStore = create<AuthStore>()(
       error: null,
       initialized: false,
 
-      signup: async (email: string, password: string, username: string, turnstileToken?: string | null) => {
+      signup: async (
+        email: string,
+        password: string,
+        username: string,
+        turnstileToken?: string | null,
+        consent?: { acceptedTerms: boolean; confirmedAge: boolean; policyVersion: string },
+      ) => {
         // In demo mode, just set mock user
         if (!isApiConfigured) {
           set({
@@ -268,7 +280,7 @@ export const useAuthStore = create<AuthStore>()(
             return undefined;
           }
 
-          const response = await apiSignup(email, password, username, turnstileToken);
+          const response = await apiSignup(email, password, username, turnstileToken, consent);
 
           // Store token in API client
           setAuthToken(response.token);
@@ -417,6 +429,7 @@ export const useAuthStore = create<AuthStore>()(
           // Ignore logout API errors — we clear state regardless
         }
         resetPerUserState();
+        clearAppearance();
         set({
           user: null,
           profile: null,

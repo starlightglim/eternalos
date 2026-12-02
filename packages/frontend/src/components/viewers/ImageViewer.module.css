@@ -4,12 +4,11 @@
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--platinum);
+  background: var(--surface, var(--window-bg, var(--white)));
 }
 
 /* ============================================
-   PIXEL-ART FRAME
-   Minimal chrome - maximize image display area
+   EDGE-TO-EDGE COLLAGE FRAME
    ============================================ */
 
 .frame {
@@ -17,8 +16,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 4px;
-  min-height: 0; /* Allow flexbox shrinking */
+  padding: 0;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -27,10 +26,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--black);
-  /* Minimal 1px border for definition */
-  border: 1px solid var(--black);
-  /* Fill available space */
+  background: var(--surface, var(--window-bg, #111));
   width: 100%;
   height: 100%;
   overflow: hidden;
@@ -46,13 +42,16 @@
   width: auto;
   height: auto;
   object-fit: contain;
-  /* Pixel-perfect scaling for small images */
   image-rendering: auto;
-  /* Remove any default image borders */
   border: none;
   display: block;
-  /* Center the image */
   margin: auto;
+}
+
+.imageFill {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 /* For pixel art or small images, use pixelated rendering */
@@ -198,13 +197,29 @@
   justify-content: space-between;
   align-items: center;
   padding: 2px 6px;
-  background: var(--platinum);
-  border-top: 1px solid var(--shadow);
+  background: var(--surface-chrome, var(--platinum));
+  border-top: 1px solid color-mix(in srgb, var(--control-border, var(--border)) 55%, transparent);
+  font-family: var(--font-geneva);
+  font-size: 9.5px;
+  color: var(--window-text-color, var(--text));
+  flex-shrink: 0;
+  min-height: 18px;
+}
+
+.fitToggle {
   font-family: var(--font-geneva);
   font-size: 9px;
-  color: var(--text);
-  flex-shrink: 0;
-  min-height: 16px;
+  padding: 0 5px;
+  line-height: 14px;
+  background: color-mix(in srgb, var(--accent, var(--selection)) 12%, var(--surface, transparent));
+  color: var(--window-text-color, var(--text));
+  border: 1px solid color-mix(in srgb, var(--control-border, var(--border)) 45%, transparent);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.fitToggle:hover {
+  background: color-mix(in srgb, var(--accent, var(--selection)) 22%, var(--surface, transparent));
 }
 
 .fileName {
