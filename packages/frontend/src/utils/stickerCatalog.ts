@@ -1,120 +1,40 @@
 /**
- * Sticker Book Catalog — Built-in vinyl stickers, achievement badges,
- * and extensible airdrop sticker artwork renderer.
+ * Sticker Book Catalog — Built-in vinyl stickers & SVG artwork resolver.
  *
- * All built-in (`builtin:*`) and achievement/airdrop (`badge:*`) stickers
- * render as crisp die-cut SVG data URLs so they scale cleanly at any size
- * and appear identically on owner desktops and public visitor pages.
+ * Built-in (`builtin:*`) stickers render as crisp SVG data URLs so they scale
+ * cleanly at any size and appear identically on owner desktops and public
+ * visitor pages.
  */
 
 import { BUILTIN_STICKERS, getBuiltinStickerDataUrl } from './decorativeFrames';
 
-export type StickerCategory = 'all' | 'cute' | 'retro' | 'celestial' | 'cozy';
-export type StickerRarity = 'common' | 'rare' | 'epic' | 'legendary';
-
 export interface CatalogSticker {
   id: string;
   label: string;
-  category: Exclude<StickerCategory, 'all'>;
   defaultSize?: number;
 }
 
-export interface AchievementStickerDef {
-  id: string;
-  label: string;
-  description: string;
-  requirement: string;
-  rarity: StickerRarity;
-  source: 'achievement' | 'airdrop';
-  airdropLabel?: string;
-}
-
-/**
- * Starter Pack stickers shown in Sticker Book (includes the 12 classic charms
- * plus 8 extra handcrafted vinyl stickers).
- */
 export const STARTER_STICKERS: CatalogSticker[] = [
-  // Classic charms from decorativeFrames
-  { id: 'builtin:kitty', label: 'Sweet Cat', category: 'cute', defaultSize: 88 },
-  { id: 'builtin:bow', label: 'Ribbon Bow', category: 'cute', defaultSize: 86 },
-  { id: 'builtin:heart', label: 'Pixel Heart', category: 'cute', defaultSize: 82 },
-  { id: 'builtin:strawberry', label: 'Strawberry', category: 'cute', defaultSize: 84 },
-  { id: 'builtin:cherry', label: 'Cherries', category: 'cute', defaultSize: 84 },
-  { id: 'builtin:butterfly', label: 'Butterfly', category: 'cute', defaultSize: 88 },
-  { id: 'builtin:flower', label: 'Daisy Smile', category: 'cute', defaultSize: 86 },
-
-  { id: 'builtin:cd', label: 'CD Disc', category: 'retro', defaultSize: 88 },
-  { id: 'builtin:cassette', label: 'Cassette', category: 'retro', defaultSize: 94 },
-  { id: 'builtin:floppy', label: 'Floppy Disk', category: 'retro', defaultSize: 86 },
-  { id: 'builtin:gameboy', label: 'Pocket Console', category: 'retro', defaultSize: 88 },
-  { id: 'builtin:vinyl', label: 'Vinyl Record', category: 'retro', defaultSize: 90 },
-
-  { id: 'builtin:star', label: 'Twin Stars', category: 'celestial', defaultSize: 88 },
-  { id: 'builtin:sparkle', label: 'Sparkle', category: 'celestial', defaultSize: 82 },
-  { id: 'builtin:moon', label: 'Crescent Moon', category: 'celestial', defaultSize: 88 },
-  { id: 'builtin:cloud', label: 'Dream Cloud', category: 'celestial', defaultSize: 92 },
-  { id: 'builtin:rainbow', label: 'Prism Rainbow', category: 'celestial', defaultSize: 96 },
-
-  { id: 'builtin:coffee', label: 'Iced Matcha', category: 'cozy', defaultSize: 86 },
-  { id: 'builtin:ghost', label: 'Friendly Ghost', category: 'cozy', defaultSize: 86 },
-  { id: 'builtin:headphones', label: 'Studio Cans', category: 'cozy', defaultSize: 90 },
-];
-
-/**
- * Achievement & Airdrop stickers.
- * Designed so future server-pushed airdrops use the exact same `badge:*`
- * identity & rarity system.
- */
-export const ACHIEVEMENT_STICKERS: AchievementStickerDef[] = [
-  {
-    id: 'badge:pioneer',
-    label: 'Founding Pioneer',
-    description: 'Early EternalOS desktop builder drop — holographic gold foil seal.',
-    requirement: 'Airdropped to early creators',
-    rarity: 'legendary',
-    source: 'airdrop',
-    airdropLabel: 'Season 0 Drop',
-  },
-  {
-    id: 'badge:first-stamp',
-    label: 'First Stamp',
-    description: 'Placed your first sticker onto your desktop canvas.',
-    requirement: 'Place 1 sticker on your desktop',
-    rarity: 'common',
-    source: 'achievement',
-  },
-  {
-    id: 'badge:sticker-maker',
-    label: 'Die-Cut Artisan',
-    description: 'Crafted or uploaded your own custom sticker in Sticker Book.',
-    requirement: 'Create 1 custom sticker',
-    rarity: 'epic',
-    source: 'achievement',
-  },
-  {
-    id: 'badge:css-wizard',
-    label: 'CSS Alchemist',
-    description: 'Transformed your desktop with live Custom CSS.',
-    requirement: 'Save Custom CSS on your desktop',
-    rarity: 'rare',
-    source: 'achievement',
-  },
-  {
-    id: 'badge:curator',
-    label: 'Room Curator',
-    description: 'Shared 3 or more public items for visitors to explore.',
-    requirement: 'Have 3+ public desktop items',
-    rarity: 'rare',
-    source: 'achievement',
-  },
-  {
-    id: 'badge:collector',
-    label: 'Scrapbook Pro',
-    description: 'Decorated your desktop with 5 or more stickers at once.',
-    requirement: 'Place 5+ stickers on your desktop',
-    rarity: 'epic',
-    source: 'achievement',
-  },
+  { id: 'builtin:kitty', label: 'Sweet Cat', defaultSize: 88 },
+  { id: 'builtin:bow', label: 'Ribbon Bow', defaultSize: 86 },
+  { id: 'builtin:heart', label: 'Pixel Heart', defaultSize: 82 },
+  { id: 'builtin:star', label: 'Twin Stars', defaultSize: 88 },
+  { id: 'builtin:sparkle', label: 'Sparkle', defaultSize: 82 },
+  { id: 'builtin:cherry', label: 'Cherries', defaultSize: 84 },
+  { id: 'builtin:butterfly', label: 'Butterfly', defaultSize: 88 },
+  { id: 'builtin:strawberry', label: 'Strawberry', defaultSize: 84 },
+  { id: 'builtin:flower', label: 'Daisy', defaultSize: 86 },
+  { id: 'builtin:cd', label: 'CD Disc', defaultSize: 88 },
+  { id: 'builtin:cassette', label: 'Cassette', defaultSize: 94 },
+  { id: 'builtin:floppy', label: 'Floppy Disk', defaultSize: 86 },
+  { id: 'builtin:gameboy', label: 'Pocket Console', defaultSize: 88 },
+  { id: 'builtin:vinyl', label: 'Vinyl Record', defaultSize: 90 },
+  { id: 'builtin:moon', label: 'Crescent Moon', defaultSize: 88 },
+  { id: 'builtin:cloud', label: 'Cloud', defaultSize: 92 },
+  { id: 'builtin:rainbow', label: 'Rainbow', defaultSize: 96 },
+  { id: 'builtin:coffee', label: 'Iced Matcha', defaultSize: 86 },
+  { id: 'builtin:ghost', label: 'Ghost', defaultSize: 86 },
+  { id: 'builtin:headphones', label: 'Headphones', defaultSize: 90 },
 ];
 
 function safeHex(color: unknown, fallback: string): string {
@@ -130,14 +50,13 @@ function encodeSvg(svg: string): string {
 }
 
 /**
- * Unified artwork resolver for any `builtin:*` or `badge:*` sticker ID.
+ * Artwork resolver for any `builtin:*` sticker ID.
  */
 export function getStickerArtworkUrl(
   id: string,
   accentHex = '#f06292',
   inkHex = '#3b2440'
 ): string | null {
-  // Delegate original 12 built-ins to decorativeFrames
   if (BUILTIN_STICKERS.some((s) => s.id === id) || id === 'builtin:heart-bin') {
     return getBuiltinStickerDataUrl(id, accentHex, inkHex);
   }
@@ -146,7 +65,6 @@ export function getStickerArtworkUrl(
   const ink = safeHex(inkHex, '#2d2438');
 
   switch (id) {
-    // --- Extra Starter Pack vinyl stickers ---
     case 'builtin:floppy':
       return encodeSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
         <path d="M10 10H46L54 18V54H10V10Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
@@ -243,75 +161,6 @@ export function getStickerArtworkUrl(
         <rect x="44" y="33" width="11" height="19" rx="5" fill="${accent}" stroke="${ink}" stroke-width="2.4"/>
         <rect x="17" y="36" width="4" height="13" rx="2" fill="#FFFDF7" stroke="${ink}" stroke-width="1.6"/>
         <rect x="43" y="36" width="4" height="13" rx="2" fill="#FFFDF7" stroke="${ink}" stroke-width="1.6"/>
-      </svg>`);
-
-    // --- Achievement & Airdrop Holographic Foil Badges ---
-    case 'badge:pioneer':
-      return encodeSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
-        <defs>
-          <linearGradient id="g-pioneer" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#FEF08A"/>
-            <stop offset="50%" stop-color="#F59E0B"/>
-            <stop offset="100%" stop-color="#EC4899"/>
-          </linearGradient>
-        </defs>
-        <polygon points="32,4 40,12 52,12 52,24 60,32 52,40 52,52 40,52 32,60 24,52 12,52 12,40 4,32 12,24 12,12 24,12" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round"/>
-        <polygon points="32,6 39,13 50,13 50,24 57,32 50,40 50,51 39,51 32,58 25,51 14,51 14,40 7,32 14,24 14,13 25,13" fill="url(#g-pioneer)" stroke="#451A03" stroke-width="2.4" stroke-linejoin="round"/>
-        <circle cx="32" cy="32" r="16" fill="#FFFBEB" fill-opacity="0.28" stroke="#FFFBEB" stroke-width="1.5"/>
-        <polygon points="32,17 35.8,26.2 45.8,27 38.2,33.5 40.6,43.2 32,38 23.4,43.2 25.8,33.5 18.2,27 28.2,26.2" fill="#FFFFFF" stroke="#451A03" stroke-width="2" stroke-linejoin="round"/>
-      </svg>`);
-
-    case 'badge:first-stamp':
-      return encodeSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
-        <circle cx="32" cy="32" r="25" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="4"/>
-        <circle cx="32" cy="32" r="23" fill="#38BDF8" stroke="#0C4A6E" stroke-width="2.5"/>
-        <circle cx="32" cy="32" r="17" fill="#E0F2FE" stroke="#0284C7" stroke-width="1.5" stroke-dasharray="3 3"/>
-        <path d="M22 33L29 40L43 24" stroke="#0369A1" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>`);
-
-    case 'badge:sticker-maker':
-      return encodeSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
-        <defs>
-          <linearGradient id="g-maker" x1="10" y1="10" x2="54" y2="54" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#C084FC"/>
-            <stop offset="100%" stop-color="#38BDF8"/>
-          </linearGradient>
-        </defs>
-        <rect x="8" y="8" width="48" height="48" rx="14" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="4"/>
-        <rect x="10" y="10" width="44" height="44" rx="12" fill="url(#g-maker)" stroke="#3B0764" stroke-width="2.5"/>
-        <path d="M21 43L25 32L40 17L47 24L32 39L21 43Z" fill="#FFFDF7" stroke="#3B0764" stroke-width="2.2" stroke-linejoin="round"/>
-        <path d="M36 21L43 28" stroke="#EC4899" stroke-width="2.4"/>
-      </svg>`);
-
-    case 'badge:css-wizard':
-      return encodeSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
-        <rect x="8" y="10" width="48" height="44" rx="10" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="4"/>
-        <rect x="10" y="12" width="44" height="40" rx="8" fill="#1E1B4B" stroke="#818CF8" stroke-width="2.5"/>
-        <path d="M25 22C21 22 21 26 21 28.5C21 31 18 32 18 32C18 32 21 33 21 35.5C21 38 21 42 25 42" stroke="#7CC4FF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M39 22C43 22 43 26 43 28.5C43 31 46 32 46 32C46 32 43 33 43 35.5C43 38 43 42 39 42" stroke="#F472B6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-        <circle cx="32" cy="32" r="3" fill="#FDE047"/>
-      </svg>`);
-
-    case 'badge:curator':
-      return encodeSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
-        <circle cx="32" cy="32" r="25" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="4"/>
-        <circle cx="32" cy="32" r="23" fill="#10B981" stroke="#064E3B" stroke-width="2.5"/>
-        <rect x="19" y="21" width="26" height="22" rx="3" fill="#ECFDF5" stroke="#064E3B" stroke-width="2.2"/>
-        <circle cx="27" cy="29" r="3" fill="#F59E0B"/>
-        <path d="M21 40L29 33L35 38L39 34L44 40" stroke="#059669" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>`);
-
-    case 'badge:collector':
-      return encodeSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
-        <defs>
-          <linearGradient id="g-col" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#FB7185"/>
-            <stop offset="100%" stop-color="#F59E0B"/>
-          </linearGradient>
-        </defs>
-        <path d="M32 6L56 20V44L32 58L8 44V20L32 6Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round"/>
-        <path d="M32 8L54 21V43L32 56L10 43V21L32 8Z" fill="url(#g-col)" stroke="#7C2D12" stroke-width="2.4" stroke-linejoin="round"/>
-        <path d="M32 18L36 27L46 28L38.5 34.5L40.5 44L32 39L23.5 44L25.5 34.5L18 28L28 27L32 18Z" fill="#FEF08A" stroke="#7C2D12" stroke-width="2" stroke-linejoin="round"/>
       </svg>`);
 
     default:

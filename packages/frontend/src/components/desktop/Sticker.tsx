@@ -65,10 +65,7 @@ function StickerInner({
   useFileTokenVersion();
   const imageUrl = (() => {
     if (item.r2Key) return getFileUrl(item.r2Key);
-    if (
-      typeof item.customIcon === 'string' &&
-      (item.customIcon.startsWith('builtin:') || item.customIcon.startsWith('badge:'))
-    ) {
+    if (typeof item.customIcon === 'string' && item.customIcon.startsWith('builtin:')) {
       return getStickerArtworkUrl(item.customIcon, accentColor, borderColor) ?? '';
     }
     return '';

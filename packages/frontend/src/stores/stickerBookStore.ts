@@ -1,19 +1,14 @@
 /**
- * Sticker Book Store — Personal custom stickers, achievement/airdrop claims,
+ * Sticker Book Store — User-uploaded PNG stickers, future airdrop hooks,
  * and pointer-driven drag-to-desktop state.
- *
- * Persists custom created stickers and claimed airdrops per user in localStorage
- * and exposes `receiveAirdrop()` / `unlockAchievement()` hooks so future
- * server-pushed achievement drops plug straight in.
  */
 
 import { create } from 'zustand';
-import type { StickerRarity } from '../utils/stickerCatalog';
 
 export interface CustomBookSticker {
   id: string;
   label: string;
-  /** Transparent PNG data URL (rendered in Sticker Book & uploaded on place) */
+  /** PNG data URL rendered in Sticker Book & uploaded to R2 when placed */
   dataUrl: string;
   createdAt: number;
   width: number;
@@ -23,20 +18,14 @@ export interface CustomBookSticker {
 export interface AirdroppedSticker {
   id: string;
   label: string;
-  description: string;
-  rarity: StickerRarity;
-  airdropLabel: string;
-  /** Either a `badge:*` / `builtin:*` ID or a data/asset URL */
+  /** Built-in ID or PNG data/asset URL */
   artworkId: string;
   receivedAt: number;
-  claimed: boolean;
 }
 
 export interface DraggingStickerPayload {
   kind: 'builtin' | 'custom';
-  /** Built-in or badge ID (`builtin:*` / `badge:*`) when kind === 'builtin' */
   stickerId?: string;
-  /** Transparent PNG data URL when kind === 'custom' */
   dataUrl?: string;
   label: string;
   previewSrc: string;
@@ -45,12 +34,11 @@ export interface DraggingStickerPayload {
 
 interface PersistedStickerBook {
   customStickers: CustomBookSticker[];
-  claimedAirdrops: string[];
-  extraAirdrops: AirdroppedSticker[];
+  airdrops: AirdroppedSticker[];
 }
 
 const STORAGE_PREFIX = 'eternalos-sticker-book-v1:';
-const MAX_CUSTOM_STICKERS = 24;
+const MAX_CUSTOM_STICKERS = 36;
 
 function storageKey(uid?: string): string {
   return `${STORAGE_PREFIX}${uid || 'local'}`;
@@ -58,19 +46,18 @@ function storageKey(uid?: string): string {
 
 function readPersisted(uid?: string): PersistedStickerBook {
   if (typeof localStorage === 'undefined') {
-    return { customStickers: [], claimedAirdrops: [], extraAirdrops: [] };
+    return { customStickers: [], airdrops: [] };
   }
   try {
     const raw = localStorage.getItem(storageKey(uid));
-    if (!raw) return { customStickers: [], claimedAirdrops: [], extraAirdrops: [] };
+    if (!raw) return { customStickers: [], airdrops: [] };
     const parsed = JSON.parse(raw) as Partial<PersistedStickerBook>;
     return {
       customStickers: Array.isArray(parsed.customStickers) ? parsed.customStickers : [],
-      claimedAirdrops: Array.isArray(parsed.claimedAirdrops) ? parsed.claimedAirdrops : [],
-      extraAirdrops: Array.isArray(parsed.extraAirdrops) ? parsed.extraAirdrops : [],
+      airdrops: Array.isArray(parsed.airdrops) ? parsed.airdrops : [],
     };
   } catch {
-    return { customStickers: [], claimedAirdrops: [], extraAirdrops: [] };
+    return { customStickers: [], airdrops: [] };
   }
 }
 
@@ -79,17 +66,15 @@ function writePersisted(uid: string | undefined, data: PersistedStickerBook): vo
   try {
     localStorage.setItem(storageKey(uid), JSON.stringify(data));
   } catch {
-    // Ignore quota errors
+    // Ignore storage quota errors
   }
 }
 
 interface StickerBookState {
   ownerUid: string | undefined;
   customStickers: CustomBookSticker[];
-  claimedAirdrops: string[];
-  extraAirdrops: AirdroppedSticker[];
+  airdrops: AirdroppedSticker[];
 
-  // Active pointer drag from Sticker Book -> Desktop
   dragging: DraggingStickerPayload | null;
   dragPos: { x: number; y: number };
   dragOverDesktop: boolean;
@@ -97,8 +82,7 @@ interface StickerBookState {
   hydrateForUser: (uid?: string) => void;
   addCustomSticker: (sticker: Omit<CustomBookSticker, 'id' | 'createdAt'>) => CustomBookSticker;
   removeCustomSticker: (id: string) => void;
-  claimAirdrop: (id: string) => void;
-  receiveAirdrop: (drop: Omit<AirdroppedSticker, 'receivedAt' | 'claimed'>) => void;
+  receiveAirdrop: (drop: Omit<AirdroppedSticker, 'receivedAt'>) => void;
 
   startDrag: (payload: DraggingStickerPayload, x: number, y: number) => void;
   updateDrag: (x: number, y: number, overDesktop: boolean) => void;
@@ -110,8 +94,7 @@ const initial = readPersisted(undefined);
 export const useStickerBookStore = create<StickerBookState>((set, get) => ({
   ownerUid: undefined,
   customStickers: initial.customStickers,
-  claimedAirdrops: initial.claimedAirdrops,
-  extraAirdrops: initial.extraAirdrops,
+  airdrops: initial.airdrops,
 
   dragging: null,
   dragPos: { x: 0, y: 0 },
@@ -122,8 +105,7 @@ export const useStickerBookStore = create<StickerBookState>((set, get) => ({
     set({
       ownerUid: uid,
       customStickers: loaded.customStickers,
-      claimedAirdrops: loaded.claimedAirdrops,
-      extraAirdrops: loaded.extraAirdrops,
+      airdrops: loaded.airdrops,
     });
   },
 
@@ -137,8 +119,7 @@ export const useStickerBookStore = create<StickerBookState>((set, get) => ({
     set({ customStickers: nextList });
     writePersisted(get().ownerUid, {
       customStickers: nextList,
-      claimedAirdrops: get().claimedAirdrops,
-      extraAirdrops: get().extraAirdrops,
+      airdrops: get().airdrops,
     });
     return created;
   },
@@ -148,37 +129,18 @@ export const useStickerBookStore = create<StickerBookState>((set, get) => ({
     set({ customStickers: nextList });
     writePersisted(get().ownerUid, {
       customStickers: nextList,
-      claimedAirdrops: get().claimedAirdrops,
-      extraAirdrops: get().extraAirdrops,
-    });
-  },
-
-  claimAirdrop: (id) => {
-    const current = get().claimedAirdrops;
-    const nextClaimed = current.includes(id) ? current : [...current, id];
-    const nextExtra = get().extraAirdrops.map((drop) =>
-      drop.id === id ? { ...drop, claimed: true } : drop
-    );
-    set({ claimedAirdrops: nextClaimed, extraAirdrops: nextExtra });
-    writePersisted(get().ownerUid, {
-      customStickers: get().customStickers,
-      claimedAirdrops: nextClaimed,
-      extraAirdrops: nextExtra,
+      airdrops: get().airdrops,
     });
   },
 
   receiveAirdrop: (drop) => {
-    const existing = get().extraAirdrops;
+    const existing = get().airdrops;
     if (existing.some((d) => d.id === drop.id)) return;
-    const nextExtra: AirdroppedSticker[] = [
-      { ...drop, receivedAt: Date.now(), claimed: false },
-      ...existing,
-    ];
-    set({ extraAirdrops: nextExtra });
+    const nextDrops: AirdroppedSticker[] = [{ ...drop, receivedAt: Date.now() }, ...existing];
+    set({ airdrops: nextDrops });
     writePersisted(get().ownerUid, {
       customStickers: get().customStickers,
-      claimedAirdrops: get().claimedAirdrops,
-      extraAirdrops: nextExtra,
+      airdrops: nextDrops,
     });
   },
 
