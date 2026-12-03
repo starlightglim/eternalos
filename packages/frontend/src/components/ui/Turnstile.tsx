@@ -13,7 +13,7 @@
  * without TURNSTILE_SECRET, so dev work continues unblocked.
  */
 
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 
 interface TurnstileProps {
   /** Called with the token on challenge pass, or null on reset/expire. */
@@ -94,10 +94,12 @@ export const Turnstile = forwardRef<TurnstileHandle, TurnstileProps>(function Tu
 ) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
+  const [widgetError, setWidgetError] = useState<string | null>(null);
 
   useImperativeHandle(ref, () => ({
     reset: () => {
       if (!SITE_KEY) return;
+      setWidgetError(null);
       onToken(null);
       if (widgetIdRef.current && window.turnstile) {
         try {
@@ -127,16 +129,31 @@ export const Turnstile = forwardRef<TurnstileHandle, TurnstileProps>(function Tu
           action,
           theme,
           size,
-          appearance: 'interaction-only',
-          callback: (token) => onToken(token),
-          'error-callback': () => onToken(null),
+          appearance: 'always',
+          callback: (token) => {
+            setWidgetError(null);
+            onToken(token);
+          },
+          'error-callback': (code) => {
+            console.warn('Turnstile error:', code);
+            const codeStr = String(code ?? '');
+            setWidgetError(
+              codeStr === '110200'
+                ? 'Security check blocked: this domain is not listed on the Turnstile widget (110200).'
+                : `Security check failed (${codeStr || 'unknown'}). Please refresh and try again.`
+            );
+            onToken(null);
+          },
           'expired-callback': () => onToken(null),
-          'timeout-callback': () => onToken(null),
+          'timeout-callback': () => {
+            setWidgetError('Security check timed out. Please refresh and try again.');
+            onToken(null);
+          },
         });
       })
       .catch((err) => {
         console.warn('Turnstile load failed:', err);
-        // Fail-open in dev; server-side verifier will still enforce.
+        setWidgetError('Could not load security check. Check if an ad blocker is blocking challenges.cloudflare.com.');
         onToken(null);
       });
 
@@ -158,7 +175,27 @@ export const Turnstile = forwardRef<TurnstileHandle, TurnstileProps>(function Tu
   // When the site key isn't configured, render nothing.
   if (!SITE_KEY) return null;
 
-  return <div ref={containerRef} className={className} />;
+  return (
+    <div className={className} style={{ margin: '8px 0' }}>
+      <div ref={containerRef} />
+      {widgetError && (
+        <div
+          role="alert"
+          style={{
+            marginTop: 6,
+            fontSize: 11,
+            lineHeight: 1.4,
+            color: '#991b1b',
+            background: '#fef2f2',
+            border: '1px solid #fecaca',
+            padding: '6px 8px',
+          }}
+        >
+          {widgetError}
+        </div>
+      )}
+    </div>
+  );
 });
 
 /** True when Turnstile is configured for this build. Use to branch UI. */
