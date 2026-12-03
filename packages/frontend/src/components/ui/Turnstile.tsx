@@ -89,7 +89,7 @@ export interface TurnstileHandle {
 }
 
 export const Turnstile = forwardRef<TurnstileHandle, TurnstileProps>(function Turnstile(
-  { onToken, action, theme = 'auto', size = 'invisible', className },
+  { onToken, action, theme = 'auto', size = 'flexible', className },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -127,6 +127,7 @@ export const Turnstile = forwardRef<TurnstileHandle, TurnstileProps>(function Tu
           action,
           theme,
           size,
+          appearance: 'interaction-only',
           callback: (token) => onToken(token),
           'error-callback': () => onToken(null),
           'expired-callback': () => onToken(null),
