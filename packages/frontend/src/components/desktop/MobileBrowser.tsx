@@ -37,6 +37,7 @@ import {
   WidgetIcon,
 } from '../icons/PixelIcons';
 import { renderCustomIcon, CUSTOM_ICON_LIBRARY, type CustomIconId } from '../icons/customIconUtils';
+import { getDefaultTypeIconValue, renderDefaultTypeIconValue } from '../icons/defaultTypeIcons';
 import { getCustomIconUrl, getWallpaperUrl, getFileUrl, getCSSAssetUrl } from '../../services/api';
 import type { SavedWindowState } from '../../services/desktop';
 import type { DesktopItem, UserProfile, WindowStyleOverride } from '../../types';
@@ -314,6 +315,10 @@ export function MobileBrowser({
         return renderCustomIcon(item.customIcon, size);
       }
     }
+
+    const defaultVal = getDefaultTypeIconValue(appearance.designTokens, item.type);
+    const defaultNode = defaultVal ? renderDefaultTypeIconValue(defaultVal, size, item.name) : null;
+    if (defaultNode) return defaultNode;
 
     switch (item.type) {
       case 'folder':

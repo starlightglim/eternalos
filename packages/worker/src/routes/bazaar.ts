@@ -53,9 +53,9 @@ const MAX_PACKS_PER_USER = 50;
 const MAX_NAME_LENGTH = 80;
 const MAX_DESCRIPTION_LENGTH = 500;
 const MAX_TAGS = 10;
-// Types accepted by the legacy flat-config publish route. Games publish via
+// Types accepted by the flat-config publish route. Games publish via
 // the dedicated /api/bazaar/publish-game route (cartridge validation).
-const VALID_PACK_TYPES: PackType[] = ['cursor', 'icon', 'sound', 'effect', 'skin'];
+const VALID_PACK_TYPES: PackType[] = ['cursor', 'icon', 'sticker', 'sound', 'effect', 'skin'];
 // Types visible to browse/search.
 const BROWSE_PACK_TYPES: PackType[] = [...VALID_PACK_TYPES, 'game'];
 
@@ -257,6 +257,16 @@ export async function handleBazaarPublish(
     if (assetEntries.length > MAX_PACK_ASSETS) {
       return Response.json({ error: `Max ${MAX_PACK_ASSETS} assets per pack` }, { status: 400 });
     }
+    if (manifest.type === 'sticker') {
+      if (assetEntries.length === 0) {
+        return Response.json({ error: 'Sticker packs must include at least 1 image sticker' }, { status: 400 });
+      }
+      for (const entry of assetEntries) {
+        if (!entry.file.type.startsWith('image/')) {
+          return Response.json({ error: `Sticker "${entry.key}" must be an image (PNG, WebP, or GIF)` }, { status: 400 });
+        }
+      }
+    }
 
     // Generate pack ID
     const packId = crypto.randomUUID();
@@ -320,7 +330,17 @@ export async function handleBazaarPublish(
         if (/[{};]/.test(cVal)) {
           return Response.json({ error: `config value contains disallowed CSS punctuation for ${cKey}` }, { status: 400 });
         }
-        if (cKey.startsWith('cursor.image.') && cVal.trim().length > 0) {
+        if (
+          (
+            cKey.startsWith('cursor.image.') ||
+            cKey.startsWith('icon.default.') ||
+            cKey === 'icon.trashEmpty' ||
+            cKey === 'icon.trashFull'
+          ) &&
+          cVal.trim().length > 0 &&
+          !cVal.trim().startsWith('builtin:') &&
+          !cVal.trim().startsWith('lib:')
+        ) {
           // Origin-aware allowlist (the old base-parse pathname check let a
           // cross-origin URL with an allowlisted path through). See
           // isFirstPartyAssetUrl in utils/sanitize.ts.
@@ -687,6 +707,37 @@ export async function handleBazaarInstall(
   if (!packStr) return Response.json({ error: 'Pack not found' }, { status: 404 });
   const pack = JSON.parse(packStr) as BazaarPack;
   if (typeof counted.data.installs === 'number') pack.installs = counted.data.installs;
+
+  // Sticker packs add every sticker asset straight into the installer's
+  // UserDesktop Sticker Book (persisted in DO, synced across devices).
+  if (pack.type === 'sticker') {
+    const stub = env.USER_DESKTOP.get(env.USER_DESKTOP.idFromName(auth.uid));
+    let addedStickers = 0;
+    const entries = Object.entries(pack.assets || {});
+    for (const [assetKey, assetUrl] of entries) {
+      if (typeof assetUrl !== 'string' || !assetUrl.startsWith('/api/bazaar/assets/')) continue;
+      const labelFromConfig = pack.config?.[`sticker.label.${assetKey}`];
+      const fallbackLabel = assetKey.replace(/[_-]+/g, ' ').trim() || pack.name;
+      const label =
+        typeof labelFromConfig === 'string' && labelFromConfig.trim()
+          ? labelFromConfig.trim().slice(0, 40)
+          : fallbackLabel.slice(0, 40);
+      const res = await stub.fetch(
+        new Request('http://internal/sticker-book/airdrops', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: `bazaar:${pack.packId}:${assetKey}`,
+            label,
+            artworkId: assetUrl,
+          }),
+        })
+      );
+      if (res.ok) addedStickers++;
+    }
+    return Response.json({ success: true, config: pack.config, pack, addedStickers });
+  }
+
   return Response.json({ success: true, config: pack.config, pack });
 }
 

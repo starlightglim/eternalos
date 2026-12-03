@@ -8,7 +8,7 @@
  *  - Icon size & label size sliders
  */
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useAppearanceStore, buildTokenUpdate } from '../../stores/appearanceStore';
 import { isApiConfigured, uploadCSSAsset, getCSSAssetUrl } from '../../services/api';
 import { getBuiltinStickerDataUrl } from '../../utils/decorativeFrames';
@@ -19,6 +19,13 @@ import {
   WidgetIcon,
 } from '../icons/PixelIcons';
 import { ICON_PACKS, resolveIconPack, type IconPackId } from '../icons/iconPack';
+import {
+  DEFAULT_ICON_SLOTS,
+  getDefaultTypeIconValue,
+  renderBuiltinTypeFallbackIcon,
+  renderDefaultTypeIconValue,
+  type DefaultIconItemType,
+} from '../icons/defaultTypeIcons';
 import styles from './IconsSettings.module.css';
 
 const HIGHLIGHT_OPTIONS = [
@@ -51,7 +58,7 @@ const LABEL_SHADOW_PRESETS = [
 export function IconsSettings() {
   const appearance = useAppearanceStore((s) => s.appearance);
   const updateAppearance = useAppearanceStore((s) => s.updateAppearance);
-  const tokens = appearance.designTokens ?? {};
+  const tokens = useMemo(() => appearance.designTokens ?? {}, [appearance.designTokens]);
 
   const activePack = resolveIconPack(tokens['icon.pack']);
   const iconTint = typeof tokens['icon.tint'] === 'string' ? tokens['icon.tint'] : '';
@@ -62,7 +69,11 @@ export function IconsSettings() {
   const trashFull = typeof tokens['icon.trashFull'] === 'string' ? tokens['icon.trashFull'] : '';
   const trashEmptyRef = useRef<HTMLInputElement>(null);
   const trashFullRef = useRef<HTMLInputElement>(null);
+  const typeUploadInputRef = useRef<HTMLInputElement>(null);
+  const pendingTypeSlotRef = useRef<DefaultIconItemType | null>(null);
   const [trashUploading, setTrashUploading] = useState<'empty' | 'full' | null>(null);
+  const [uploadingType, setUploadingType] = useState<DefaultIconItemType | null>(null);
+  const [typeUploadError, setTypeUploadError] = useState<string | null>(null);
   const selectedStyle =
     typeof tokens['icon.selectedStyle'] === 'string' &&
     HIGHLIGHT_OPTIONS.some((o) => o.id === tokens['icon.selectedStyle'])
@@ -101,6 +112,43 @@ export function IconsSettings() {
     [setToken]
   );
 
+  const handleTypeIconUpload = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      const slot = pendingTypeSlotRef.current;
+      e.target.value = '';
+      pendingTypeSlotRef.current = null;
+      if (!file || !slot) return;
+      if (file.size > 500 * 1024) {
+        setTypeUploadError('Icons must be under 500KB.');
+        return;
+      }
+      setTypeUploadError(null);
+      setUploadingType(slot);
+      try {
+        const result = await uploadCSSAsset(file);
+        setToken(`icon.default.${slot}`, result.asset.url);
+      } catch (err) {
+        setTypeUploadError(err instanceof Error ? err.message : 'Upload failed');
+      } finally {
+        setUploadingType(null);
+      }
+    },
+    [setToken]
+  );
+
+  const hasAnyCustomTypeIcon = DEFAULT_ICON_SLOTS.some(
+    (s) => Boolean(getDefaultTypeIconValue(tokens, s.type))
+  );
+
+  const handleResetAllTypeIcons = useCallback(() => {
+    const nextTokens = { ...tokens };
+    for (const slot of DEFAULT_ICON_SLOTS) {
+      delete nextTokens[slot.tokenKey];
+    }
+    updateAppearance({ designTokens: nextTokens });
+  }, [tokens, updateAppearance]);
+
   const heartBinUrl = getBuiltinStickerDataUrl('builtin:heart-bin', appearance.accentColor, appearance.windowBorderColor);
 
   return (
@@ -138,6 +186,79 @@ export function IconsSettings() {
                 <div className={styles.packName}>{pack.name}</div>
                 <div className={styles.packDesc}>{pack.description}</div>
               </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Default Icons by Item Type */}
+      <div className={styles.card}>
+        <div className={styles.cardHeader}>
+          <span className={styles.cardLabel}>Default Icons by Type</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span className={styles.cardMeta}>Custom PNG/GIF per file type</span>
+            {hasAnyCustomTypeIcon && (
+              <button
+                type="button"
+                className={styles.tinyResetBtn}
+                onClick={handleResetAllTypeIcons}
+              >
+                Reset All
+              </button>
+            )}
+          </div>
+        </div>
+        <input
+          ref={typeUploadInputRef}
+          type="file"
+          accept="image/png,image/gif,image/webp,image/svg+xml"
+          style={{ display: 'none' }}
+          onChange={(e) => void handleTypeIconUpload(e)}
+        />
+        {typeUploadError && <div className={styles.errorText}>{typeUploadError}</div>}
+        <div className={styles.typeIconGrid}>
+          {DEFAULT_ICON_SLOTS.map((slot) => {
+            const customVal = getDefaultTypeIconValue(tokens, slot.type);
+            const customNode = customVal
+              ? renderDefaultTypeIconValue(customVal, 30, slot.label)
+              : null;
+            const isUploadingThis = uploadingType === slot.type;
+            return (
+              <div
+                key={slot.type}
+                className={`${styles.typeIconCard} ${customVal ? styles.typeIconCardCustom : ''}`}
+              >
+                <div className={styles.typeIconPreview}>
+                  {customNode ?? renderBuiltinTypeFallbackIcon(slot.type, 30)}
+                </div>
+                <div className={styles.typeIconLabel}>{slot.label}</div>
+                <div className={styles.typeIconActions}>
+                  {isApiConfigured && (
+                    <button
+                      type="button"
+                      className={styles.typeIconBtn}
+                      disabled={isUploadingThis}
+                      onClick={() => {
+                        pendingTypeSlotRef.current = slot.type;
+                        typeUploadInputRef.current?.click();
+                      }}
+                    >
+                      {isUploadingThis ? '…' : customVal ? 'Replace' : 'Upload'}
+                    </button>
+                  )}
+                  {customVal && (
+                    <button
+                      type="button"
+                      className={styles.typeIconResetBtn}
+                      title={`Reset ${slot.label} icon to pack default`}
+                      aria-label={`Reset ${slot.label} default icon`}
+                      onClick={() => setToken(slot.tokenKey, '')}
+                    >
+                      ↺
+                    </button>
+                  )}
+                </div>
+              </div>
             );
           })}
         </div>

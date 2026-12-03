@@ -5,6 +5,11 @@ import { useClipboardStore } from '../../stores/clipboardStore';
 import { FolderIcon, ImageFileIcon, TextFileIcon, LinkIcon, AudioFileIcon, VideoFileIcon, PDFFileIcon, WidgetIcon, AppIcon } from '../icons/PixelIcons';
 import { ThumbnailIcon } from '../icons/ThumbnailIcon';
 import { renderCustomIcon, CUSTOM_ICON_LIBRARY, type CustomIconId } from '../icons/customIconUtils';
+import {
+  getDefaultTypeIconValue,
+  renderDefaultTypeIconValue,
+} from '../icons/defaultTypeIcons';
+import { useAppearanceStore } from '../../stores/appearanceStore';
 import { getCustomIconUrl } from '../../services/api';
 import { slugify } from '../../utils/slugify';
 import { getItemExtension } from '../../utils/itemSelectors';
@@ -75,6 +80,7 @@ export function FolderView({ folderId, visitorItems, isVisitorMode = false, isDr
 
   // Resolve folder name for eos-folder attribute
   const allItems = visitorItems || storeItems;
+  const designTokens = useAppearanceStore((s) => s.appearance.designTokens);
   const folderItem = folderId ? allItems.find((i) => i.id === folderId) : undefined;
   const eosFolderName = folderItem ? slugify(folderItem.name) : undefined;
 
@@ -564,6 +570,10 @@ export function FolderView({ folderId, visitorItems, isVisitorMode = false, isDr
         return renderCustomIcon(item.customIcon, 40);
       }
     }
+
+    const defaultVal = getDefaultTypeIconValue(designTokens, item.type);
+    const defaultNode = defaultVal ? renderDefaultTypeIconValue(defaultVal, 40, item.name) : null;
+    if (defaultNode) return defaultNode;
 
     switch (item.type) {
       case 'folder':

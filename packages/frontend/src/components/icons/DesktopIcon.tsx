@@ -3,6 +3,11 @@ import type { DesktopItem } from '../../types';
 import { FolderIcon, TextFileIcon, ImageFileIcon, LinkIcon, AudioFileIcon, VideoFileIcon, PDFFileIcon, WidgetIcon, AppIcon } from './PixelIcons';
 import { ThumbnailIcon } from './ThumbnailIcon';
 import { renderCustomIcon, CUSTOM_ICON_LIBRARY, type CustomIconId } from './customIconUtils';
+import {
+  getDefaultTypeIconValue,
+  renderDefaultTypeIconValue,
+} from './defaultTypeIcons';
+import { useAppearanceStore } from '../../stores/appearanceStore';
 import { getCustomIconUrl, getApiUrl } from '../../services/api';
 import { getItemExtension } from '../../utils/itemSelectors';
 import { slugify } from '../../utils/slugify';
@@ -61,6 +66,12 @@ function DesktopIconInner({
   const pixelX = item.position.x * gridCellSize;
   const pixelY = item.position.y * gridCellSize;
   const itemExtension = getItemExtension(item);
+  const defaultTypeIconVal = useAppearanceStore((s) =>
+    getDefaultTypeIconValue(s.appearance.designTokens, item.type)
+  );
+  const defaultTypeIconNode = defaultTypeIconVal
+    ? renderDefaultTypeIconValue(defaultTypeIconVal, 44, item.name, styles.uploadedIcon)
+    : null;
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
@@ -260,6 +271,8 @@ function DesktopIconInner({
           ) : CUSTOM_ICON_LIBRARY[item.customIcon as CustomIconId] ? (
             renderCustomIcon(item.customIcon, 44)
           ) : null
+        ) : defaultTypeIconNode ? (
+          defaultTypeIconNode
         ) : (
           <>
             {item.type === 'folder' && <FolderIcon size={44} />}

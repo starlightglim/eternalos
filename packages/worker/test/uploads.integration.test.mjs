@@ -362,4 +362,91 @@ describe('uploads and file serving', () => {
     });
     assert.equal(badRes.response.status, 400);
   });
+
+  it('publishes and installs Bazaar sticker packs (into Sticker Book) and icon packs (default type icons)', async () => {
+    const author = await signup();
+    const installer = await signup();
+
+    // 1. Publish a Sticker Pack
+    const stickerForm = multipart({
+      manifest: JSON.stringify({
+        name: 'Kawaii Stars Pack',
+        description: 'Hand-drawn star stickers',
+        type: 'sticker',
+        tags: ['kawaii', 'stars'],
+        config: { 'sticker.label.s1': 'Mint Star' },
+      }),
+      preview: { name: 'preview.png', type: 'image/png', bytes: PNG_BYTES },
+      asset_s1: { name: 'mint-star.png', type: 'image/png', bytes: PNG_BYTES_2 },
+    });
+    const pubSticker = await worker.fetch(`${BASE_URL}/api/bazaar/publish`, {
+      method: 'POST',
+      headers: auth(author.token, stickerForm.headers),
+      body: stickerForm.body,
+    });
+    assert.equal(pubSticker.status, 200);
+    const { pack: stickerPack } = await pubSticker.json();
+    assert.equal(stickerPack.type, 'sticker');
+
+    // Browse filtered by type=sticker returns the pack
+    const browseStickers = await json('/api/bazaar/browse?type=sticker');
+    assert.equal(browseStickers.response.status, 200);
+    assert.ok(browseStickers.body.packs.some((p) => p.packId === stickerPack.packId));
+
+    // Install Sticker Pack as another user → stickers land in their Sticker Book
+    const installSticker = await json(`/api/bazaar/install/${stickerPack.packId}`, {
+      method: 'POST',
+      headers: auth(installer.token),
+    });
+    assert.equal(installSticker.response.status, 200, JSON.stringify(installSticker.body));
+    assert.equal(installSticker.body.addedStickers, 1);
+
+    const bookRes = await json('/api/sticker-book', { headers: auth(installer.token) });
+    assert.equal(bookRes.response.status, 200);
+    const added = bookRes.body.airdrops.find((a) => a.label === 'Mint Star');
+    assert.ok(added, JSON.stringify(bookRes.body.airdrops));
+    assert.match(added.artworkId, /^\/api\/bazaar\/assets\//);
+
+    const assetRes = await worker.fetch(`${BASE_URL}${added.artworkId}`);
+    assert.equal(assetRes.status, 200);
+    assert.deepEqual(Buffer.from(await assetRes.arrayBuffer()), PNG_BYTES_2);
+
+    // 2. Publish an Icon Pack with default folder icon
+    const iconForm = multipart({
+      manifest: JSON.stringify({
+        name: 'Aqua Folders Pack',
+        description: 'Glossy folder icons',
+        type: 'icon',
+        tags: ['aqua', 'folders'],
+        config: { 'icon.default.folder': '{asset:folder}' },
+      }),
+      preview: { name: 'preview.png', type: 'image/png', bytes: PNG_BYTES },
+      asset_folder: { name: 'folder.png', type: 'image/png', bytes: PNG_BYTES_2 },
+    });
+    const pubIcon = await worker.fetch(`${BASE_URL}/api/bazaar/publish`, {
+      method: 'POST',
+      headers: auth(author.token, iconForm.headers),
+      body: iconForm.body,
+    });
+    assert.equal(pubIcon.status, 200);
+    const { pack: iconPack } = await pubIcon.json();
+    assert.equal(iconPack.type, 'icon');
+
+    const installIcon = await json(`/api/bazaar/install/${iconPack.packId}`, {
+      method: 'POST',
+      headers: auth(installer.token),
+    });
+    assert.equal(installIcon.response.status, 200, JSON.stringify(installIcon.body));
+    const folderIconUrl = installIcon.body.config['icon.default.folder'];
+    assert.match(folderIconUrl, /^\/api\/bazaar\/assets\//);
+
+    // Persisting the installed icon token to profile designTokens succeeds
+    const patchProfile = await json('/api/profile', {
+      method: 'PATCH',
+      headers: { ...auth(installer.token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ designTokens: { 'icon.default.folder': folderIconUrl } }),
+    });
+    assert.equal(patchProfile.response.status, 200, JSON.stringify(patchProfile.body));
+    assert.equal(patchProfile.body.profile.designTokens['icon.default.folder'], folderIconUrl);
+  });
 });

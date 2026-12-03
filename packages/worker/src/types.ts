@@ -121,7 +121,7 @@ export interface EmailVerificationRecord {
 // Bazaar — Community asset marketplace
 // ---------------------------------------------------------------------------
 
-export type PackType = 'cursor' | 'icon' | 'sound' | 'effect' | 'skin' | 'game';
+export type PackType = 'cursor' | 'icon' | 'sticker' | 'sound' | 'effect' | 'skin' | 'game';
 
 export interface BazaarPack {
   packId: string;

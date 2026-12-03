@@ -24,7 +24,7 @@ import type { Env } from '../index';
 export const BAZAAR_CATALOG_NAME = 'catalog';
 
 /** Pack types the legacy KV indexes were kept for (migration source). */
-const LEGACY_INDEX_TYPES = ['cursor', 'icon', 'sound', 'effect', 'skin', 'game'];
+const LEGACY_INDEX_TYPES = ['cursor', 'icon', 'sticker', 'sound', 'effect', 'skin', 'game'];
 
 export const BROWSE_DEFAULT_LIMIT = 20;
 export const BROWSE_MAX_LIMIT = 50;

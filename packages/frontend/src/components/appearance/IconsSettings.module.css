@@ -285,3 +285,80 @@
   font-family: var(--studio-font);
   font-size: 10.5px;
 }
+
+.typeIconGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.typeIconCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 6px;
+  border-radius: 7px;
+  background: var(--surface, var(--white));
+  border: 1px solid color-mix(in srgb, var(--control-border, var(--border)) 42%, transparent);
+}
+
+.typeIconCardCustom {
+  border-color: var(--accent, var(--selection));
+  background: color-mix(in srgb, var(--accent, var(--selection)) 7%, var(--surface, var(--white)));
+}
+
+.typeIconPreview {
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.typeIconLabel {
+  font-family: var(--studio-font);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--window-text-color, var(--text, var(--black)));
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.typeIconActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.typeIconBtn,
+.typeIconResetBtn,
+.tinyResetBtn {
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--control-border, var(--border)) 55%, transparent);
+  background: var(--surface-chrome, var(--platinum));
+  color: var(--window-text-color, var(--text, var(--black)));
+  font-family: var(--studio-font);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.typeIconResetBtn {
+  padding: 2px 5px;
+}
+
+.typeIconBtn:hover,
+.typeIconResetBtn:hover,
+.tinyResetBtn:hover {
+  border-color: var(--accent, var(--selection));
+}
+
+.errorText {
+  font-size: 10.5px;
+  color: #b91c1c;
+}

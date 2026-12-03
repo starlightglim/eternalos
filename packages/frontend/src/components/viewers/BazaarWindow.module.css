@@ -95,8 +95,24 @@
 }
 
 .message {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 6px 12px;
   border-bottom: 1px solid var(--shadow);
+}
+
+.inlineMessageBtn {
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
 .successMessage {
@@ -173,6 +189,23 @@
 
 .packCard:hover {
   border-color: var(--accent, var(--selection));
+}
+
+.packPreviewWrap {
+  position: relative;
+}
+
+.packTypeBadge {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  background: rgba(20, 20, 26, 0.78);
+  color: #ffffff;
+  pointer-events: none;
 }
 
 .packPreview {
@@ -343,6 +376,150 @@ textarea.formControl {
 
 .deleteButton {
   color: var(--danger, var(--error-text, #990000));
+}
+
+.builderSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px;
+  border: 1px solid var(--shadow);
+  background: color-mix(in srgb, var(--surface-chrome, var(--platinum)) 30%, var(--window-bg, var(--white)));
+}
+
+.builderHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.builderTitle {
+  font-weight: 700;
+  color: var(--window-text-color, var(--black));
+}
+
+.builderEmpty {
+  padding: 14px 10px;
+  border: 1px dashed var(--shadow);
+  text-align: center;
+  color: var(--window-text-secondary, var(--shadow));
+  line-height: 1.4;
+}
+
+.stagedStickerGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+}
+
+.stagedStickerCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--shadow);
+  background: var(--window-bg, var(--white));
+}
+
+.stagedRemoveCorner {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--shadow);
+  border-radius: 50%;
+  background: var(--window-bg, var(--white));
+  color: var(--danger, #990000);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.stagedStickerImg,
+.stagedIconImg {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+}
+
+.stagedIconImg {
+  width: 28px;
+  height: 28px;
+}
+
+.stagedLabelInput {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 2px 4px;
+  border: 1px solid var(--shadow);
+  background: var(--window-bg, var(--white));
+  color: var(--window-text-color, var(--black));
+  font: inherit;
+  font-size: 10px;
+  text-align: center;
+}
+
+.iconSlotGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 6px;
+}
+
+.iconSlotCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 5px;
+  border: 1px solid var(--shadow);
+  background: var(--window-bg, var(--white));
+}
+
+.iconSlotCardFilled {
+  border-color: var(--accent, var(--selection));
+  background: color-mix(in srgb, var(--accent, var(--selection)) 10%, var(--window-bg, var(--white)));
+}
+
+.iconSlotThumb {
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.trashGlyph {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.iconSlotLabel {
+  font-size: 10px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--window-text-color, var(--black));
+}
+
+.iconSlotActions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.slotUploadBtn {
+  padding: 2px 6px;
+  border: 1px solid var(--shadow);
+  background: var(--surface-chrome, var(--platinum));
+  color: var(--window-text-color, var(--black));
+  font: inherit;
+  font-size: 9.5px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 @media (max-width: 520px) {

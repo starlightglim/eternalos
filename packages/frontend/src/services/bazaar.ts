@@ -11,7 +11,7 @@ import { ApiError, apiRequest, publicGet } from './transport';
 
 export interface BazaarPack {
   packId: string;
-  type: 'cursor' | 'icon' | 'sound' | 'effect' | 'skin' | 'game';
+  type: 'cursor' | 'icon' | 'sticker' | 'sound' | 'effect' | 'skin' | 'game';
   name: string;
   description: string;
   authorUid: string;
@@ -77,8 +77,8 @@ export async function bazaarGetPack(packId: string): Promise<{ pack: BazaarPack 
   return publicGet<{ pack: BazaarPack }>(`/api/bazaar/pack/${encodeURIComponent(packId)}`);
 }
 
-/** Install a pack (returns the config to apply) */
-export async function bazaarInstall(packId: string): Promise<BazaarResult<{ config: Record<string, string | number | boolean>; pack: BazaarPack }>> {
+/** Install a pack (returns the config to apply, or addedStickers count for sticker packs) */
+export async function bazaarInstall(packId: string): Promise<BazaarResult<{ config: Record<string, string | number | boolean>; pack: BazaarPack; addedStickers?: number }>> {
   try {
     return await apiRequest(`/api/bazaar/install/${encodeURIComponent(packId)}`, { method: 'POST' });
   } catch (err) {

@@ -22,6 +22,8 @@ import {
   WidgetIcon,
 } from '../icons/PixelIcons';
 import { renderCustomIcon, CUSTOM_ICON_LIBRARY, type CustomIconId } from '../icons/customIconUtils';
+import { getDefaultTypeIconValue, renderDefaultTypeIconValue } from '../icons/defaultTypeIcons';
+import { useAppearanceStore } from '../../stores/appearanceStore';
 import { getCustomIconUrl } from '../../services/api';
 
 export interface MobileHomeGridProps {
@@ -180,6 +182,12 @@ export function MobileHomeGrid({
         return renderCustomIcon(item.customIcon, 40);
       }
     }
+    const defaultVal = getDefaultTypeIconValue(
+      useAppearanceStore.getState().appearance.designTokens,
+      item.type
+    );
+    const defaultNode = defaultVal ? renderDefaultTypeIconValue(defaultVal, 40, item.name) : null;
+    if (defaultNode) return defaultNode;
     switch (item.type) {
       case 'folder':
         return <FolderIcon size={40} />;
