@@ -253,4 +253,113 @@ describe('uploads and file serving', () => {
     });
     assert.equal(manual.response.status, 429);
   });
+
+  it('persists Sticker Book PNGs in R2 + DO, rejects non-PNGs, and cleans up on delete', async () => {
+    const user = await signup();
+
+    // Non-PNG bytes with spoofed image/png MIME type must be rejected
+    const badForm = multipart({
+      file: { name: 'fake.png', type: 'image/png', bytes: Buffer.from('not-a-png-at-all') },
+    });
+    const badRes = await worker.fetch(`${BASE_URL}/api/sticker-book`, {
+      method: 'POST', headers: auth(user.token, badForm.headers), body: badForm.body,
+    });
+    assert.equal(badRes.status, 400);
+
+    // Valid PNG upload persists in DO and serves immutable bytes from R2
+    const goodForm = multipart({
+      file: { name: 'star-charm.png', type: 'image/png', bytes: PNG_BYTES },
+      label: 'Star Charm',
+      width: '96',
+      height: '96',
+    });
+    const upRes = await worker.fetch(`${BASE_URL}/api/sticker-book`, {
+      method: 'POST', headers: auth(user.token, goodForm.headers), body: goodForm.body,
+    });
+    assert.equal(upRes.status, 200);
+    const { sticker } = await upRes.json();
+    assert.equal(sticker.label, 'Star Charm');
+    assert.match(sticker.url, /^\/api\/sticker-book\//);
+
+    const listRes = await json('/api/sticker-book', { headers: auth(user.token) });
+    assert.equal(listRes.response.status, 200);
+    assert.equal(listRes.body.stickers.length, 1);
+    assert.equal(listRes.body.stickers[0].id, sticker.id);
+
+    const served = await worker.fetch(`${BASE_URL}${sticker.url}`);
+    assert.equal(served.status, 200);
+    assert.equal(served.headers.get('content-type'), 'image/png');
+    assert.equal(served.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(served.headers.get('cache-control') || '', /immutable/);
+    assert.deepEqual(Buffer.from(await served.arrayBuffer()), PNG_BYTES);
+
+    // Deleting removes metadata from DO and bytes from R2
+    const delRes = await json(`/api/sticker-book/${sticker.id}`, {
+      method: 'DELETE', headers: auth(user.token),
+    });
+    assert.equal(delRes.response.status, 200);
+
+    const afterList = await json('/api/sticker-book', { headers: auth(user.token) });
+    assert.equal(afterList.body.stickers.length, 0);
+    const afterServe = await worker.fetch(`${BASE_URL}${sticker.url}`);
+    assert.equal(afterServe.status, 404);
+  });
+
+  it('persists expanded per-window styleOverride fields and rejects cross-origin sticker URLs', async () => {
+    const user = await signup();
+    const validWindow = [{
+      id: 'win-styled-1',
+      title: 'Midnight Note',
+      position: { x: 100, y: 80 },
+      size: { width: 380, height: 280 },
+      zIndex: 2,
+      minimized: false,
+      maximized: false,
+      contentType: 'text',
+      styleOverride: {
+        bgColor: '#131620',
+        textColor: '#86f5b0',
+        titleBarStyle: 'flat',
+        titleBg: '#0d1018',
+        titleTextColor: '#86f5b0',
+        borderColor: '#3ee082',
+        borderWidth: 1,
+        borderStyle: 'solid',
+        radius: 10,
+        shadow: 'glow',
+        blur: 12,
+        opacity: 0.9,
+        font: 'spaceMono',
+        sticker: 'builtin:star',
+        stickerPosition: 'top-right',
+        stickerSize: 48,
+        tilt: -2,
+      },
+    }];
+
+    const saveRes = await json('/api/desktop/windows', {
+      method: 'PUT',
+      headers: { ...auth(user.token), 'Content-Type': 'application/json' },
+      body: JSON.stringify(validWindow),
+    });
+    assert.equal(saveRes.response.status, 200);
+
+    const desktop = await json('/api/desktop', { headers: auth(user.token) });
+    assert.equal(desktop.response.status, 200);
+    assert.equal(desktop.body.windows[0].styleOverride.bgColor, '#131620');
+    assert.equal(desktop.body.windows[0].styleOverride.blur, 12);
+    assert.equal(desktop.body.windows[0].styleOverride.font, 'spaceMono');
+    assert.equal(desktop.body.windows[0].styleOverride.stickerPosition, 'top-right');
+
+    // Cross-origin sticker URL must be rejected
+    const badRes = await json('/api/desktop/windows', {
+      method: 'PUT',
+      headers: { ...auth(user.token), 'Content-Type': 'application/json' },
+      body: JSON.stringify([{
+        ...validWindow[0],
+        styleOverride: { sticker: 'https://evil.example/api/sticker-book/beacon.png' },
+      }]),
+    });
+    assert.equal(badRes.response.status, 400);
+  });
 });

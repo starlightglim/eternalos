@@ -91,7 +91,12 @@ export async function handleUploadStickerBookPng(
   auth: AuthContext
 ): Promise<Response> {
   try {
-    const formData = await request.formData();
+    let formData: Awaited<ReturnType<Request['formData']>>;
+    try {
+      formData = await request.formData();
+    } catch {
+      return Response.json({ error: 'Request must be multipart/form-data' }, { status: 400 });
+    }
     const file = formData.get('file');
     if (!file || typeof file === 'string') {
       return Response.json({ error: 'No PNG file provided' }, { status: 400 });
@@ -257,9 +262,15 @@ export async function handleServeStickerBookPng(
       !stickerId ||
       !filename ||
       uid.includes('..') ||
+      uid.includes('/') ||
+      uid.includes('\\') ||
       stickerId.includes('..') ||
+      stickerId.includes('/') ||
+      stickerId.includes('\\') ||
       filename.includes('..') ||
-      filename.includes('/')
+      filename.includes('/') ||
+      filename.includes('\\') ||
+      /\p{Cc}/u.test(`${uid}${stickerId}${filename}`)
     ) {
       return Response.json({ error: 'Invalid sticker path' }, { status: 400 });
     }

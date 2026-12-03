@@ -112,6 +112,10 @@ export function DesktopDock({ isVisitorMode = false }: DesktopDockProps) {
     }
   };
 
+  if (isVisitorMode && windows.length === 0) {
+    return null;
+  }
+
   return (
     <div className={styles.floatingWrap} data-theme-immune data-dock="floating">
       <div className={`${styles.floatingDock} desktopDock`} eos-name="dock" eos-part="dock" role="toolbar" aria-label="Desktop dock">
