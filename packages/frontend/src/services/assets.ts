@@ -3,7 +3,7 @@
  * item icons (upload / list / delete / URL helpers).
  */
 
-import type { DesktopItem } from '../types';
+import type { DesktopItem, StickerBookAirdrop, StickerBookItem } from '../types';
 import { API_URL, apiRequest, getAuthToken } from './transport';
 
 // ============ CSS Asset API ============
@@ -75,6 +75,68 @@ export async function deleteCSSAsset(assetId: string): Promise<{ success: boolea
 }
 
 export function getCSSAssetUrl(urlPath: string): string {
+  return `${API_URL}${urlPath}`;
+}
+
+// ============ Sticker Book API ============
+
+export async function listStickerBook(): Promise<{
+  stickers: StickerBookItem[];
+  airdrops: StickerBookAirdrop[];
+}> {
+  return apiRequest<{
+    stickers: StickerBookItem[];
+    airdrops: StickerBookAirdrop[];
+  }>('/api/sticker-book');
+}
+
+export async function uploadStickerBookPng(
+  file: File,
+  meta: { label: string; width: number; height: number }
+): Promise<{ success: boolean; sticker: StickerBookItem }> {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('label', meta.label);
+  formData.append('width', String(meta.width));
+  formData.append('height', String(meta.height));
+
+  const authToken = getAuthToken();
+  const response = await fetch(`${API_URL}/api/sticker-book`, {
+    method: 'POST',
+    headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined,
+    body: formData,
+  });
+
+  if (!response.ok) {
+    let message = `Sticker upload failed: HTTP ${response.status}`;
+    try {
+      const err = (await response.json()) as { error?: string };
+      if (err.error) message = err.error;
+    } catch {
+      // Ignore non-JSON error body
+    }
+    throw new Error(message);
+  }
+
+  return response.json() as Promise<{ success: boolean; sticker: StickerBookItem }>;
+}
+
+export async function deleteStickerBookPng(stickerId: string): Promise<{ success: boolean }> {
+  return apiRequest<{ success: boolean }>(`/api/sticker-book/${encodeURIComponent(stickerId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function getStickerBookAssetUrl(urlPath: string): string {
+  if (!urlPath) return '';
+  if (
+    urlPath.startsWith('data:') ||
+    urlPath.startsWith('http://') ||
+    urlPath.startsWith('https://') ||
+    urlPath.startsWith('blob:')
+  ) {
+    return urlPath;
+  }
   return `${API_URL}${urlPath}`;
 }
 

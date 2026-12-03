@@ -143,6 +143,7 @@ export function sanitizeDisplayName(name: string): string {
  */
 export const FIRST_PARTY_ASSET_PREFIXES: readonly string[] = [
   '/api/css-assets/',
+  '/api/sticker-book/',
   '/api/wallpaper/',
   '/api/icon/',
   '/api/sounds/',

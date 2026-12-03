@@ -48,6 +48,7 @@ function resolveAssetUrl(url: string): string {
  */
 const TOKEN_ASSET_PATH_PREFIXES = [
   '/api/css-assets/',
+  '/api/sticker-book/',
   '/api/wallpaper/',
   '/api/icon/',
   '/api/sounds/',

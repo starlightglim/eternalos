@@ -1,6 +1,6 @@
 /**
  * Shared placement engine for placing any Sticker Book sticker (built-in,
- * achievement/airdrop badge, or user-created PNG) onto the desktop canvas.
+ * airdrop, or user-uploaded PNG) onto the desktop canvas.
  */
 
 import { useDesktopStore } from '../../stores/desktopStore';
@@ -13,6 +13,15 @@ export type PlaceStickerResult =
   | { ok: true }
   | { ok: false; reason: 'limit' | 'failed'; message: string };
 
+function safePngFilename(label: string, ext = 'png'): string {
+  const safeName =
+    label
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'custom-sticker';
+  return `${safeName}.${ext}`;
+}
+
 function dataUrlToPngFile(dataUrl: string, label: string): File {
   const parts = dataUrl.split(',');
   const mimeMatch = parts[0]?.match(/data:([^;]+);/);
@@ -23,13 +32,19 @@ function dataUrlToPngFile(dataUrl: string, label: string): File {
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
-  const safeName =
-    label
-      .toLowerCase()
-      .replace(/[^a-z0-9-_]+/g, '-')
-      .replace(/^-+|-+$/g, '') || 'custom-sticker';
   const ext = mime === 'image/webp' ? 'webp' : mime === 'image/gif' ? 'gif' : 'png';
-  return new File([bytes], `${safeName}.${ext}`, { type: mime });
+  return new File([bytes], safePngFilename(label, ext), { type: mime });
+}
+
+async function assetUrlToPngFile(assetUrl: string, label: string): Promise<File> {
+  const response = await fetch(assetUrl);
+  if (!response.ok) {
+    throw new Error(`Could not fetch sticker asset (HTTP ${response.status})`);
+  }
+  const blob = await response.blob();
+  const mime = blob.type || 'image/png';
+  const ext = mime === 'image/webp' ? 'webp' : mime === 'image/gif' ? 'gif' : 'png';
+  return new File([blob], safePngFilename(label, ext), { type: mime });
 }
 
 export async function placeStickerOnDesktop(
@@ -84,17 +99,32 @@ export async function placeStickerOnDesktop(
     return { ok: true };
   }
 
-  if (payload.kind === 'custom' && payload.dataUrl) {
-    const file = dataUrlToPngFile(payload.dataUrl, payload.label);
-    const ok = await createStickerFromFile(file, targetPos);
-    if (!ok) {
+  if (payload.kind === 'custom') {
+    try {
+      const file = payload.dataUrl
+        ? dataUrlToPngFile(payload.dataUrl, payload.label)
+        : payload.assetUrl
+          ? await assetUrlToPngFile(payload.assetUrl, payload.label)
+          : null;
+      if (!file) {
+        return { ok: false, reason: 'failed', message: 'Invalid custom sticker source.' };
+      }
+      const ok = await createStickerFromFile(file, targetPos);
+      if (!ok) {
+        return {
+          ok: false,
+          reason: 'failed',
+          message: 'Could not upload custom sticker (check login/storage).',
+        };
+      }
+      return { ok: true };
+    } catch {
       return {
         ok: false,
         reason: 'failed',
-        message: 'Could not upload custom sticker (check login/storage).',
+        message: 'Could not load custom sticker for placement.',
       };
     }
-    return { ok: true };
   }
 
   return { ok: false, reason: 'failed', message: 'Invalid sticker payload.' };

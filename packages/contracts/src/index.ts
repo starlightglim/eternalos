@@ -109,6 +109,28 @@ export interface StickerConfig {
   zIndex?: number; // 1-200
 }
 
+/** A user-uploaded PNG stored in the owner's Sticker Book (R2 + UserDesktop DO) */
+export interface StickerBookItem {
+  id: string;
+  label: string;
+  filename: string;
+  r2Key: string;
+  url: string;
+  width: number;
+  height: number;
+  size: number;
+  createdAt: number;
+}
+
+/** A server-granted airdrop sticker stored in the user's Sticker Book */
+export interface StickerBookAirdrop {
+  id: string;
+  label: string;
+  /** Built-in ID ('builtin:*') or first-party asset URL ('/api/...') */
+  artworkId: string;
+  receivedAt: number;
+}
+
 export type WindowFrameOverride =
   | 'default'
   | 'frameless'

@@ -2094,17 +2094,19 @@ export async function handleExportData(
   const doId = env.USER_DESKTOP.idFromName(auth.uid);
   const stub = env.USER_DESKTOP.get(doId);
 
-  const [itemsRes, trashRes, cssHistoryRes, cssAssetsRes] = await Promise.all([
+  const [itemsRes, trashRes, cssHistoryRes, cssAssetsRes, stickerBookRes] = await Promise.all([
     stub.fetch(new Request('http://internal/items')).catch(() => null),
     stub.fetch(new Request('http://internal/trash')).catch(() => null),
     stub.fetch(new Request('http://internal/css-history')).catch(() => null),
     stub.fetch(new Request('http://internal/css-assets')).catch(() => null),
+    stub.fetch(new Request('http://internal/sticker-book')).catch(() => null),
   ]);
 
   const items = itemsRes?.ok ? await itemsRes.json() : null;
   const trash = trashRes?.ok ? await trashRes.json() : null;
   const cssHistory = cssHistoryRes?.ok ? await cssHistoryRes.json() : null;
   const cssAssets = cssAssetsRes?.ok ? await cssAssetsRes.json() : null;
+  const stickerBook = stickerBookRes?.ok ? await stickerBookRes.json() : null;
 
   const exportedAt = Date.now();
   const payload = {
@@ -2115,6 +2117,7 @@ export async function handleExportData(
     trash,
     cssHistory,
     cssAssets,
+    stickerBook,
     note: 'File blobs are stored in R2 and not included. Download them individually from the desktop UI or via /api/files/:uid/:id/:filename while signed in.',
   };
 

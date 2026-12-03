@@ -18,6 +18,8 @@ export type {
   LinkBoardConfig,
   WidgetConfig,
   StickerConfig,
+  StickerBookItem,
+  StickerBookAirdrop,
   WindowFrameOverride,
   WindowTitleBarStyleOverride,
   WindowBorderStyleOverride,

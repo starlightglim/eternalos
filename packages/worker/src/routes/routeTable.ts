@@ -100,6 +100,12 @@ import {
   handleServeCursor,
 } from './cursors';
 import {
+  handleListStickerBook,
+  handleUploadStickerBookPng,
+  handleDeleteStickerBookPng,
+  handleServeStickerBookPng,
+} from './stickerBook';
+import {
   handleEmptyTrash,
   handleCreateDesktopItems,
   handleDeleteDesktopItem,
@@ -270,6 +276,26 @@ const serveCssAsset = async (c: RouteContext): Promise<RouteHandlerResult> => {
   const [uid, assetId, ...filenameParts] = parts;
   const filename = decodeURIComponent(filenameParts.join('/'));
   return handleServeCSSAsset(c.request, c.env, uid, assetId, filename);
+};
+
+/** Sticker Book delete: single-segment id only, else fall through. */
+const deleteStickerBookItem = async (c: RouteContext): Promise<RouteHandlerResult> => {
+  const stickerId = c.params[0];
+  if (!stickerId || stickerId.includes('/')) {
+    return ROUTE_FALLTHROUGH;
+  }
+  return handleDeleteStickerBookPng(c.request, c.env, requireAuthContext(c), stickerId);
+};
+
+/** Sticker Book serving: /api/sticker-book/:uid/:stickerId/:filename (public). */
+const serveStickerBookPng = async (c: RouteContext): Promise<RouteHandlerResult> => {
+  const parts = c.params[0].split('/');
+  if (parts.length < 3) {
+    return ROUTE_FALLTHROUGH;
+  }
+  const [uid, stickerId, ...filenameParts] = parts;
+  const filename = decodeURIComponent(filenameParts.join('/'));
+  return handleServeStickerBookPng(c.request, c.env, uid, stickerId, filename);
 };
 
 /** Sound delete: single-segment id only, else fall through. */
@@ -1001,6 +1027,36 @@ export const ROUTES: RouteDefinition[] = [
     handler: serveCssAsset,
   },
 
+  // Sticker Book: list, upload, delete, and immutable PNG serving
+  {
+    name: 'sticker-book-list',
+    method: 'GET',
+    match: exact('/api/sticker-book'),
+    policy: { auth: 'required', rateLimit: RATE_LIMIT_API },
+    handler: (c) => handleListStickerBook(c.request, c.env, requireAuthContext(c)),
+  },
+  {
+    name: 'sticker-book-upload',
+    method: 'POST',
+    match: exact('/api/sticker-book'),
+    policy: { auth: 'required', rateLimit: RATE_LIMIT_API },
+    handler: (c) => handleUploadStickerBookPng(c.request, c.env, requireAuthContext(c)),
+  },
+  {
+    name: 'sticker-book-delete',
+    method: 'DELETE',
+    match: prefix('/api/sticker-book/'),
+    policy: { auth: 'required', rateLimit: RATE_LIMIT_API },
+    handler: deleteStickerBookItem,
+  },
+  {
+    name: 'sticker-book-serve',
+    method: 'GET',
+    match: prefix('/api/sticker-book/'),
+    policy: { auth: 'none', rateLimit: RATE_LIMIT_PUBLIC_ASSET },
+    handler: serveStickerBookPng,
+  },
+
   // Sound upload
   {
     name: 'sound-upload',
@@ -1279,6 +1335,7 @@ export function unmatchedRouteRateLimit(path: string): RateLimitConfig {
   const isPublicAssetRoute = path.startsWith('/api/files/')
     || path.startsWith('/api/wallpaper/')
     || path.startsWith('/api/css-assets/')
+    || path.startsWith('/api/sticker-book/')
     || path.startsWith('/api/sounds/')
     || path.startsWith('/api/cursors/')
     || path.startsWith('/api/bazaar/assets/');

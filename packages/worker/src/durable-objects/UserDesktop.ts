@@ -15,6 +15,8 @@ import type {
   GuestbookConfig,
   GuestbookEntry,
   StickerConfig,
+  StickerBookItem,
+  StickerBookAirdrop,
   SoundAssetMeta,
   CursorAssetMeta,
   WindowStyleOverride,
@@ -200,6 +202,8 @@ export class UserDesktop {
   private cssHistory: CustomCSSVersion[] = [];
   private soundAssets: SoundAssetMeta[] = [];
   private cursorAssets: CursorAssetMeta[] = [];
+  private stickerBook: StickerBookItem[] = [];
+  private stickerAirdrops: StickerBookAirdrop[] = [];
   private initialized = false;
   // Track bytes reserved by in-flight uploads (not yet committed as items)
   // to prevent quota bypass via concurrent uploads.
@@ -266,6 +270,10 @@ export class UserDesktop {
     // Load sound and cursor assets (skin system)
     this.soundAssets = await this.state.storage.get<SoundAssetMeta[]>('sound-assets') ?? [];
     this.cursorAssets = await this.state.storage.get<CursorAssetMeta[]>('cursor-assets') ?? [];
+
+    // Load Sticker Book custom PNGs & server-granted airdrops
+    this.stickerBook = await this.state.storage.get<StickerBookItem[]>('sticker-book') ?? [];
+    this.stickerAirdrops = await this.state.storage.get<StickerBookAirdrop[]>('sticker-airdrops') ?? [];
 
     // Running quota counter (absent on old desktops: rebuilt on first read)
     this.quotaUsage = await this.state.storage.get<QuotaUsage>(QUOTA_USAGE_KEY) ?? null;
@@ -493,6 +501,64 @@ export class UserDesktop {
         await this.state.storage.put('css-assets', this.cssAssets);
         await this.invalidateQuotaUsage();
         return Response.json({ success: true });
+      }
+
+      // GET /sticker-book - List Sticker Book custom PNGs & airdrops
+      if (path === '/sticker-book' && method === 'GET') {
+        return Response.json({
+          stickers: this.stickerBook,
+          airdrops: this.stickerAirdrops,
+        });
+      }
+
+      // POST /sticker-book - Prepend a new Sticker Book PNG (appears on Page 1)
+      if (path === '/sticker-book' && method === 'POST') {
+        const item = await request.json() as StickerBookItem;
+        this.stickerBook = [item, ...this.stickerBook.filter((s) => s.id !== item.id)].slice(0, 36);
+        await this.state.storage.put('sticker-book', this.stickerBook);
+        await this.invalidateQuotaUsage();
+        return Response.json({ success: true, sticker: item });
+      }
+
+      // DELETE /sticker-book/:stickerId - Remove a Sticker Book PNG
+      if (path.startsWith('/sticker-book/') && method === 'DELETE') {
+        const stickerId = path.slice('/sticker-book/'.length);
+        const existing = this.stickerBook.find((s) => s.id === stickerId);
+        if (!existing) {
+          return Response.json({ error: 'Sticker not found' }, { status: 404 });
+        }
+        this.stickerBook = this.stickerBook.filter((s) => s.id !== stickerId);
+        await this.state.storage.put('sticker-book', this.stickerBook);
+        await this.invalidateQuotaUsage();
+        return Response.json({ success: true, deleted: existing });
+      }
+
+      // POST /sticker-book/airdrops - Grant an airdrop sticker idempotently
+      if (path === '/sticker-book/airdrops' && method === 'POST') {
+        const drop = await request.json() as Partial<StickerBookAirdrop>;
+        const id = typeof drop.id === 'string' ? drop.id.trim().slice(0, 80) : '';
+        const label = typeof drop.label === 'string' ? sanitizeText(drop.label).slice(0, 40) : '';
+        const artworkId = typeof drop.artworkId === 'string' ? drop.artworkId.trim().slice(0, 300) : '';
+        if (
+          !id ||
+          !label ||
+          !( /^builtin:[a-z0-9-]+$/i.test(artworkId) || isFirstPartyAssetUrl(artworkId) )
+        ) {
+          return Response.json({ error: 'Invalid airdrop payload' }, { status: 400 });
+        }
+        if (!this.stickerAirdrops.some((a) => a.id === id)) {
+          const entry: StickerBookAirdrop = {
+            id,
+            label,
+            artworkId,
+            receivedAt: typeof drop.receivedAt === 'number' && Number.isFinite(drop.receivedAt)
+              ? drop.receivedAt
+              : Date.now(),
+          };
+          this.stickerAirdrops = [entry, ...this.stickerAirdrops].slice(0, 64);
+          await this.state.storage.put('sticker-airdrops', this.stickerAirdrops);
+        }
+        return Response.json({ success: true, airdrops: this.stickerAirdrops });
       }
 
       // GET /sounds - List sound assets
@@ -1872,6 +1938,8 @@ export class UserDesktop {
     this.cssHistory = [];
     this.soundAssets = [];
     this.cursorAssets = [];
+    this.stickerBook = [];
+    this.stickerAirdrops = [];
     this.pendingUploadBytes = 0;
     this.quotaUsage = null;
     this.quotaGeneration++;

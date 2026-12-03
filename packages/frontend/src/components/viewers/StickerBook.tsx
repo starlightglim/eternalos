@@ -4,7 +4,7 @@
  * One unified physical album across two-page spreads:
  *   - Stitched burgundy faux-leather hardcover with brass corners & twin-wire spiral spine
  *   - Glossy cream release paper pages, flipping cleanly via curled bottom page corners
- *   - Upload PNG button adds your own transparent PNG straight onto Page 1
+ *   - Upload PNG persists straight to Cloudflare R2 + UserDesktop DO and appears on Page 1
  *   - Single-click any sticker to place on desktop, or drag & drop anywhere onto desktop
  */
 
@@ -20,6 +20,7 @@ import { useAppearanceStore } from '../../stores/appearanceStore';
 import { useDesktopStore } from '../../stores/desktopStore';
 import { useWindowStore } from '../../stores/windowStore';
 import {
+  resolveStickerBookSrc,
   useStickerBookStore,
   type DraggingStickerPayload,
 } from '../../stores/stickerBookStore';
@@ -27,6 +28,7 @@ import {
   STARTER_STICKERS,
   getStickerArtworkUrl,
 } from '../../utils/stickerCatalog';
+import { getStickerBookAssetUrl } from '../../services/api';
 import {
   MAX_DESKTOP_STICKERS,
   placeStickerOnDesktop,
@@ -61,9 +63,9 @@ function labelFromPngFilename(filename: string): string {
   return (base || 'Custom Sticker').slice(0, 28);
 }
 
-function loadPngAsStickerDataUrl(
+function preparePngStickerFile(
   file: File
-): Promise<{ dataUrl: string; width: number; height: number }> {
+): Promise<{ file: File; width: number; height: number }> {
   return new Promise((resolve, reject) => {
     const objectUrl = URL.createObjectURL(file);
     const img = new Image();
@@ -71,7 +73,12 @@ function loadPngAsStickerDataUrl(
       try {
         const natW = img.naturalWidth || 128;
         const natH = img.naturalHeight || 128;
-        const scale = Math.min(1, MAX_UPLOAD_DIMENSION / Math.max(natW, natH));
+        // Keep original file bytes if already within max dimensions
+        if (natW <= MAX_UPLOAD_DIMENSION && natH <= MAX_UPLOAD_DIMENSION) {
+          resolve({ file, width: natW, height: natH });
+          return;
+        }
+        const scale = MAX_UPLOAD_DIMENSION / Math.max(natW, natH);
         const outW = Math.max(1, Math.round(natW * scale));
         const outH = Math.max(1, Math.round(natH * scale));
 
@@ -85,8 +92,19 @@ function loadPngAsStickerDataUrl(
         }
         ctx.clearRect(0, 0, outW, outH);
         ctx.drawImage(img, 0, 0, outW, outH);
-        const dataUrl = canvas.toDataURL('image/png');
-        resolve({ dataUrl, width: outW, height: outH });
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              reject(new Error('Failed to encode PNG'));
+              return;
+            }
+            const resized = new File([blob], file.name || 'sticker.png', {
+              type: 'image/png',
+            });
+            resolve({ file: resized, width: outW, height: outH });
+          },
+          'image/png'
+        );
       } catch (err) {
         reject(err instanceof Error ? err : new Error('Failed to process PNG'));
       } finally {
@@ -109,8 +127,9 @@ export function StickerBook() {
 
   const customStickers = useStickerBookStore((s) => s.customStickers);
   const airdrops = useStickerBookStore((s) => s.airdrops);
+  const uploading = useStickerBookStore((s) => s.uploading);
   const hydrateForUser = useStickerBookStore((s) => s.hydrateForUser);
-  const addCustomSticker = useStickerBookStore((s) => s.addCustomSticker);
+  const uploadCustomSticker = useStickerBookStore((s) => s.uploadCustomSticker);
   const removeCustomSticker = useStickerBookStore((s) => s.removeCustomSticker);
   const startDrag = useStickerBookStore((s) => s.startDrag);
 
@@ -134,7 +153,7 @@ export function StickerBook() {
   const turnTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    hydrateForUser(uid);
+    void hydrateForUser(uid);
   }, [hydrateForUser, uid]);
 
   useEffect(() => {
@@ -163,37 +182,41 @@ export function StickerBook() {
     const entries: BookStickerEntry[] = [];
 
     for (const sticker of customStickers) {
+      const src = resolveStickerBookSrc(sticker);
+      if (!src) continue;
       entries.push({
         key: sticker.id,
         label: sticker.label,
-        src: sticker.dataUrl,
+        src,
         removableId: sticker.id,
         payload: {
           kind: 'custom',
-          dataUrl: sticker.dataUrl,
+          ...(sticker.dataUrl ? { dataUrl: sticker.dataUrl } : { assetUrl: src }),
           label: sticker.label,
-          previewSrc: sticker.dataUrl,
+          previewSrc: src,
           size: 96,
         },
       });
     }
 
     for (const drop of airdrops) {
-      const src =
-        drop.artworkId.startsWith('data:') || drop.artworkId.startsWith('/')
-          ? drop.artworkId
-          : getStickerArtworkUrl(drop.artworkId, accentColor, borderColor) ?? '';
+      const isAssetUrl =
+        drop.artworkId.startsWith('data:') ||
+        drop.artworkId.startsWith('/') ||
+        drop.artworkId.startsWith('http://') ||
+        drop.artworkId.startsWith('https://');
+      const src = isAssetUrl
+        ? getStickerBookAssetUrl(drop.artworkId)
+        : getStickerArtworkUrl(drop.artworkId, accentColor, borderColor) ?? '';
       if (!src) continue;
-      const isCustomData =
-        src.startsWith('data:image/png') || src.startsWith('data:image/webp');
       entries.push({
         key: `drop-${drop.id}`,
         label: drop.label,
         src,
-        payload: isCustomData
+        payload: isAssetUrl
           ? {
               kind: 'custom',
-              dataUrl: src,
+              ...(src.startsWith('data:') ? { dataUrl: src } : { assetUrl: src }),
               label: drop.label,
               previewSrc: src,
               size: 96,
@@ -268,16 +291,20 @@ export function StickerBook() {
       }
 
       try {
-        const { dataUrl, width, height } = await loadPngAsStickerDataUrl(file);
+        const prepared = await preparePngStickerFile(file);
         const label = labelFromPngFilename(file.name);
-        addCustomSticker({ label, dataUrl, width, height });
+        await uploadCustomSticker(prepared.file, {
+          label,
+          width: prepared.width,
+          height: prepared.height,
+        });
         setSpreadIndex(0);
         flashStatus(`Added "${label}" to Page 1`);
-      } catch {
-        flashStatus('Could not read that PNG file.');
+      } catch (err) {
+        flashStatus(err instanceof Error ? err.message : 'Could not upload PNG.');
       }
     },
-    [addCustomSticker, flashStatus]
+    [uploadCustomSticker, flashStatus]
   );
 
   const handleQuickPlace = useCallback(
@@ -402,8 +429,9 @@ export function StickerBook() {
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
-              removeCustomSticker(entry.removableId!);
-              flashStatus(`Removed "${entry.label}"`);
+              void removeCustomSticker(entry.removableId!)
+                .then(() => flashStatus(`Removed "${entry.label}"`))
+                .catch(() => flashStatus(`Could not remove "${entry.label}"`));
             }}
           >
             ×
@@ -444,10 +472,11 @@ export function StickerBook() {
           <button
             type="button"
             className={styles.brassUploadBtn}
+            disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
             title="Upload a PNG sticker to Page 1"
           >
-            + Upload PNG
+            {uploading ? 'Uploading…' : '+ Upload PNG'}
           </button>
         </div>
 
