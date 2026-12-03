@@ -233,7 +233,7 @@ export function SignupPage() {
             <button
               type="submit"
               className={styles.submitButton}
-              disabled={loading || !acceptedPolicies || (TURNSTILE_ENABLED && !turnstileToken)}
+              disabled={loading || !acceptedPolicies}
             >
               {loading ? 'Creating account...' : 'Create Account'}
             </button>

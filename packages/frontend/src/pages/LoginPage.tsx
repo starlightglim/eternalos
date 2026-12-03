@@ -152,7 +152,7 @@ export function LoginPage() {
             <button
               type="submit"
               className={styles.submitButton}
-              disabled={loading || (TURNSTILE_ENABLED && !turnstileToken)}
+              disabled={loading}
             >
               {loading ? 'Logging in...' : 'Log In'}
             </button>
