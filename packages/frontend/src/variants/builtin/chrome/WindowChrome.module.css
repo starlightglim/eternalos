@@ -149,7 +149,7 @@
   top: var(--eos-sticker-offset, -13px);
 }
 
-/* === Per-Window Collage Overrides === */
+/* === Per-Window Collage & Custom Style Overrides === */
 .overrideFrameless,
 .overrideFrameless.beveled,
 .overrideFrameless.flat,
@@ -157,14 +157,14 @@
 .overrideFrameless.sprite {
   border: none !important;
   border-image: none !important;
-  border-radius: 10px !important;
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.28) !important;
+  border-radius: 10px;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.28);
 }
 
 .overrideFrameless .windowInner {
   border: none !important;
-  border-radius: 10px !important;
-  overflow: hidden !important;
+  border-radius: var(--eos-window-inner-radius, 10px);
+  overflow: hidden;
 }
 
 .overridePolaroid,
@@ -177,7 +177,7 @@
   border-image: none !important;
   border-radius: 3px !important;
   padding: 10px 10px 30px 10px !important;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.14) !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.14);
 }
 
 .overridePolaroid .windowInner {
@@ -189,4 +189,38 @@
 .overridePattern .windowInner,
 .overridePattern .titleBar {
   border-radius: 0 !important;
+}
+
+/* Custom corner radius clips titlebar & body while allowing outer corner sticker overflow */
+.overrideRadius .windowInner {
+  border-radius: var(--eos-window-inner-radius, 8px);
+  overflow: hidden;
+}
+
+/* Single-layer frosted glass: outer .window paints translucent blur, inner layers go transparent */
+.overrideGlass .windowInner {
+  --surface: transparent;
+  --window-bg: transparent;
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.overrideGlass .windowInner > :global(.windowContent),
+.overrideGlass .windowInner :global(textarea) {
+  background: transparent !important;
+}
+
+.overrideGlass .windowInner :global(textarea) {
+  color: var(--text) !important;
+}
+
+/* Override global theme textarea/input rules when a window sets its own background/ink */
+.overrideCustomBg .windowInner :global(textarea),
+.overrideCustomBg .windowInner :global(input:not([type='checkbox']):not([type='radio'])) {
+  background: var(--surface) !important;
+  color: var(--text) !important;
+}
+
+/* Override global theme [eos-part="title"] color when a window sets its own title color/bg */
+.overrideCustomTitleText [eos-part='title'] {
+  color: var(--appearance-title-text) !important;
 }

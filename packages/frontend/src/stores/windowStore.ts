@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { WindowState, WindowStyleOverride } from '../types';
+import { normalizeWindowStyleOverride } from '../utils/windowStyleOverrides';
 import { useSoundStore } from './soundStore';
 import { isApiConfigured, getAuthToken, saveWindowsToServer, type SavedWindowState } from '../services/api';
 import { getMenuBarHeight } from '../utils/layout';
@@ -163,19 +164,20 @@ function debouncedSave(allWindows: WindowState[], nextZIndex: number, immediateS
 
   if (saveTimeout) {
     clearTimeout(saveTimeout);
-  }
-  pendingLocal = { key: windowStateKey(), windows, nextZIndex };
-  saveTimeout = setTimeout(() => {
     saveTimeout = null;
-    const pending = pendingLocal;
-    pendingLocal = null;
-    if (pending) writeLocal(pending.key, pending.windows, pending.nextZIndex);
-  }, 300); // 300ms debounce
-
-  // Sync to server — immediate for open/close, debounced for move/resize
+  }
   if (immediateSync) {
+    pendingLocal = null;
+    writeLocal(windowStateKey(), windows, nextZIndex);
     immediateServerSync(windows);
   } else {
+    pendingLocal = { key: windowStateKey(), windows, nextZIndex };
+    saveTimeout = setTimeout(() => {
+      saveTimeout = null;
+      const pending = pendingLocal;
+      pendingLocal = null;
+      if (pending) writeLocal(pending.key, pending.windows, pending.nextZIndex);
+    }, 300); // 300ms debounce
     debouncedServerSync(windows);
   }
 }
@@ -194,6 +196,14 @@ function toSavedWindows(windows: WindowState[]): SavedWindowState[] {
     contentId: w.contentId,
     ...(w.styleOverride ? { styleOverride: w.styleOverride } : {}),
   }));
+}
+
+function canonicalStyleSignature(override?: WindowStyleOverride): Array<[string, unknown]> | null {
+  const normalized = normalizeWindowStyleOverride(override);
+  if (!normalized) return null;
+  return Object.keys(normalized)
+    .sort()
+    .map((key) => [key, normalized[key as keyof WindowStyleOverride]]);
 }
 
 /**
@@ -216,6 +226,7 @@ export function windowLayoutSignature(windows: Array<SavedWindowState | WindowSt
       Boolean(w.collapsed),
       String(w.contentType || 'folder'),
       w.contentId ? String(w.contentId) : null,
+      canonicalStyleSignature(w.styleOverride),
     ]),
   );
 }
@@ -354,6 +365,7 @@ export function chooseWindowSource(
 interface WindowStore {
   windows: WindowState[];
   nextZIndex: number;
+  copiedStyleOverride: WindowStyleOverride | null;
 
   // Actions
   openWindow: (window: Omit<WindowState, 'zIndex'>) => void;
@@ -368,7 +380,14 @@ interface WindowStore {
   toggleCollapse: (id: string) => void;
   toggleMaximize: (id: string) => void;
   updateWindowTitle: (id: string, title: string) => void;
-  setWindowStyleOverride: (id: string, patch: Partial<WindowStyleOverride> | null) => void;
+  setWindowStyleOverride: (
+    id: string,
+    patch: Partial<WindowStyleOverride> | null,
+    options?: { replace?: boolean }
+  ) => void;
+  copyWindowStyleOverride: (id: string) => void;
+  pasteWindowStyleOverride: (id: string) => void;
+  applyWindowStyleOverrideToAll: (override: WindowStyleOverride | null) => void;
   getTopWindow: () => WindowState | undefined;
 
   // Persistence
@@ -382,6 +401,7 @@ interface WindowStore {
 export const useWindowStore = create<WindowStore>((set, get) => ({
   windows: [],
   nextZIndex: 1,
+  copiedStyleOverride: null,
 
   openWindow: (windowData) => {
     const { nextZIndex, windows } = get();
@@ -588,7 +608,7 @@ export const useWindowStore = create<WindowStore>((set, get) => ({
     );
   },
 
-  setWindowStyleOverride: (id, patch) => {
+  setWindowStyleOverride: (id, patch, options) => {
     const newWindows = get().windows.map((w) => {
       if (w.id !== id) return w;
       if (patch === null) {
@@ -596,16 +616,42 @@ export const useWindowStore = create<WindowStore>((set, get) => ({
         void _removed;
         return rest;
       }
-      const merged: WindowStyleOverride = { ...(w.styleOverride ?? {}), ...patch };
-      if (merged.frame === 'default') delete merged.frame;
-      if (merged.sticker === 'default') delete merged.sticker;
-      if (merged.tilt === 0) delete merged.tilt;
-      if (Object.keys(merged).length === 0) {
+      const nextRaw: Partial<WindowStyleOverride> = options?.replace
+        ? { ...patch }
+        : { ...(w.styleOverride ?? {}), ...patch };
+      const normalized = normalizeWindowStyleOverride(nextRaw);
+      if (!normalized) {
         const { styleOverride: _removed, ...rest } = w;
         void _removed;
         return rest;
       }
-      return { ...w, styleOverride: merged };
+      return { ...w, styleOverride: normalized };
+    });
+    set({ windows: newWindows });
+    debouncedSave(newWindows, get().nextZIndex, true);
+  },
+
+  copyWindowStyleOverride: (id) => {
+    const win = get().windows.find((w) => w.id === id);
+    const normalized = normalizeWindowStyleOverride(win?.styleOverride);
+    set({ copiedStyleOverride: normalized ? { ...normalized } : null });
+  },
+
+  pasteWindowStyleOverride: (id) => {
+    const copied = get().copiedStyleOverride;
+    if (!copied) return;
+    get().setWindowStyleOverride(id, { ...copied }, { replace: true });
+  },
+
+  applyWindowStyleOverrideToAll: (override) => {
+    const normalized = normalizeWindowStyleOverride(override);
+    const newWindows = get().windows.map((w) => {
+      if (!normalized) {
+        const { styleOverride: _removed, ...rest } = w;
+        void _removed;
+        return rest;
+      }
+      return { ...w, styleOverride: { ...normalized } };
     });
     set({ windows: newWindows });
     debouncedSave(newWindows, get().nextZIndex, true);
@@ -897,7 +943,8 @@ export function reconcileWithServerWindows(serverWindows: SavedWindowState[]) {
   } catch {
     local = null;
   }
-  if (chooseWindowSource(local, serverWindows) !== 'server') {
+  const hasOpenWindows = useWindowStore.getState().windows.length > 0;
+  if (hasOpenWindows && chooseWindowSource(local, serverWindows) !== 'server') {
     if (lastServerSig === null) lastServerSig = windowLayoutSignature(serverWindows);
     return;
   }

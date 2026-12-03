@@ -630,8 +630,11 @@ export const Window = memo(function Window({
   }, [id]);
 
   const isCollageChromeless =
-    styleOverride?.frame === 'frameless' || styleOverride?.frame === 'polaroid';
+    styleOverride?.frame === 'frameless' ||
+    styleOverride?.frame === 'polaroid' ||
+    styleOverride?.titleBarStyle === 'hidden';
   const isPolaroid = styleOverride?.frame === 'polaroid';
+  const polaroidCaption = styleOverride?.caption?.trim() || title;
 
   const handleTitleContextMenu = useCallback(
     (event: React.MouseEvent) => {
@@ -645,6 +648,15 @@ export const Window = memo(function Window({
       setStyleMenuPos({ x: event.clientX, y: event.clientY });
     },
     [contentType, id, isVisitorMode]
+  );
+
+  // Allow right-clicking directly on the outer chrome border / Polaroid mat
+  const handleChromeContextMenu = useCallback(
+    (event: React.MouseEvent) => {
+      if (event.target !== windowRef.current) return;
+      handleTitleContextMenu(event);
+    },
+    [handleTitleContextMenu]
   );
 
   return (
@@ -667,12 +679,13 @@ export const Window = memo(function Window({
       onPointerDown={handleWindowClick}
       onPointerCancel={handlePointerCancel}
       onLostPointerCapture={handleLostPointerCapture}
+      onChromeContextMenu={handleChromeContextMenu}
       titleId={titleId}
       frameless={frameless}
       styleOverride={styleOverride}
     >
       {frameless || isCollageChromeless ? (
-        // Frameless skin or Borderless/Polaroid collage card: quiet floating hover handle
+        // Frameless skin, hidden titlebar, or Borderless/Polaroid card: quiet floating hover handle
         <div
           className={styles.skinHandle}
           eos-part="skin-handle"
@@ -691,6 +704,7 @@ export const Window = memo(function Window({
         titleId={titleId}
         isActive={isActive}
         collapsed={!!collapsed}
+        styleOverride={styleOverride}
         onDragStart={handleDragStart}
         onDragMove={handleDragMove}
         onDragEnd={handleDragEnd}
@@ -729,6 +743,7 @@ export const Window = memo(function Window({
       {/* Polaroid caption strip */}
       {isPolaroid && !collapsed && (
         <div
+          onContextMenu={handleTitleContextMenu}
           style={{
             position: 'absolute',
             left: 12,
@@ -738,14 +753,13 @@ export const Window = memo(function Window({
             fontFamily: "var(--font-geneva), 'Inter', sans-serif",
             fontSize: 11,
             fontWeight: 600,
-            color: '#3f3a36',
+            color: styleOverride?.textColor || '#3f3a36',
             whiteSpace: 'nowrap',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
-            pointerEvents: 'none',
           }}
         >
-          {title}
+          {polaroidCaption}
         </div>
       )}
 
@@ -762,6 +776,8 @@ export const Window = memo(function Window({
     {styleMenuPos && !isVisitorMode && (
       <WindowStyleMenu
         windowId={id}
+        windowTitle={title}
+        eosName={eosName}
         contentId={contentId}
         position={styleMenuPos}
         styleOverride={styleOverride}

@@ -125,19 +125,21 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
   // Note: Desktop items are loaded by useDesktopSync, called from
   // OwnerDesktop in App.tsx (above the desktop/mobile layout switch).
 
-  // Restore window state after items are loaded
+  // Restore window state after items (and per-user uid in API mode) are loaded
   // Tries localStorage first, falls back to server-saved windows
   const serverWindows = useDesktopStore((state) => state.serverWindows);
+  const desktopUid = useDesktopStore((state) => state.uid);
   const hasRestoredWindows = useRef(false);
   useEffect(() => {
     if (isVisitorMode || hasRestoredWindows.current) return;
     if (loading) return; // Wait for loading to finish
+    if (isApiConfigured && !desktopUid) return; // Wait for per-user uid before reading per-user cache
 
     // Build a set of valid item IDs for window restoration
     const validItemIds = new Set(items.map(item => item.id));
     loadWindowState(validItemIds, serverWindows);
     hasRestoredWindows.current = true;
-  }, [loading, items, isVisitorMode, loadWindowState, serverWindows]);
+  }, [loading, items, isVisitorMode, loadWindowState, serverWindows, desktopUid]);
 
   // New user onboarding
   const [quickStartDismissed, setQuickStartDismissed] = useState(false);

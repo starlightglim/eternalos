@@ -37,8 +37,10 @@ export interface WindowChromeSlotProps {
   titleId?: string;
   /** A skin made this window frameless (no frame, no shadow, overflow visible). */
   frameless?: boolean;
-  /** Optional per-window collage styling override (frame, sticker, tilt). */
+  /** Optional per-window styling override (frame, colors, glass, shadow, sticker, tilt). */
   styleOverride?: WindowStyleOverride;
+  /** Optional right-click handler on the outer chrome border (e.g. Polaroid frame). */
+  onChromeContextMenu?: (e: React.MouseEvent) => void;
   children: React.ReactNode;
 }
 
@@ -49,6 +51,7 @@ export interface TitleBarSlotProps {
   titleId?: string;
   isActive: boolean;
   collapsed: boolean;
+  styleOverride?: WindowStyleOverride;
   onDragStart: (e: React.PointerEvent) => void;
   onDragMove: (e: React.PointerEvent) => void;
   onDragEnd: (e: React.PointerEvent) => void;

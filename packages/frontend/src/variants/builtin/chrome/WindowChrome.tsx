@@ -9,9 +9,10 @@ import { useAppearanceStore } from '../../../stores/appearanceStore';
 import { getCSSAssetUrl } from '../../../services/api';
 import {
   buildWindowFrameBorderImage,
-  getBuiltinStickerDataUrl,
   type WindowFramePattern,
 } from '../../../utils/decorativeFrames';
+import { getStickerArtworkUrl } from '../../../utils/stickerCatalog';
+import { buildWindowOverridePresentation } from '../../../utils/windowStyleOverrides';
 import { variantRegistry } from '../../registry';
 import styles from './WindowChrome.module.css';
 
@@ -41,6 +42,7 @@ export function WindowChrome({
   onPointerDown,
   onPointerCancel,
   onLostPointerCapture,
+  onChromeContextMenu,
   titleId,
   frameless,
   styleOverride,
@@ -57,6 +59,9 @@ export function WindowChrome({
   const titleBarBg = useAppearanceStore((s) => s.appearance.titleBarBgColor);
   const windowBg = useAppearanceStore((s) => s.appearance.windowBgColor);
 
+  const effectiveAccent = styleOverride?.titleBg ?? accentColor;
+  const effectiveBorder = styleOverride?.borderColor ?? borderColor;
+
   const effectiveStickerRaw =
     styleOverride?.sticker === 'none'
       ? ''
@@ -70,7 +75,7 @@ export function WindowChrome({
     }
     const trimmed = effectiveStickerRaw.trim();
     if (trimmed.startsWith('builtin:')) {
-      return getBuiltinStickerDataUrl(trimmed, accentColor, borderColor);
+      return getStickerArtworkUrl(trimmed, effectiveAccent, effectiveBorder);
     }
     if (trimmed.startsWith('/api/') || trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
       return getCSSAssetUrl(trimmed);
@@ -78,25 +83,43 @@ export function WindowChrome({
     return null;
   })();
 
+  const effectiveStickerPosRaw =
+    styleOverride?.stickerPosition && styleOverride.stickerPosition !== 'default'
+      ? styleOverride.stickerPosition
+      : stickerPosRaw;
+
   const stickerPos =
-    stickerPosRaw === 'bottom-left' ||
-    stickerPosRaw === 'top-right' ||
-    stickerPosRaw === 'top-left'
-      ? stickerPosRaw
+    effectiveStickerPosRaw === 'bottom-left' ||
+    effectiveStickerPosRaw === 'top-right' ||
+    effectiveStickerPosRaw === 'top-left'
+      ? effectiveStickerPosRaw
       : 'bottom-right';
-  const stickerSize = Math.max(22, Math.min(72, Number(stickerSizeRaw) || 38));
+
+  const stickerSize = Math.max(
+    22,
+    Math.min(72, Number(styleOverride?.stickerSize ?? stickerSizeRaw) || 38)
+  );
 
   const frameOverride = styleOverride?.frame;
   const isPatternOverride = Boolean(frameOverride && PATTERN_FRAMES.has(frameOverride as WindowFramePattern));
   const patternBorderImg = isPatternOverride
     ? buildWindowFrameBorderImage(frameOverride as WindowFramePattern, {
-        accent: accentColor,
-        border: borderColor,
-        bg: titleBarBg ?? windowBg,
+        accent: effectiveAccent,
+        border: effectiveBorder,
+        bg: styleOverride?.titleBg ?? titleBarBg ?? styleOverride?.bgColor ?? windowBg,
       })
     : null;
 
+  const overridePresentation = buildWindowOverridePresentation(
+    styleOverride,
+    { accentColor, borderColor, windowBg },
+    isPatternOverride
+  );
+
   const variantClass = VARIANT_CLASS[variantId] ?? VARIANT_CLASS.beveled;
+
+  const hasCustomBg = Boolean(styleOverride?.bgColor && !overridePresentation.isGlass);
+  const hasCustomTitleText = Boolean(styleOverride?.titleTextColor || styleOverride?.titleBg);
 
   const windowClasses = [
     styles.window,
@@ -109,6 +132,10 @@ export function WindowChrome({
     frameOverride === 'frameless' && styles.overrideFrameless,
     frameOverride === 'polaroid' && styles.overridePolaroid,
     isPatternOverride && styles.overridePattern,
+    overridePresentation.isGlass && styles.overrideGlass,
+    hasCustomBg && styles.overrideCustomBg,
+    hasCustomTitleText && styles.overrideCustomTitleText,
+    overridePresentation.hasCustomRadius && styles.overrideRadius,
   ]
     .filter(Boolean)
     .join(' ');
@@ -120,7 +147,7 @@ export function WindowChrome({
     height: size.height,
     // Keep all open windows cleanly above desktop icons (2) and wallpaper stickers (1..90)
     zIndex: 100 + zIndex,
-    ...(styleOverride?.tilt ? { transform: `rotate(${styleOverride.tilt}deg)` } : {}),
+    ...overridePresentation.styles,
     ...(patternBorderImg
       ? {
           borderStyle: 'solid',
@@ -148,6 +175,7 @@ export function WindowChrome({
       data-content-type={contentType}
       {...(frameless ? { 'data-frameless': '' } : {})}
       {...(frameOverride && frameOverride !== 'default' ? { 'data-window-frame': frameOverride } : {})}
+      {...(overridePresentation.isGlass ? { 'data-window-glass': 'true' } : {})}
       {...(stickerUrl ? { 'data-has-sticker': 'true' } : {})}
       eos-name={eosName}
       eos-type={eosType}
@@ -157,6 +185,7 @@ export function WindowChrome({
       onPointerDown={onPointerDown}
       onPointerCancel={onPointerCancel}
       onLostPointerCapture={onLostPointerCapture}
+      onContextMenu={onChromeContextMenu}
     >
       <div className={`${styles.windowInner} windowInner`}>
         {children}

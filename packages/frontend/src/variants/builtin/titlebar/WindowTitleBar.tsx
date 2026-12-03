@@ -20,6 +20,7 @@ export function WindowTitleBar({
   titleId,
   isActive,
   collapsed,
+  styleOverride,
   onDragStart,
   onDragMove,
   onDragEnd,
@@ -28,7 +29,7 @@ export function WindowTitleBar({
   onContextMenu,
   children,
 }: TitleBarSlotProps) {
-  const variantId = useAppearanceStore(
+  const globalVariantId = useAppearanceStore(
     (s) => s.appearance.variants?.['window.titleBar'] ?? variantRegistry.getDefault('window.titleBar')
   );
   const buttonsVariant = useAppearanceStore(
@@ -37,6 +38,12 @@ export function WindowTitleBar({
   const stripesToken = useAppearanceStore(
     (s) => s.appearance.designTokens?.['window.titleBar.stripes']
   );
+
+  const overrideStyle = styleOverride?.titleBarStyle;
+  const variantId =
+    overrideStyle === 'classic' || overrideStyle === 'flat' || overrideStyle === 'gradient'
+      ? overrideStyle
+      : globalVariantId;
 
   const variantClass = VARIANT_CLASS[variantId] ?? VARIANT_CLASS.classic;
 
@@ -47,7 +54,11 @@ export function WindowTitleBar({
   ].filter(Boolean).join(' ');
 
   const showStripes =
-    isActive && (stripesToken === true || (stripesToken !== false && variantId === 'classic'));
+    overrideStyle === 'classic'
+      ? isActive
+      : overrideStyle === 'flat' || overrideStyle === 'gradient'
+        ? false
+        : isActive && (stripesToken === true || (stripesToken !== false && variantId === 'classic'));
 
   return (
     <div className={wrapperClass}>

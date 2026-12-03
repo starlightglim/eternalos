@@ -24,6 +24,7 @@ import {
   getBuiltinStickerDataUrl,
   type WindowFramePattern,
 } from '../../utils/decorativeFrames';
+import { getStickerArtworkUrl } from '../../utils/stickerCatalog';
 import { WindowManager } from '../window';
 import {
   FolderIcon,
@@ -164,10 +165,10 @@ export function MobileBrowser({
       const raw = override?.sticker?.trim() || stickerRaw;
       if (!raw) return null;
       if (raw.startsWith('builtin:')) {
-        return getBuiltinStickerDataUrl(
+        return getStickerArtworkUrl(
           raw,
-          appearance.accentColor ?? activeProfile?.accentColor,
-          appearance.windowBorderColor ?? activeProfile?.windowBorderColor
+          override?.titleBg ?? appearance.accentColor ?? activeProfile?.accentColor,
+          override?.borderColor ?? appearance.windowBorderColor ?? activeProfile?.windowBorderColor
         );
       }
       if (raw.startsWith('/api/') || raw.startsWith('https://') || raw.startsWith('http://')) {

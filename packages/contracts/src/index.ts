@@ -120,11 +120,72 @@ export type WindowFrameOverride =
   | 'checker'
   | 'sparkles';
 
-/** Optional per-window collage styling persisted for owner and visitors */
+export type WindowTitleBarStyleOverride =
+  | 'default'
+  | 'classic'
+  | 'flat'
+  | 'gradient'
+  | 'hidden';
+
+export type WindowBorderStyleOverride =
+  | 'default'
+  | 'solid'
+  | 'dashed'
+  | 'dotted'
+  | 'double'
+  | 'ridge'
+  | 'groove'
+  | 'none';
+
+export type WindowShadowOverride =
+  | 'default'
+  | 'none'
+  | 'retro'
+  | 'soft'
+  | 'glow';
+
+export type WindowStickerPositionOverride =
+  | 'default'
+  | 'bottom-right'
+  | 'bottom-left'
+  | 'top-right'
+  | 'top-left';
+
+/** Optional per-window styling persisted for owner and visitors */
 export interface WindowStyleOverride {
   frame?: WindowFrameOverride;
-  /** 'default' = inherit global theme sticker, 'none' = hide, or 'builtin:*' */
+  titleBarStyle?: WindowTitleBarStyleOverride;
+  /** Optional custom caption shown on Polaroid frame bottom strip */
+  caption?: string;
+  /** Window body background color (#hex) */
+  bgColor?: string;
+  /** Window body text color (#hex) */
+  textColor?: string;
+  /** Title bar background color (#hex), or gradient start when titleBarStyle === 'gradient' */
+  titleBg?: string;
+  /** Title bar gradient end color (#hex) when titleBarStyle === 'gradient' */
+  titleBgEnd?: string;
+  /** Title bar text color (#hex) */
+  titleTextColor?: string;
+  /** Border and glow accent color (#hex) */
+  borderColor?: string;
+  /** Custom corner radius in px (0..32) */
+  radius?: number;
+  /** Custom border width in px (0..12) */
+  borderWidth?: number;
+  borderStyle?: WindowBorderStyleOverride;
+  shadow?: WindowShadowOverride;
+  /** Window opacity (0.35..1) */
+  opacity?: number;
+  /** Frosted glass backdrop blur in px (0..24) */
+  blur?: number;
+  /** Font ID from FONT_CATALOG (e.g. 'chicago', 'inter', 'vt323', 'spaceMono') */
+  font?: string;
+  /** 'default' = inherit global theme sticker, 'none' = hide, 'builtin:*', or first-party '/api/...' asset */
   sticker?: string;
+  stickerPosition?: WindowStickerPositionOverride;
+  /** Corner sticker size in px (22..72) */
+  stickerSize?: number;
   /** Subtle scrapbook tilt in degrees (-12..12) */
   tilt?: number;
 }

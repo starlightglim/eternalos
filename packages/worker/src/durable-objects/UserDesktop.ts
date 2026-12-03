@@ -1633,6 +1633,20 @@ export class UserDesktop {
     const allowedFrames = new Set([
       'default', 'frameless', 'polaroid', 'hearts', 'bows', 'stars', 'lace', 'checker', 'sparkles',
     ]);
+    const allowedTitleBarStyles = new Set(['default', 'classic', 'flat', 'gradient', 'hidden']);
+    const allowedBorderStyles = new Set([
+      'default', 'solid', 'dashed', 'dotted', 'double', 'ridge', 'groove', 'none',
+    ]);
+    const allowedShadows = new Set(['default', 'none', 'retro', 'soft', 'glow']);
+    const allowedStickerPositions = new Set([
+      'default', 'bottom-right', 'bottom-left', 'top-right', 'top-left',
+    ]);
+    const allowedFonts = new Set([
+      'chicago', 'geneva', 'monaco', 'vt323', 'silkscreen', 'pressStart',
+      'inter', 'dmSans', 'ibmPlexMono', 'spaceMono', 'courierPrime', 'dmMono',
+    ]);
+    const hexColorRegex = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
     this.windows = (entries as SavedWindowState[]).map((w, index) => {
       let styleOverride: WindowStyleOverride | undefined;
       if (w.styleOverride !== undefined && w.styleOverride !== null) {
@@ -1647,15 +1661,112 @@ export class UserDesktop {
           }
           nextOverride.frame = so.frame as WindowStyleOverride['frame'];
         }
+        if (so.titleBarStyle !== undefined) {
+          if (typeof so.titleBarStyle !== 'string' || !allowedTitleBarStyles.has(so.titleBarStyle)) {
+            throw new HttpError(400, `Window ${index}: invalid styleOverride.titleBarStyle`);
+          }
+          nextOverride.titleBarStyle = so.titleBarStyle as WindowStyleOverride['titleBarStyle'];
+        }
+        if (so.caption !== undefined) {
+          if (typeof so.caption !== 'string') {
+            throw new HttpError(400, `Window ${index}: styleOverride.caption must be a string`);
+          }
+          const cleanCaption = sanitizeText(so.caption).slice(0, 80);
+          if (cleanCaption) nextOverride.caption = cleanCaption;
+        }
+        const colorKeys = [
+          'bgColor',
+          'textColor',
+          'titleBg',
+          'titleBgEnd',
+          'titleTextColor',
+          'borderColor',
+        ] as const;
+        for (const colorKey of colorKeys) {
+          const val = so[colorKey];
+          if (val !== undefined) {
+            if (typeof val !== 'string' || !hexColorRegex.test(val.trim())) {
+              throw new HttpError(400, `Window ${index}: invalid styleOverride.${colorKey}`);
+            }
+            nextOverride[colorKey] = val.trim();
+          }
+        }
+        if (so.radius !== undefined) {
+          if (typeof so.radius !== 'number' || !Number.isFinite(so.radius) || so.radius < 0 || so.radius > 32) {
+            throw new HttpError(400, `Window ${index}: styleOverride.radius must be between 0 and 32`);
+          }
+          nextOverride.radius = Math.round(so.radius);
+        }
+        if (so.borderWidth !== undefined) {
+          if (typeof so.borderWidth !== 'number' || !Number.isFinite(so.borderWidth) || so.borderWidth < 0 || so.borderWidth > 12) {
+            throw new HttpError(400, `Window ${index}: styleOverride.borderWidth must be between 0 and 12`);
+          }
+          nextOverride.borderWidth = Math.round(so.borderWidth);
+        }
+        if (so.borderStyle !== undefined) {
+          if (typeof so.borderStyle !== 'string' || !allowedBorderStyles.has(so.borderStyle)) {
+            throw new HttpError(400, `Window ${index}: invalid styleOverride.borderStyle`);
+          }
+          nextOverride.borderStyle = so.borderStyle as WindowStyleOverride['borderStyle'];
+        }
+        if (so.shadow !== undefined) {
+          if (typeof so.shadow !== 'string' || !allowedShadows.has(so.shadow)) {
+            throw new HttpError(400, `Window ${index}: invalid styleOverride.shadow`);
+          }
+          nextOverride.shadow = so.shadow as WindowStyleOverride['shadow'];
+        }
+        if (so.opacity !== undefined) {
+          if (typeof so.opacity !== 'number' || !Number.isFinite(so.opacity) || so.opacity < 0.35 || so.opacity > 1) {
+            throw new HttpError(400, `Window ${index}: styleOverride.opacity must be between 0.35 and 1`);
+          }
+          nextOverride.opacity = Math.round(so.opacity * 100) / 100;
+        }
+        if (so.blur !== undefined) {
+          if (typeof so.blur !== 'number' || !Number.isFinite(so.blur) || so.blur < 0 || so.blur > 24) {
+            throw new HttpError(400, `Window ${index}: styleOverride.blur must be between 0 and 24`);
+          }
+          nextOverride.blur = Math.round(so.blur);
+        }
+        if (so.font !== undefined) {
+          if (typeof so.font !== 'string' || !allowedFonts.has(so.font)) {
+            throw new HttpError(400, `Window ${index}: invalid styleOverride.font`);
+          }
+          nextOverride.font = so.font;
+        }
         if (so.sticker !== undefined) {
           if (
             typeof so.sticker !== 'string' ||
-            so.sticker.length > 64 ||
-            !(so.sticker === 'default' || so.sticker === 'none' || /^builtin:[a-z0-9-]+$/i.test(so.sticker))
+            so.sticker.length > 300 ||
+            !(
+              so.sticker === 'default' ||
+              so.sticker === 'none' ||
+              /^builtin:[a-z0-9-]+$/i.test(so.sticker) ||
+              isFirstPartyAssetUrl(so.sticker)
+            )
           ) {
             throw new HttpError(400, `Window ${index}: invalid styleOverride.sticker`);
           }
           nextOverride.sticker = so.sticker;
+        }
+        if (so.stickerPosition !== undefined) {
+          if (
+            typeof so.stickerPosition !== 'string' ||
+            !allowedStickerPositions.has(so.stickerPosition)
+          ) {
+            throw new HttpError(400, `Window ${index}: invalid styleOverride.stickerPosition`);
+          }
+          nextOverride.stickerPosition = so.stickerPosition as WindowStyleOverride['stickerPosition'];
+        }
+        if (so.stickerSize !== undefined) {
+          if (
+            typeof so.stickerSize !== 'number' ||
+            !Number.isFinite(so.stickerSize) ||
+            so.stickerSize < 22 ||
+            so.stickerSize > 72
+          ) {
+            throw new HttpError(400, `Window ${index}: styleOverride.stickerSize must be between 22 and 72`);
+          }
+          nextOverride.stickerSize = Math.round(so.stickerSize);
         }
         if (so.tilt !== undefined) {
           if (typeof so.tilt !== 'number' || !Number.isFinite(so.tilt) || so.tilt < -12 || so.tilt > 12) {
