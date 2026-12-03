@@ -17,6 +17,7 @@
   --scrollbar-thumb: #a68c72;
   --scrollbar-track: #f5ebd5;
 
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -204,7 +205,7 @@
   flex: 1;
   min-height: 0;
   position: relative;
-  margin: 0 10px 6px;
+  margin: 0 10px 10px;
   padding: 9px 11px 11px;
   border-radius: 8px;
   background:
@@ -419,13 +420,13 @@
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   padding: 4px 12px 6px;
   border-top: 1px solid rgba(145, 114, 80, 0.14);
 }
 
 .pageFooterRight {
-  justify-content: flex-end;
+  justify-content: center;
 }
 
 .pageFolio {
@@ -436,23 +437,121 @@
   letter-spacing: 0.06em;
 }
 
-.bookShell[data-theme-immune='true'] .pageTurnBtn {
-  padding: 3px 10px;
-  border-radius: 4px;
-  font-family: 'Georgia', 'Iowan Old Style', serif;
-  font-style: italic;
-  font-size: 11px;
-  font-weight: 700;
-  color: #5b3324;
-  background: linear-gradient(135deg, #fffdf6 0%, #efe1c4 100%);
-  border: 1px solid rgba(112, 76, 46, 0.34);
-  box-shadow: 0 1px 3px rgba(58, 34, 16, 0.18);
+/* ============================================
+   TACTILE CURLED DOG-EAR PAGE CORNERS
+   ============================================ */
+
+.bookShell[data-theme-immune='true'] .pageCurlRight,
+.bookShell[data-theme-immune='true'] .pageCurlLeft {
+  position: absolute;
+  bottom: 0;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: none;
   cursor: pointer;
+  z-index: 7;
+  overflow: visible;
 }
 
-.bookShell[data-theme-immune='true'] .pageTurnBtn:hover {
-  background: linear-gradient(135deg, #ffffff 0%, #f6e7c8 100%);
-  border-color: rgba(112, 76, 46, 0.58);
+.bookShell[data-theme-immune='true'] .pageCurlRight {
+  right: 0;
+  border-radius: 0 0 3px 0;
+  background: linear-gradient(
+    135deg,
+    transparent 47%,
+    rgba(70, 42, 18, 0.28) 49.5%,
+    #e5d5b3 51%,
+    #d2be96 100%
+  );
+}
+
+.bookShell[data-theme-immune='true'] .pageCurlRight::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-top-left-radius: 8px;
+  background: linear-gradient(
+    135deg,
+    #fffef9 0%,
+    #f5e8cc 40%,
+    #d8c198 48.5%,
+    transparent 50.5%
+  );
+  filter: drop-shadow(-3px -2px 4px rgba(56, 32, 14, 0.28));
+}
+
+.bookShell[data-theme-immune='true'] .pageCurlLeft {
+  left: 0;
+  border-radius: 0 0 0 3px;
+  background: linear-gradient(
+    225deg,
+    transparent 47%,
+    rgba(70, 42, 18, 0.28) 49.5%,
+    #e5d5b3 51%,
+    #d2be96 100%
+  );
+}
+
+.bookShell[data-theme-immune='true'] .pageCurlLeft::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-top-right-radius: 8px;
+  background: linear-gradient(
+    225deg,
+    #fffef9 0%,
+    #f5e8cc 40%,
+    #d8c198 48.5%,
+    transparent 50.5%
+  );
+  filter: drop-shadow(3px -2px 4px rgba(56, 32, 14, 0.28));
+}
+
+.curlArrowRight,
+.curlArrowLeft {
+  position: absolute;
+  bottom: 4px;
+  font-size: 13px;
+  line-height: 1;
+  color: #5c3a22;
+  opacity: 0.78;
+  pointer-events: none;
+}
+
+.curlArrowRight {
+  right: 5px;
+}
+
+.curlArrowLeft {
+  left: 5px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bookShell[data-theme-immune='true'] .pageCurlRight,
+  .bookShell[data-theme-immune='true'] .pageCurlLeft {
+    transition: width 160ms cubic-bezier(0.22, 1, 0.36, 1), height 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+@media (hover: hover) {
+  .bookShell[data-theme-immune='true'] .pageCurlRight:hover,
+  .bookShell[data-theme-immune='true'] .pageCurlLeft:hover {
+    width: 60px;
+    height: 60px;
+  }
+
+  .bookShell[data-theme-immune='true'] .pageCurlRight:hover .curlArrowRight,
+  .bookShell[data-theme-immune='true'] .pageCurlLeft:hover .curlArrowLeft {
+    opacity: 1;
+    color: #3a1f10;
+  }
+}
+
+.bookShell[data-theme-immune='true'] .pageCurlRight:focus-visible,
+.bookShell[data-theme-immune='true'] .pageCurlLeft:focus-visible {
+  outline: 2px solid #6b3b30;
+  outline-offset: -2px;
 }
 
 /* ============================================
@@ -1236,19 +1335,33 @@
   cursor: not-allowed;
 }
 
+.peelSlot:focus-visible,
+.airdropOpened:focus-visible,
+.badgeSlotUnlocked:focus-visible {
+  outline: 2px solid #6b3b30;
+  outline-offset: 2px;
+}
+
 /* ============================================
-   BOTTOM LEATHER STATUS STRIP
+   TRANSIENT STATUS TOAST (NO STATIC FOOTER)
    ============================================ */
 
-.bottomEdge {
-  padding: 3px 14px 6px;
+.statusToast {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 10;
+  padding: 5px 12px;
+  border-radius: 999px;
   font-family: 'Georgia', 'Iowan Old Style', serif;
-  font-style: italic;
-  font-size: 10.5px;
-  color: rgba(249, 232, 200, 0.86);
+  font-size: 11px;
+  color: #fff8ea;
+  background: rgba(56, 28, 22, 0.92);
+  border: 1px solid rgba(246, 223, 156, 0.42);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* ============================================

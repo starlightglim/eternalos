@@ -263,6 +263,15 @@ export function StickerBook() {
       };
 
       const onUp = () => {
+        const pending = pendingDragRef.current;
+        pendingDragRef.current = null;
+        cleanup();
+        if (pending && !pending.started) {
+          void handleQuickPlace(pending.payload);
+        }
+      };
+
+      const onCancel = () => {
         pendingDragRef.current = null;
         cleanup();
       };
@@ -270,14 +279,14 @@ export function StickerBook() {
       const cleanup = () => {
         window.removeEventListener('pointermove', onMove, true);
         window.removeEventListener('pointerup', onUp, true);
-        window.removeEventListener('pointercancel', onUp, true);
+        window.removeEventListener('pointercancel', onCancel, true);
       };
 
       window.addEventListener('pointermove', onMove, true);
       window.addEventListener('pointerup', onUp, true);
-      window.addEventListener('pointercancel', onUp, true);
+      window.addEventListener('pointercancel', onCancel, true);
     },
-    [activeDesktopStickers.length, flashStatus, startDrag]
+    [activeDesktopStickers.length, flashStatus, handleQuickPlace, startDrag]
   );
 
   const toggleDocked = useCallback(() => {
@@ -391,11 +400,18 @@ export function StickerBook() {
     return (
       <div
         key={sticker.id}
+        role="button"
+        tabIndex={0}
         className={styles.peelSlot}
         style={{ '--tilt': `${tilt}deg` } as React.CSSProperties}
         onPointerDown={(e) => beginStickerPointerDrag(e, payload)}
-        onDoubleClick={() => void handleQuickPlace(payload)}
-        title={`Peel & drag "${sticker.label}" onto your desktop (or double-click to place)`}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            void handleQuickPlace(payload);
+          }
+        }}
+        title={sticker.label}
       >
         <div className={styles.peelArtwork}>
           {src && (
@@ -408,15 +424,6 @@ export function StickerBook() {
           )}
         </div>
         <span className={styles.handwrittenCaption}>{sticker.label}</span>
-        <button
-          type="button"
-          className={styles.peelStampBtn}
-          aria-label={`Place ${sticker.label} on desktop`}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => void handleQuickPlace(payload)}
-        >
-          + Place
-        </button>
       </div>
     );
   };
@@ -543,7 +550,6 @@ export function StickerBook() {
                     <span className={`${styles.washiTape} ${styles.washiPink}`}>
                       {packSpread === 0 ? 'Cute & Sweet' : 'Celestial & Sky'}
                     </span>
-                    <span className={styles.pageNote}>Peel &amp; drag onto desktop</span>
                   </div>
                   <div className={styles.releaseGrid}>
                     {(packSpread === 0 ? cuteStickers : celestialStickers).map((s, i) =>
@@ -575,14 +581,23 @@ export function StickerBook() {
                       return (
                         <div
                           key={drop.id}
+                          role={drop.unlocked ? 'button' : undefined}
+                          tabIndex={drop.unlocked ? 0 : undefined}
                           className={`${styles.airdropEnvelope} ${
                             drop.unlocked ? styles.airdropOpened : styles.airdropSealed
                           }`}
                           onPointerDown={
                             drop.unlocked ? (e) => beginStickerPointerDrag(e, payload) : undefined
                           }
-                          onDoubleClick={
-                            drop.unlocked ? () => void handleQuickPlace(payload) : undefined
+                          onKeyDown={
+                            drop.unlocked
+                              ? (e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    void handleQuickPlace(payload);
+                                  }
+                                }
+                              : undefined
                           }
                         >
                           <div className={styles.envelopeTop}>
@@ -607,32 +622,21 @@ export function StickerBook() {
                               <div className={styles.envelopeDesc}>{drop.description}</div>
                             </div>
                           </div>
-                          <div className={styles.envelopeFooter}>
-                            {drop.claimable ? (
+                          {drop.claimable && (
+                            <div className={styles.envelopeFooter}>
                               <button
                                 type="button"
                                 className={styles.waxSealBtn}
                                 onPointerDown={(e) => e.stopPropagation()}
                                 onClick={() => {
                                   claimAirdrop(drop.id);
-                                  flashStatus(
-                                    `Broke seal on "${drop.label}"! Peel & drag it onto your desktop.`
-                                  );
+                                  flashStatus(`Claimed "${drop.label}"!`);
                                 }}
                               >
                                 ✦ Claim Airdrop
                               </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className={styles.peelStampBtnVisible}
-                                onPointerDown={(e) => e.stopPropagation()}
-                                onClick={() => void handleQuickPlace(payload)}
-                              >
-                                + Place (or Drag)
-                              </button>
-                            )}
-                          </div>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -662,11 +666,23 @@ export function StickerBook() {
                       return (
                         <div
                           key={drop.id}
+                          role={drop.claimed ? 'button' : undefined}
+                          tabIndex={drop.claimed ? 0 : undefined}
                           className={`${styles.airdropEnvelope} ${
                             drop.claimed ? styles.airdropOpened : styles.airdropSealed
                           }`}
                           onPointerDown={
                             drop.claimed ? (e) => beginStickerPointerDrag(e, payload) : undefined
+                          }
+                          onKeyDown={
+                            drop.claimed
+                              ? (e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    void handleQuickPlace(payload);
+                                  }
+                                }
+                              : undefined
                           }
                         >
                           <div className={styles.envelopeTop}>
@@ -691,11 +707,12 @@ export function StickerBook() {
                               <div className={styles.envelopeDesc}>{drop.description}</div>
                             </div>
                           </div>
-                          <div className={styles.envelopeFooter}>
-                            {!drop.claimed ? (
+                          {!drop.claimed && (
+                            <div className={styles.envelopeFooter}>
                               <button
                                 type="button"
                                 className={styles.waxSealBtn}
+                                onPointerDown={(e) => e.stopPropagation()}
                                 onClick={() => {
                                   claimAirdrop(drop.id);
                                   flashStatus(`Claimed "${drop.label}" airdrop!`);
@@ -703,16 +720,8 @@ export function StickerBook() {
                               >
                                 ✦ Claim Airdrop
                               </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className={styles.peelStampBtnVisible}
-                                onClick={() => void handleQuickPlace(payload)}
-                              >
-                                + Place (or Drag)
-                              </button>
-                            )}
-                          </div>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -759,11 +768,18 @@ export function StickerBook() {
                         return (
                           <div
                             key={sticker.id}
+                            role="button"
+                            tabIndex={0}
                             className={styles.peelSlot}
                             style={{ '--tilt': `${TILT_ANGLES[idx % TILT_ANGLES.length]}deg` } as React.CSSProperties}
                             onPointerDown={(e) => beginStickerPointerDrag(e, payload)}
-                            onDoubleClick={() => void handleQuickPlace(payload)}
-                            title={`Peel & drag "${sticker.label}" onto your desktop`}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                void handleQuickPlace(payload);
+                              }
+                            }}
+                            title={sticker.label}
                           >
                             <button
                               type="button"
@@ -772,7 +788,7 @@ export function StickerBook() {
                               onPointerDown={(e) => e.stopPropagation()}
                               onClick={() => {
                                 removeCustomSticker(sticker.id);
-                                flashStatus(`Peeled "${sticker.label}" out of Sticker Book.`);
+                                flashStatus(`Removed "${sticker.label}" from Sticker Book.`);
                               }}
                             >
                               ×
@@ -786,14 +802,6 @@ export function StickerBook() {
                               />
                             </div>
                             <span className={styles.handwrittenCaption}>{sticker.label}</span>
-                            <button
-                              type="button"
-                              className={styles.peelStampBtn}
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onClick={() => void handleQuickPlace(payload)}
-                            >
-                              + Place
-                            </button>
                           </div>
                         );
                       })}
@@ -804,20 +812,21 @@ export function StickerBook() {
 
                 </div>
 
-                {/* Bottom Left Page Footer + Prev Page Curl */}
+                {/* Bottom Left Page Folio + Curled Previous-Page Corner */}
                 <div className={styles.pageFooter}>
-                  {activeTab === 'pack' && packSpread === 1 ? (
-                    <button
-                      type="button"
-                      className={styles.pageTurnBtn}
-                      onClick={() => triggerTurn('prev', 0)}
-                    >
-                      ◀ Prev Spread
-                    </button>
-                  ) : (
-                    <span className={styles.pageFolio}>— {leftPageNum} —</span>
-                  )}
+                  <span className={styles.pageFolio}>— {leftPageNum} —</span>
                 </div>
+                {activeTab === 'pack' && packSpread === 1 && (
+                  <button
+                    type="button"
+                    className={styles.pageCurlLeft}
+                    aria-label="Flip to previous page"
+                    title="Flip to previous page"
+                    onClick={() => triggerTurn('prev', 0)}
+                  >
+                    <span className={styles.curlArrowLeft} aria-hidden="true">↶</span>
+                  </button>
+                )}
               </div>
 
               {/* ================= METALLIC SPIRAL RING SPINE ================= */}
@@ -867,6 +876,8 @@ export function StickerBook() {
                       return (
                         <div
                           key={ach.id}
+                          role={ach.unlocked ? 'button' : undefined}
+                          tabIndex={ach.unlocked ? 0 : undefined}
                           className={`${styles.badgeSlot} ${
                             ach.unlocked ? styles.badgeSlotUnlocked : styles.badgeSlotLocked
                           }`}
@@ -874,10 +885,17 @@ export function StickerBook() {
                           onPointerDown={
                             ach.unlocked ? (e) => beginStickerPointerDrag(e, payload) : undefined
                           }
-                          onDoubleClick={
-                            ach.unlocked ? () => void handleQuickPlace(payload) : undefined
+                          onKeyDown={
+                            ach.unlocked
+                              ? (e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    void handleQuickPlace(payload);
+                                  }
+                                }
+                              : undefined
                           }
-                          title={ach.unlocked ? `Drag "${ach.label}" onto desktop` : ach.requirement}
+                          title={ach.unlocked ? ach.label : ach.requirement}
                         >
                           <div className={styles.badgeTopRow}>
                             <span className={`${styles.foilTag} ${styles[`rarity_${ach.rarity}`]}`}>
@@ -896,18 +914,7 @@ export function StickerBook() {
                             )}
                           </div>
                           <div className={styles.badgeName}>{ach.label}</div>
-                          {ach.unlocked ? (
-                            <button
-                              type="button"
-                              className={styles.peelStampBtnVisible}
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onClick={() => void handleQuickPlace(payload)}
-                            >
-                              + Place
-                            </button>
-                          ) : (
-                            <span className={styles.badgeReq}>{ach.requirement}</span>
-                          )}
+                          {!ach.unlocked && <span className={styles.badgeReq}>{ach.requirement}</span>}
                         </div>
                       );
                     })}
@@ -950,10 +957,18 @@ export function StickerBook() {
                         return (
                           <div
                             key={sticker.id}
+                            role="button"
+                            tabIndex={0}
                             className={styles.peelSlot}
                             style={{ '--tilt': `${TILT_ANGLES[(idx + 4) % TILT_ANGLES.length]}deg` } as React.CSSProperties}
                             onPointerDown={(e) => beginStickerPointerDrag(e, payload)}
-                            onDoubleClick={() => void handleQuickPlace(payload)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                void handleQuickPlace(payload);
+                              }
+                            }}
+                            title={sticker.label}
                           >
                             <button
                               type="button"
@@ -962,7 +977,7 @@ export function StickerBook() {
                               onPointerDown={(e) => e.stopPropagation()}
                               onClick={() => {
                                 removeCustomSticker(sticker.id);
-                                flashStatus(`Peeled "${sticker.label}" out of Sticker Book.`);
+                                flashStatus(`Removed "${sticker.label}" from Sticker Book.`);
                               }}
                             >
                               ×
@@ -976,14 +991,6 @@ export function StickerBook() {
                               />
                             </div>
                             <span className={styles.handwrittenCaption}>{sticker.label}</span>
-                            <button
-                              type="button"
-                              className={styles.peelStampBtn}
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onClick={() => void handleQuickPlace(payload)}
-                            >
-                              + Place
-                            </button>
                           </div>
                         );
                       })}
@@ -994,33 +1001,33 @@ export function StickerBook() {
 
                 </div>
 
-                {/* Bottom Right Page Footer + Next Page Curl */}
+                {/* Bottom Right Page Folio + Curled Next-Page Corner */}
                 <div className={`${styles.pageFooter} ${styles.pageFooterRight}`}>
-                  {activeTab === 'pack' && packSpread === 0 ? (
-                    <button
-                      type="button"
-                      className={styles.pageTurnBtn}
-                      onClick={() => triggerTurn('next', 1)}
-                    >
-                      Next Spread ▶
-                    </button>
-                  ) : (
-                    <span className={styles.pageFolio}>— {rightPageNum} —</span>
-                  )}
+                  <span className={styles.pageFolio}>— {rightPageNum} —</span>
                 </div>
+                {activeTab === 'pack' && packSpread === 0 && (
+                  <button
+                    type="button"
+                    className={styles.pageCurlRight}
+                    aria-label="Flip to next page"
+                    title="Flip to next page"
+                    onClick={() => triggerTurn('next', 1)}
+                  >
+                    <span className={styles.curlArrowRight} aria-hidden="true">↷</span>
+                  </button>
+                )}
               </div>
             </>
           )}
         </div>
       </div>
 
-      {/* Subtle leather bottom status strip */}
-      <div className={styles.bottomEdge} role="status">
-        <span>
-          {statusMessage ??
-            'Peel & drag any sticker out of the book onto your desktop — click a placed sticker to rotate, flip, or resize.'}
-        </span>
-      </div>
+      {/* Transient feedback toast only when an action happens (no static bottom instructions) */}
+      {statusMessage && (
+        <div className={styles.statusToast} role="status">
+          {statusMessage}
+        </div>
+      )}
     </div>
   );
 }
