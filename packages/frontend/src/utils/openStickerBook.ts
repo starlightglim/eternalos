@@ -26,13 +26,13 @@ export function openStickerBook(tab?: StickerBookTab): void {
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const width = Math.min(600, Math.max(460, Math.round(vw * 0.46)));
-  const height = Math.min(540, Math.max(440, vh - 120));
+  const width = Math.min(760, Math.max(580, Math.round(vw * 0.58)));
+  const height = Math.min(540, Math.max(460, vh - 110));
 
   store.openWindow({
     id: 'sticker-book',
     title: 'Sticker Book',
-    position: { x: Math.max(24, vw - width - 36), y: 40 },
+    position: { x: Math.max(24, Math.round((vw - width) / 2)), y: 38 },
     size: { width, height },
     minimized: false,
     maximized: false,

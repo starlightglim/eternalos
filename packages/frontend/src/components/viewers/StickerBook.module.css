@@ -1,29 +1,42 @@
-/* StickerBook — Tactile vinyl scrapbook binder app */
+/* StickerBook — Skeuomorphic Open Leather & Spiral-Bound Sticker Album */
 
-.book {
-  --sb-paper: #faf6ef;
-  --sb-dot: rgba(120, 102, 82, 0.17);
-  --sb-chrome: #f1e9dc;
-  --sb-card: #ffffff;
-  --sb-ink: #261f1b;
-  --sb-muted: #6e6055;
-  --sb-border: rgba(58, 43, 32, 0.14);
-  --sb-border-strong: rgba(58, 43, 32, 0.28);
-  --sb-accent: #d9468f;
-  --sb-accent-soft: rgba(217, 70, 143, 0.12);
-  --scrollbar-thumb: #9e8f81;
-  --scrollbar-track: #f3ede2;
+.bookShell {
+  --cover-top: #6b3b30;
+  --cover-mid: #532c24;
+  --cover-deep: #381c16;
+  --brass-hi: #f6df9c;
+  --brass-mid: #c99d4e;
+  --brass-dark: #755220;
+  --paper-light: #fdf8eb;
+  --paper-mid: #f7eed9;
+  --paper-edge: #e7d8ba;
+  --ink: #2c211a;
+  --ink-muted: #705c4d;
+  --wax-red: #b92c3e;
+  --wax-red-dark: #7d1826;
+  --scrollbar-thumb: #a68c72;
+  --scrollbar-track: #f5ebd5;
 
   display: flex;
   flex-direction: column;
   height: 100%;
   container-type: inline-size;
-  background: var(--sb-paper);
-  color: var(--sb-ink);
+  background:
+    radial-gradient(circle at 20% 0%, rgba(255, 224, 185, 0.12), transparent 55%),
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.02) 0px,
+      rgba(255, 255, 255, 0.02) 2px,
+      rgba(0, 0, 0, 0.04) 2px,
+      rgba(0, 0, 0, 0.04) 4px
+    ),
+    linear-gradient(180deg, var(--cover-top) 0%, var(--cover-mid) 52%, var(--cover-deep) 100%);
+  color: var(--ink);
   font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
   font-size: 12px;
   -webkit-font-smoothing: antialiased;
   user-select: none;
+  overflow: hidden;
 }
 
 .hiddenInput {
@@ -31,117 +44,92 @@
 }
 
 /* ============================================
-   HEADER & TABS
+   TOP RAIL: PROTRUDING PAPER INDEX TABS + BRASS TOOLS
    ============================================ */
 
-.header {
+.topRail {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 12px;
-  background: var(--sb-chrome);
-  border-bottom: 1px solid var(--sb-border);
+  padding: 8px 14px 0 18px;
+  position: relative;
+  z-index: 4;
 }
 
-.headerLeft,
-.headerRight {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.indexTabList {
+  flex: 1;
   min-width: 0;
-}
-
-.binderTitle {
-  font-weight: 700;
-  font-size: 13px;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-}
-
-.desktopCount {
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid var(--sb-border);
-  color: var(--sb-muted);
-  white-space: nowrap;
-}
-
-.dragHint {
-  font-size: 10.5px;
-  color: var(--sb-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.book[data-theme-immune='true'] .dockBtn {
-  padding: 3px 9px;
-  border-radius: 5px;
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  background: var(--sb-card);
-  color: var(--sb-ink);
-  border: 1px solid var(--sb-border-strong);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.book[data-theme-immune='true'] .dockBtn[aria-pressed='true'] {
-  background: var(--sb-accent);
-  color: #ffffff;
-  border-color: var(--sb-accent);
-}
-
-.tablist {
   display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 8px;
-  background: var(--sb-chrome);
-  border-bottom: 1px solid var(--sb-border);
+  align-items: flex-end;
+  gap: 4px;
   overflow-x: auto;
   scrollbar-width: none;
+  padding-top: 2px;
 }
 
-.tablist::-webkit-scrollbar {
+.indexTabList::-webkit-scrollbar {
   display: none;
 }
 
-.book[data-theme-immune='true'] .tabBtn {
+.bookShell[data-theme-immune='true'] .indexTab {
   position: relative;
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 8px 11px;
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  color: var(--sb-muted);
-  font-family: inherit;
+  padding: 6px 12px 5px;
+  border-radius: 8px 8px 0 0;
+  border: 1px solid rgba(64, 38, 22, 0.35);
+  border-bottom: none;
+  font-family: 'Georgia', 'Iowan Old Style', serif;
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #3a261c;
   cursor: pointer;
   white-space: nowrap;
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 -2px 5px rgba(0, 0, 0, 0.18);
+  filter: brightness(0.92);
 }
 
-.book[data-theme-immune='true'] .tabBtn[aria-selected='true'] {
-  color: var(--sb-accent);
+.bookShell[data-theme-immune='true'] .tabPink {
+  background: linear-gradient(180deg, #ffdce8 0%, #f5bfd2 100%);
 }
 
-.book[data-theme-immune='true'] .tabBtn[aria-selected='true']::after {
+.bookShell[data-theme-immune='true'] .tabGold {
+  background: linear-gradient(180deg, #ffefc2 0%, #f2d388 100%);
+}
+
+.bookShell[data-theme-immune='true'] .tabMint {
+  background: linear-gradient(180deg, #daf4e3 0%, #b5e0c6 100%);
+}
+
+.bookShell[data-theme-immune='true'] .tabSky {
+  background: linear-gradient(180deg, #dceeff 0%, #b4d8f8 100%);
+}
+
+.bookShell[data-theme-immune='true'] .indexTab[aria-selected='true'] {
+  transform: translateY(0);
+  padding-bottom: 7px;
+  filter: brightness(1.03);
+  z-index: 3;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 -3px 8px rgba(0, 0, 0, 0.22);
+}
+
+.bookShell[data-theme-immune='true'] .indexTab[aria-selected='true']::after {
   content: '';
   position: absolute;
-  inset: auto 8px 0;
-  border-block-end: 2.5px solid var(--sb-accent);
+  inset: auto 8px 2px;
+  border-block-end: 2px solid rgba(74, 38, 22, 0.45);
 }
 
-.dropPip {
+.waxPip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -149,134 +137,535 @@
   height: 16px;
   padding: 0 4px;
   border-radius: 999px;
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
   font-size: 9.5px;
-  font-weight: 700;
-  background: #f59e0b;
-  color: #ffffff;
+  font-weight: 800;
+  background: radial-gradient(circle at 35% 30%, #e1495c, var(--wax-red) 65%, var(--wax-red-dark));
+  color: #fff8ea;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
 }
 
-.countChip {
-  font-size: 10px;
+.tabCount {
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
   padding: 0 5px;
   border-radius: 999px;
-  background: rgba(58, 43, 32, 0.1);
-  color: var(--sb-ink);
+  background: rgba(58, 38, 28, 0.14);
+  color: #3a261c;
+}
+
+.coverTools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 5px;
+  flex-shrink: 0;
+}
+
+.brassCounter {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #4b2820, #331914);
+  color: var(--brass-hi);
+  border: 1px solid rgba(246, 223, 156, 0.35);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.bookShell[data-theme-immune='true'] .brassDockBtn {
+  padding: 3px 9px;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #2f1b0e;
+  background: linear-gradient(180deg, var(--brass-hi) 0%, var(--brass-mid) 100%);
+  border: 1px solid var(--brass-dark);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 1px 3px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.bookShell[data-theme-immune='true'] .brassDockBtn[aria-pressed='true'] {
+  background: linear-gradient(180deg, #fff2c4 0%, #e1b561 100%);
+  box-shadow: inset 0 1px 2px rgba(92, 60, 14, 0.4);
 }
 
 /* ============================================
-   SCRAPBOOK SHEET BODY (DOT-GRID PAPER)
+   STITCHED LEATHER HARDCOVER FRAME
    ============================================ */
 
-.sheetScroll {
+.leatherCover {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  margin: 0 10px 6px;
+  padding: 9px 11px 11px;
+  border-radius: 8px;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(255, 220, 175, 0.08), transparent 60%),
+    linear-gradient(180deg, #5d3228 0%, #48241d 100%);
+  border: 1px solid rgba(25, 10, 6, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 220, 185, 0.2),
+    inset 0 0 0 4px rgba(42, 19, 14, 0.35),
+    0 6px 18px rgba(0, 0, 0, 0.38);
+  display: flex;
+}
+
+/* Stitched leather seam around the hardcover border */
+.leatherCover::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 5px;
+  border: 1px dashed rgba(246, 223, 156, 0.28);
+  pointer-events: none;
+}
+
+/* Embossed brass corner guards */
+.cornerBrass {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  z-index: 5;
+  background: linear-gradient(135deg, var(--brass-hi), var(--brass-mid) 60%, var(--brass-dark));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.cornerTL {
+  top: 0;
+  left: 0;
+  border-radius: 7px 0 0 0;
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+
+.cornerTR {
+  top: 0;
+  right: 0;
+  border-radius: 0 7px 0 0;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+
+.cornerBL {
+  bottom: 0;
+  left: 0;
+  border-radius: 0 0 0 7px;
+  clip-path: polygon(0 0, 100% 100%, 0 100%);
+}
+
+.cornerBR {
+  bottom: 0;
+  right: 0;
+  border-radius: 0 0 7px 0;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+/* Crimson satin ribbon bookmark draped down the center crease */
+.ribbonBookmark {
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 14px;
+  height: 44px;
+  z-index: 6;
+  pointer-events: none;
+  background: linear-gradient(90deg, #8b1b2b 0%, #cc3348 45%, #a12032 100%);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%);
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.35));
+}
+
+/* ============================================
+   OPEN TWO-PAGE BOOK & STACKED PAPER DECK
+   ============================================ */
+
+.openBook {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr);
+  border-radius: 4px;
+  position: relative;
+  z-index: 2;
+  /* Physical layered page thickness on outer left, right & bottom edges */
+  box-shadow:
+    -3px 0 0 #efe4cc,
+    -4px 0 0 #cbb896,
+    -6px 1px 0 #e6d8bc,
+    -7px 1px 0 #b8a37e,
+    3px 0 0 #efe4cc,
+    4px 0 0 #cbb896,
+    6px 1px 0 #e6d8bc,
+    7px 1px 0 #b8a37e,
+    0 3px 0 #e5d7bb,
+    0 4px 0 #b8a37e,
+    0 8px 16px rgba(18, 8, 4, 0.45);
+  background: #d8c6a6;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .turnNext .rightPage {
+    animation: flipPageInRight 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .turnPrev .leftPage {
+    animation: flipPageInLeft 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+@keyframes flipPageInRight {
+  from {
+    opacity: 0.6;
+    transform: perspective(900px) rotateY(-12deg);
+    transform-origin: left center;
+  }
+  to {
+    opacity: 1;
+    transform: perspective(900px) rotateY(0deg);
+    transform-origin: left center;
+  }
+}
+
+@keyframes flipPageInLeft {
+  from {
+    opacity: 0.6;
+    transform: perspective(900px) rotateY(12deg);
+    transform-origin: right center;
+  }
+  to {
+    opacity: 1;
+    transform: perspective(900px) rotateY(0deg);
+    transform-origin: right center;
+  }
+}
+
+/* ============================================
+   GLOSSY CREAM RELEASE PAPER PAGES
+   ============================================ */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background-color: var(--paper-light);
+}
+
+.leftPage {
+  border-radius: 3px 0 0 3px;
+  background-image:
+    /* Curved gutter shadow falling into center spine */
+    linear-gradient(
+      90deg,
+      rgba(130, 96, 58, 0.08) 0%,
+      transparent 4%,
+      transparent 82%,
+      rgba(90, 58, 30, 0.1) 94%,
+      rgba(56, 33, 15, 0.24) 100%
+    ),
+    /* Glossy wax release-paper subtle dot pattern */
+    radial-gradient(rgba(148, 122, 92, 0.19) 1px, transparent 1px),
+    linear-gradient(180deg, var(--paper-light) 0%, var(--paper-mid) 100%);
+  background-size: 100% 100%, 15px 15px, 100% 100%;
+}
+
+.rightPage {
+  border-radius: 0 3px 3px 0;
+  background-image:
+    /* Curved gutter shadow emerging from center spine */
+    linear-gradient(
+      90deg,
+      rgba(56, 33, 15, 0.24) 0%,
+      rgba(90, 58, 30, 0.1) 6%,
+      transparent 18%,
+      transparent 96%,
+      rgba(130, 96, 58, 0.08) 100%
+    ),
+    radial-gradient(rgba(148, 122, 92, 0.19) 1px, transparent 1px),
+    linear-gradient(180deg, var(--paper-light) 0%, var(--paper-mid) 100%);
+  background-size: 100% 100%, 15px 15px, 100% 100%;
+}
+
+.pageScroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  background-color: var(--sb-paper);
-  background-image: radial-gradient(var(--sb-dot) 1.2px, transparent 1.2px);
-  background-size: 16px 16px;
+  padding: 13px 16px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   scrollbar-width: thin;
 }
 
-.sheetInner {
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.leftPage .pageScroll {
+  padding-right: 20px;
 }
 
-.filterBar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+.rightPage .pageScroll {
+  padding-left: 20px;
 }
 
-.book[data-theme-immune='true'] .filterPill,
-.book[data-theme-immune='true'] .modePill {
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-family: inherit;
+.pageFooter {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 4px 12px 6px;
+  border-top: 1px solid rgba(145, 114, 80, 0.14);
+}
+
+.pageFooterRight {
+  justify-content: flex-end;
+}
+
+.pageFolio {
+  font-family: 'Georgia', 'Iowan Old Style', serif;
+  font-style: italic;
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  letter-spacing: 0.06em;
+}
+
+.bookShell[data-theme-immune='true'] .pageTurnBtn {
+  padding: 3px 10px;
+  border-radius: 4px;
+  font-family: 'Georgia', 'Iowan Old Style', serif;
+  font-style: italic;
   font-size: 11px;
-  font-weight: 600;
-  background: rgba(255, 255, 255, 0.85);
-  color: var(--sb-muted);
-  border: 1px solid var(--sb-border);
+  font-weight: 700;
+  color: #5b3324;
+  background: linear-gradient(135deg, #fffdf6 0%, #efe1c4 100%);
+  border: 1px solid rgba(112, 76, 46, 0.34);
+  box-shadow: 0 1px 3px rgba(58, 34, 16, 0.18);
   cursor: pointer;
 }
 
-.book[data-theme-immune='true'] .filterPill[aria-pressed='true'],
-.book[data-theme-immune='true'] .modePill[aria-pressed='true'] {
-  background: var(--sb-accent);
-  color: #ffffff;
-  border-color: var(--sb-accent);
+.bookShell[data-theme-immune='true'] .pageTurnBtn:hover {
+  background: linear-gradient(135deg, #ffffff 0%, #f6e7c8 100%);
+  border-color: rgba(112, 76, 46, 0.58);
 }
 
 /* ============================================
-   STICKER TILES (PEEL-OFF VINYL FEEL)
+   METALLIC TWIN-WIRE SPIRAL RING SPINE
    ============================================ */
 
-.stickerGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(106px, 1fr));
-  gap: 10px;
+.spineColumn {
+  position: relative;
+  z-index: 4;
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(
+    90deg,
+    #826a52 0%,
+    #3d241b 42%,
+    #2b1610 50%,
+    #3d241b 58%,
+    #826a52 100%
+  );
+  box-shadow: inset 0 0 6px rgba(0, 0, 0, 0.55);
 }
 
-.stickerTile {
+.spineCrease {
+  position: absolute;
+  inset: 0 12px;
+  background: rgba(0, 0, 0, 0.38);
+}
+
+.ringStack {
+  position: relative;
+  z-index: 3;
+  height: 82%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.binderRingUnit {
+  position: relative;
+  width: 44px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.punchHoleLeft,
+.punchHoleRight {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 40%, #261812, #4d372b 75%);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.8),
+    0 1px 0 rgba(255, 250, 235, 0.75);
+}
+
+.wireCoil {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 3px;
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    #fef9ea 0%,
+    #e5cc93 26%,
+    #9f7c3c 62%,
+    #f6e5b8 82%,
+    #6b4e1e 100%
+  );
+  box-shadow:
+    0 3px 4px rgba(25, 12, 6, 0.45),
+    inset 0 1px 1px rgba(255, 255, 255, 0.85);
+}
+
+/* ============================================
+   WASHI TAPE HEADERS & PEELABLE VINYL STICKERS
+   ============================================ */
+
+.washiHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 2px;
+}
+
+.washiTape {
+  display: inline-block;
+  padding: 3px 12px;
+  font-family: 'Georgia', 'Iowan Old Style', serif;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #3b261c;
+  transform: rotate(-1.2deg);
+  border-left: 2px dotted rgba(255, 255, 255, 0.6);
+  border-right: 2px dotted rgba(255, 255, 255, 0.6);
+  box-shadow: 0 1px 3px rgba(64, 42, 22, 0.14);
+}
+
+.washiPink {
+  background: rgba(244, 165, 195, 0.56);
+}
+
+.washiSky {
+  background: rgba(154, 206, 248, 0.58);
+}
+
+.washiGold {
+  background: rgba(247, 214, 126, 0.62);
+}
+
+.washiMint {
+  background: rgba(158, 226, 185, 0.58);
+}
+
+.pageNote {
+  font-family: 'Georgia', 'Iowan Old Style', serif;
+  font-style: italic;
+  font-size: 10.5px;
+  color: var(--ink-muted);
+}
+
+.releaseGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
+  gap: 10px 8px;
+  padding: 2px;
+}
+
+/* Sticker resting DIRECTLY on glossy wax release paper (no SaaS card box!) */
+.peelSlot {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
-  padding: 10px 8px 8px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.86);
-  border: 1px solid var(--sb-border);
-  box-shadow: 0 2px 6px rgba(45, 30, 20, 0.06);
+  gap: 3px;
+  padding: 6px 4px 4px;
+  border-radius: 10px;
   cursor: grab;
   touch-action: none;
 }
 
-.stickerTile:active {
+.peelSlot:active {
   cursor: grabbing;
 }
 
-@media (hover: hover) {
-  .stickerTile:hover {
-    border-color: rgba(217, 70, 143, 0.45);
-    box-shadow: 0 6px 14px rgba(45, 30, 20, 0.11);
-  }
-
-  .stickerTile:hover .stickerImg {
-    transform: translateY(-3px) rotate(-3deg) scale(1.08);
-    filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.2));
-  }
+/* Subtle debossed release-paper ring visible behind each sticker */
+.peelSlot::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 1px dashed rgba(152, 124, 92, 0.24);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.45), transparent 72%);
+  pointer-events: none;
 }
 
-.vinylWrap {
-  width: 62px;
-  height: 62px;
+.peelArtwork {
+  position: relative;
+  z-index: 1;
+  width: 60px;
+  height: 60px;
   display: flex;
   align-items: center;
   justify-content: center;
+  transform: rotate(var(--tilt, 0deg));
 }
 
-.stickerImg {
+.vinylImg {
   width: 56px;
   height: 56px;
   object-fit: contain;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.16));
+  filter: drop-shadow(0 2px 3px rgba(56, 34, 18, 0.24));
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .stickerImg {
-    transition: transform 140ms ease, filter 140ms ease;
+  .peelArtwork,
+  .vinylImg,
+  .peelStampBtn {
+    transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), filter 150ms ease, opacity 120ms ease;
   }
 }
 
-.tileLabel {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--sb-ink);
+@media (hover: hover) {
+  .peelSlot:hover .peelArtwork {
+    transform: translateY(-6px) rotate(calc(var(--tilt, 0deg) - 4deg)) scale(1.12);
+  }
+
+  .peelSlot:hover .vinylImg {
+    filter: drop-shadow(0 10px 10px rgba(45, 24, 10, 0.32));
+  }
+
+  .peelSlot:hover .peelStampBtn {
+    opacity: 1;
+  }
+}
+
+.handwrittenCaption {
+  position: relative;
+  z-index: 1;
+  font-family: 'Georgia', 'Iowan Old Style', serif;
+  font-size: 10px;
+  color: #543e30;
   text-align: center;
   max-width: 100%;
   overflow: hidden;
@@ -284,33 +673,45 @@
   white-space: nowrap;
 }
 
-.book[data-theme-immune='true'] .quickPlaceBtn {
+.bookShell[data-theme-immune='true'] .peelStampBtn,
+.bookShell[data-theme-immune='true'] .peelStampBtnVisible {
+  position: relative;
+  z-index: 2;
   padding: 2px 8px;
   border-radius: 999px;
   font-family: inherit;
-  font-size: 10px;
-  font-weight: 600;
-  background: var(--sb-accent-soft);
-  color: var(--sb-accent);
-  border: 1px solid rgba(217, 70, 143, 0.3);
+  font-size: 9.5px;
+  font-weight: 700;
+  background: rgba(255, 250, 238, 0.92);
+  color: #6b3628;
+  border: 1px solid rgba(112, 74, 46, 0.35);
+  box-shadow: 0 1px 2px rgba(48, 28, 12, 0.12);
   cursor: pointer;
 }
 
-.book[data-theme-immune='true'] .quickPlaceBtn:hover {
-  background: var(--sb-accent);
-  color: #ffffff;
+.bookShell[data-theme-immune='true'] .peelStampBtn {
+  opacity: 0.72;
 }
 
-.book[data-theme-immune='true'] .deleteTileBtn {
+.bookShell[data-theme-immune='true'] .peelStampBtn:hover,
+.bookShell[data-theme-immune='true'] .peelStampBtnVisible:hover {
+  background: #6b3b30;
+  color: #fff8ea;
+  border-color: #48241d;
+  opacity: 1;
+}
+
+.bookShell[data-theme-immune='true'] .removeCornerBtn {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: 2px;
+  right: 2px;
+  z-index: 3;
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  border: 1px solid var(--sb-border);
-  background: rgba(255, 255, 255, 0.92);
-  color: var(--sb-muted);
+  border: 1px solid rgba(112, 74, 46, 0.3);
+  background: rgba(255, 250, 240, 0.94);
+  color: #705c4d;
   font-size: 12px;
   line-height: 1;
   display: flex;
@@ -320,85 +721,187 @@
   padding: 0;
 }
 
-.book[data-theme-immune='true'] .deleteTileBtn:hover {
+.bookShell[data-theme-immune='true'] .removeCornerBtn:hover {
   background: #fee2e2;
-  color: #dc2626;
+  color: #b91c1c;
   border-color: #fca5a5;
 }
 
 /* ============================================
-   ACHIEVEMENTS & AIRDROPS
+   AIRDROP ENVELOPE & ACHIEVEMENT BADGE PAGE
    ============================================ */
 
-.dropBanner {
-  padding: 9px 11px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, rgba(254, 240, 138, 0.35), rgba(244, 114, 182, 0.2));
-  border: 1px solid rgba(217, 70, 143, 0.25);
-}
-
-.dropBannerTitle {
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.dropBannerSub {
-  font-size: 11px;
-  color: var(--sb-muted);
-  margin-top: 2px;
-}
-
-.achievementGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+.airdropStack {
+  display: flex;
+  flex-direction: column;
   gap: 10px;
 }
 
-.achCard {
+.airdropEnvelope {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid var(--sb-border);
+  padding: 10px 11px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(138, 98, 48, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    0 3px 8px rgba(62, 36, 16, 0.14);
 }
 
-.achCardUnlocked {
+.airdropSealed {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(218, 172, 78, 0.08) 0px,
+      rgba(218, 172, 78, 0.08) 8px,
+      transparent 8px,
+      transparent 16px
+    ),
+    linear-gradient(180deg, #fbf0d3 0%, #f1dfb5 100%);
+  border-color: #c9963b;
+}
+
+.airdropOpened {
   cursor: grab;
-  box-shadow: 0 3px 10px rgba(45, 30, 20, 0.08);
+  background: linear-gradient(180deg, #fffdf6 0%, #f7ebd2 100%);
 }
 
-.achCardClaimable {
-  border-color: #f59e0b;
-  background: linear-gradient(180deg, #fffbeb 0%, #ffffff 100%);
-  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.22);
-}
-
-.achCardLocked {
-  background: rgba(255, 255, 255, 0.56);
-  border-style: dashed;
-}
-
-.achTop {
+.envelopeTop {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
 }
 
-.rarityBadge {
-  font-size: 9.5px;
+.envelopeState {
+  font-family: 'Georgia', serif;
+  font-style: italic;
+  font-size: 10px;
+  color: var(--ink-muted);
+}
+
+.envelopeCenter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.foilStickerImg {
+  width: 58px;
+  height: 58px;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 4px 6px rgba(74, 42, 12, 0.28));
+}
+
+.foilPreviewDim {
+  filter: drop-shadow(0 2px 4px rgba(74, 42, 12, 0.2)) saturate(0.85);
+}
+
+.envelopeText {
+  min-width: 0;
+}
+
+.envelopeTitle {
+  font-family: 'Georgia', serif;
+  font-size: 12.5px;
   font-weight: 700;
+  color: var(--ink);
+}
+
+.envelopeDesc {
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  line-height: 1.38;
+  margin-top: 2px;
+}
+
+.envelopeFooter {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.bookShell[data-theme-immune='true'] .waxSealBtn {
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-family: 'Georgia', serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff6e0;
+  background: radial-gradient(circle at 30% 25%, #de485b 0%, var(--wax-red) 55%, var(--wax-red-dark) 100%);
+  border: 1.5px solid #63111c;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 224, 210, 0.55),
+    0 2px 6px rgba(90, 18, 28, 0.42);
+  cursor: pointer;
+}
+
+.bookShell[data-theme-immune='true'] .waxSealBtn:hover {
+  filter: brightness(1.08);
+}
+
+.futureDropNote {
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px dashed rgba(136, 102, 68, 0.35);
+  background: rgba(255, 252, 242, 0.55);
+  font-family: 'Georgia', serif;
+  font-style: italic;
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  line-height: 1.4;
+}
+
+.badgePageGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(122px, 1fr));
+  gap: 8px;
+}
+
+.badgeSlot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 7px;
+  border-radius: 10px;
+  text-align: center;
+}
+
+.badgeSlotUnlocked {
+  cursor: grab;
+  background: rgba(255, 253, 245, 0.8);
+  border: 1px solid rgba(154, 118, 76, 0.3);
+  box-shadow: 0 2px 5px rgba(62, 36, 16, 0.08);
+}
+
+.badgeSlotLocked {
+  background: rgba(235, 222, 198, 0.45);
+  border: 1.5px dashed rgba(138, 108, 76, 0.36);
+}
+
+.badgeTopRow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.foilTag {
+  font-size: 8.5px;
+  font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  padding: 2px 7px;
+  padding: 1.5px 6px;
   border-radius: 999px;
 }
 
 .rarity_common {
-  background: #e0f2fe;
-  color: #0369a1;
+  background: #dbeafe;
+  color: #1e40af;
 }
 
 .rarity_rare {
@@ -412,160 +915,130 @@
 }
 
 .rarity_legendary {
-  background: linear-gradient(90deg, #fef08a, #fbcfe8);
-  color: #831843;
+  background: linear-gradient(90deg, #fef08a, #f9a8d4);
+  color: #701a3c;
 }
 
-.achProgress {
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--sb-muted);
+.badgeProgressText {
+  font-size: 9px;
+  color: var(--ink-muted);
 }
 
-.achBody {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.achArtWrap {
-  width: 56px;
-  height: 56px;
-  flex-shrink: 0;
+.badgeArtBox {
+  width: 50px;
+  height: 50px;
   display: flex;
   align-items: center;
   justify-content: center;
+  transform: rotate(var(--tilt, 0deg));
 }
 
-.achImg {
-  width: 52px;
-  height: 52px;
+.badgeImg {
+  width: 48px;
+  height: 48px;
   object-fit: contain;
-  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.18));
+  filter: drop-shadow(0 3px 4px rgba(56, 32, 12, 0.25));
 }
 
-.achImgLocked {
-  filter: grayscale(1) opacity(0.32);
+.badgeImgLocked {
+  filter: grayscale(1) opacity(0.28);
 }
 
-.achMeta {
-  min-width: 0;
-}
-
-.achTitle {
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.achDesc {
-  font-size: 10.5px;
-  color: var(--sb-muted);
-  line-height: 1.35;
-  margin-top: 2px;
-}
-
-.achActions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-}
-
-.book[data-theme-immune='true'] .claimBtn {
-  padding: 5px 12px;
-  border-radius: 999px;
-  font-family: inherit;
+.badgeName {
+  font-family: 'Georgia', serif;
   font-size: 11px;
   font-weight: 700;
-  background: linear-gradient(90deg, #f59e0b, #ec4899);
-  color: #ffffff;
-  border: none;
-  cursor: pointer;
+  color: var(--ink);
 }
 
-.lockedHint {
-  font-size: 10px;
-  color: var(--sb-muted);
+.badgeReq {
+  font-size: 9.5px;
+  color: var(--ink-muted);
   font-style: italic;
+  line-height: 1.3;
 }
 
 /* ============================================
-   MY STICKERS EMPTY STATE
+   EMPTY PAPER NOTES
    ============================================ */
 
-.emptyMine {
+.emptyPaperNote {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 36px 20px;
+  padding: 26px 14px;
   gap: 8px;
 }
 
-.emptyTitle {
-  font-size: 14px;
+.emptyHeadline {
+  font-family: 'Georgia', serif;
+  font-size: 13.5px;
   font-weight: 700;
+  color: var(--ink);
 }
 
-.emptySub {
+.emptyCopy {
   margin: 0;
-  max-width: 320px;
-  font-size: 11.5px;
-  color: var(--sb-muted);
-  line-height: 1.45;
+  max-width: 240px;
+  font-family: 'Georgia', serif;
+  font-style: italic;
+  font-size: 11px;
+  color: var(--ink-muted);
+  line-height: 1.48;
+}
+
+.bookShell[data-theme-immune='true'] .tinyLinkBtn {
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-family: 'Georgia', serif;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(255, 250, 238, 0.9);
+  color: #5d3228;
+  border: 1px solid rgba(112, 74, 46, 0.34);
+  cursor: pointer;
 }
 
 /* ============================================
-   CREATE STICKER STUDIO
+   CRAFT-MAT & INK-WELL CREATOR SPREAD
    ============================================ */
 
-.creatorWrap {
+.craftMatPage,
+.craftTrayPage {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.creatorModeRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.dieCutToggle {
-  margin-left: auto;
+.dieCutCheck {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11px;
+  gap: 4px;
+  font-size: 10.5px;
   font-weight: 600;
-  color: var(--sb-ink);
+  color: var(--ink);
   cursor: pointer;
 }
 
-.creatorWorkspace {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-.canvasFrame {
-  width: 210px;
-  height: 210px;
-  flex-shrink: 0;
-  border-radius: 14px;
-  border: 1px solid var(--sb-border-strong);
-  background-color: #ffffff;
+/* Tactile self-healing mint cutting mat board */
+.cuttingMatBoard {
+  align-self: center;
+  width: 220px;
+  height: 220px;
+  border-radius: 10px;
+  border: 2px solid #2b6756;
+  background-color: #3a856f;
   background-image:
-    linear-gradient(45deg, #ece7df 25%, transparent 25%),
-    linear-gradient(-45deg, #ece7df 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #ece7df 75%),
-    linear-gradient(-45deg, transparent 75%, #ece7df 75%);
-  background-size: 16px 16px;
-  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    linear-gradient(rgba(255, 255, 255, 0.18) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.18) 1px, transparent 1px);
+  background-size: 22px 22px;
+  box-shadow:
+    inset 0 2px 8px rgba(12, 42, 34, 0.38),
+    0 3px 8px rgba(45, 26, 14, 0.18);
   overflow: hidden;
-  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.08);
 }
 
 .drawCanvas {
@@ -577,53 +1050,56 @@
 }
 
 .drawCanvasDieCut {
-  filter: drop-shadow(0 0 2px #ffffff) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.22));
+  filter: drop-shadow(0 0 2px #ffffff) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.35));
 }
 
-.creatorControls {
-  flex: 1;
-  min-width: 210px;
+.matToolsRow {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
 }
 
-.controlSection {
+.trayGroup {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.controlLabel {
+.trayLabel {
+  font-family: 'Georgia', serif;
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--sb-muted);
+  letter-spacing: 0.05em;
+  color: var(--ink-muted);
 }
 
-.swatchRow {
+.inkWellRow {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
   align-items: center;
 }
 
-.book[data-theme-immune='true'] .swatchBtn {
-  width: 20px;
-  height: 20px;
+.bookShell[data-theme-immune='true'] .inkWellBtn {
+  width: 21px;
+  height: 21px;
   border-radius: 50%;
-  border: 2px solid rgba(0, 0, 0, 0.16);
   padding: 0;
+  border: 2px solid rgba(58, 36, 20, 0.32);
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.35),
+    0 1px 2px rgba(42, 24, 10, 0.25);
   cursor: pointer;
 }
 
-.book[data-theme-immune='true'] .swatchBtn[aria-pressed='true'] {
-  transform: scale(1.14);
-  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px var(--sb-accent);
+.bookShell[data-theme-immune='true'] .inkWellBtn[aria-pressed='true'] {
+  transform: scale(1.16);
+  box-shadow: 0 0 0 2px #fff8eb, 0 0 0 4px #6b3b30;
 }
 
-.customColorBtn {
+.inkPickerWrap {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -631,11 +1107,11 @@
   height: 22px;
   border-radius: 50%;
   overflow: hidden;
-  border: 1px solid var(--sb-border-strong);
+  border: 1.5px solid rgba(58, 36, 20, 0.35);
   cursor: pointer;
 }
 
-.customColorBtn input[type='color'] {
+.inkPickerWrap input[type='color'] {
   width: 30px;
   height: 30px;
   border: 0;
@@ -643,161 +1119,233 @@
   cursor: pointer;
 }
 
-.inlineRow,
-.emojiRow,
-.stampInputRow {
+.trayRow,
+.labelInputRow {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 5px;
   align-items: center;
 }
 
-.book[data-theme-immune='true'] .smallBtn {
-  padding: 3px 8px;
+.bookShell[data-theme-immune='true'] .paperToolBtn {
+  padding: 4px 9px;
   border-radius: 5px;
   font-family: inherit;
   font-size: 10.5px;
   font-weight: 600;
-  background: var(--sb-card);
-  color: var(--sb-ink);
-  border: 1px solid var(--sb-border-strong);
+  background: linear-gradient(180deg, #fffdf7 0%, #f1e4ca 100%);
+  color: var(--ink);
+  border: 1px solid rgba(112, 74, 46, 0.35);
+  box-shadow: 0 1px 2px rgba(58, 34, 16, 0.12);
   cursor: pointer;
 }
 
-.book[data-theme-immune='true'] .smallBtn[aria-pressed='true'] {
-  background: var(--sb-accent);
-  color: #ffffff;
-  border-color: var(--sb-accent);
+.bookShell[data-theme-immune='true'] .paperToolBtn[aria-pressed='true'] {
+  background: linear-gradient(180deg, #744134 0%, #562d24 100%);
+  color: #fff8ea;
+  border-color: #3d1d16;
 }
 
-.book[data-theme-immune='true'] .smallBtn:disabled {
-  opacity: 0.4;
+.bookShell[data-theme-immune='true'] .paperToolBtn:disabled {
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
-.book[data-theme-immune='true'] .emojiBtn {
-  width: 26px;
-  height: 26px;
+.bookShell[data-theme-immune='true'] .rubberStampBtn {
+  width: 27px;
+  height: 27px;
   border-radius: 6px;
-  border: 1px solid var(--sb-border);
-  background: var(--sb-card);
+  border: 1px solid rgba(112, 74, 46, 0.28);
+  background: #fffcf4;
+  box-shadow: 0 1px 2px rgba(58, 34, 16, 0.14);
   font-size: 14px;
   line-height: 1;
   padding: 0;
   cursor: pointer;
 }
 
-.book[data-theme-immune='true'] .textField {
+.bookShell[data-theme-immune='true'] .paperInput {
   flex: 1;
   min-width: 0;
   padding: 5px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--sb-border-strong);
-  background: var(--sb-card);
-  color: var(--sb-ink);
-  font-family: inherit;
+  border-radius: 5px;
+  border: 1px solid rgba(112, 74, 46, 0.36);
+  background: rgba(255, 253, 247, 0.92);
+  color: var(--ink);
+  font-family: 'Georgia', serif;
   font-size: 11.5px;
+  box-shadow: inset 0 1px 2px rgba(62, 36, 16, 0.1);
 }
 
-.book[data-theme-immune='true'] .uploadDropBtn {
+.bookShell[data-theme-immune='true'] .photoUploadPaperBtn {
   padding: 10px 12px;
-  border-radius: 8px;
-  border: 1.5px dashed var(--sb-border-strong);
-  background: rgba(255, 255, 255, 0.85);
-  color: var(--sb-ink);
-  font-family: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.errorBanner {
-  padding: 6px 8px;
-  border-radius: 6px;
-  background: #fef2f2;
-  border: 1px solid #fca5a5;
-  color: #b91c1c;
-  font-size: 11px;
-}
-
-.creatorActions {
-  display: flex;
-  gap: 6px;
-  margin-top: 2px;
-}
-
-.book[data-theme-immune='true'] .primaryBtn,
-.book[data-theme-immune='true'] .secondaryBtn {
-  flex: 1;
-  padding: 7px 12px;
   border-radius: 7px;
-  font-family: inherit;
+  border: 1.5px dashed rgba(112, 74, 46, 0.45);
+  background: rgba(255, 252, 244, 0.82);
+  color: var(--ink);
+  font-family: 'Georgia', serif;
   font-size: 11.5px;
   font-weight: 700;
   cursor: pointer;
 }
 
-.book[data-theme-immune='true'] .primaryBtn {
-  background: var(--sb-accent);
-  color: #ffffff;
-  border: 1px solid transparent;
+.errorSlip {
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #991b1b;
+  font-size: 10.5px;
 }
 
-.book[data-theme-immune='true'] .secondaryBtn {
-  background: var(--sb-card);
-  color: var(--sb-ink);
-  border: 1px solid var(--sb-border-strong);
+.saveTrayRow {
+  display: flex;
+  gap: 7px;
+  margin-top: 2px;
 }
 
-.book[data-theme-immune='true'] .primaryBtn:disabled,
-.book[data-theme-immune='true'] .secondaryBtn:disabled {
-  opacity: 0.45;
+.bookShell[data-theme-immune='true'] .primaryPaperBtn,
+.bookShell[data-theme-immune='true'] .secondaryPaperBtn {
+  flex: 1;
+  padding: 7px 11px;
+  border-radius: 6px;
+  font-family: 'Georgia', serif;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bookShell[data-theme-immune='true'] .primaryPaperBtn {
+  background: linear-gradient(180deg, #c6394e 0%, #982132 100%);
+  color: #fff8ea;
+  border: 1px solid #6b1320;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 210, 0.4),
+    0 2px 4px rgba(58, 22, 16, 0.25);
+}
+
+.bookShell[data-theme-immune='true'] .secondaryPaperBtn {
+  background: linear-gradient(180deg, #fffdf7 0%, #efdfc0 100%);
+  color: var(--ink);
+  border: 1px solid rgba(112, 74, 46, 0.4);
+}
+
+.bookShell[data-theme-immune='true'] .primaryPaperBtn:disabled,
+.bookShell[data-theme-immune='true'] .secondaryPaperBtn:disabled {
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
 /* ============================================
-   FOOTER & SCROLLBAR FALLBACK
+   BOTTOM LEATHER STATUS STRIP
    ============================================ */
 
-.footer {
-  padding: 6px 12px;
-  background: var(--sb-chrome);
-  border-top: 1px solid var(--sb-border);
+.bottomEdge {
+  padding: 3px 14px 6px;
+  font-family: 'Georgia', 'Iowan Old Style', serif;
+  font-style: italic;
   font-size: 10.5px;
-  color: var(--sb-muted);
+  color: rgba(249, 232, 200, 0.86);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-@container (max-width: 440px) {
-  .dragHint {
+/* ============================================
+   FOLDED SPIRAL NOTEBOOK MODE (WHEN DOCKED NARROW)
+   ============================================ */
+
+@container (max-width: 540px) {
+  .topRail {
+    padding: 7px 10px 0 10px;
+    gap: 6px;
+  }
+
+  .bookShell[data-theme-immune='true'] .indexTab {
+    padding: 5px 6px 4px;
+    font-size: 9.5px;
+    gap: 3px;
+  }
+
+  .bookShell[data-theme-immune='true'] .brassDockBtn {
+    padding: 3px 7px;
+    font-size: 10px;
+  }
+
+  .brassCounter {
     display: none;
   }
 
-  .book[data-theme-immune='true'] .tabBtn {
-    padding: 7px 7px;
-    font-size: 10.5px;
-    gap: 4px;
+  .ribbonBookmark {
+    left: 20px;
+    transform: none;
+    height: 34px;
+    width: 11px;
   }
 
-  .header {
-    padding: 7px 10px;
+  .openBook {
+    grid-template-columns: 20px minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    overflow-y: auto;
+  }
+
+  .spineColumn {
+    grid-column: 1;
+    grid-row: 1 / -1;
+  }
+
+  .binderRingUnit {
+    width: 28px;
+  }
+
+  .punchHoleLeft {
+    display: none;
+  }
+
+  .leftPage {
+    grid-column: 2;
+    grid-row: 1;
+    border-radius: 0 3px 0 0;
+    border-bottom: 1px dashed rgba(145, 114, 80, 0.28);
+  }
+
+  .rightPage {
+    grid-column: 2;
+    grid-row: 2;
+    border-radius: 0 0 3px 0;
+  }
+
+  .leftPage .pageScroll,
+  .rightPage .pageScroll {
+    overflow-y: visible;
+    padding: 11px 11px 8px;
+  }
+
+  .cuttingMatBoard {
+    width: 196px;
+    height: 196px;
   }
 }
 
+/* ============================================
+   LEGACY SCROLLBAR FALLBACK
+   ============================================ */
+
 @supports not (scrollbar-color: auto) {
-  .sheetScroll {
+  .pageScroll {
     scrollbar-width: auto;
   }
 
-  .sheetScroll::-webkit-scrollbar {
-    width: 10px;
+  .pageScroll::-webkit-scrollbar {
+    width: 8px;
   }
 
-  .sheetScroll::-webkit-scrollbar-track {
+  .pageScroll::-webkit-scrollbar-track {
     background: var(--scrollbar-track);
   }
 
-  .sheetScroll::-webkit-scrollbar-thumb {
+  .pageScroll::-webkit-scrollbar-thumb {
     background: var(--scrollbar-thumb);
-    border-radius: 5px;
+    border-radius: 4px;
   }
 }

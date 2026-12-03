@@ -1,9 +1,16 @@
 /**
- * StickerBook — Interactive EternalOS Sticker Binder App
+ * StickerBook — Skeuomorphic Open Hardcover & Spiral-Bound Sticker Album
  *
- * Peel & drag stickers straight out of your binder onto the desktop canvas,
- * claim airdropped / achievement holographic badges, and create your own
- * die-cut vinyl stickers.
+ * Designed like a real physical childhood/scrapbook sticker album lying open:
+ *   - Stitched faux-leather hardcover peeking around stacked paper page edges
+ *   - Physical pastel index divider tabs protruding from the top edge
+ *   - Two-page spread on cream glossy release paper with 3D metallic twin-wire
+ *     spiral rings, satin ribbon bookmark, curved spine shadows, and page-turn
+ *     dog-ear corners (folds cleanly to a single spiral page when docked!)
+ *   - Stickers stick directly onto the release paper with subtle organic tilt
+ *     and realistic peel-up lift on hover/drag
+ *   - Wax-sealed Airdrop Envelope + debossed Achievement peel slots
+ *   - Craft-mat & ink-well Creator Studio spread
  */
 
 import {
@@ -26,7 +33,7 @@ import {
   ACHIEVEMENT_STICKERS,
   STARTER_STICKERS,
   getStickerArtworkUrl,
-  type StickerCategory,
+  type CatalogSticker,
   type StickerRarity,
 } from '../../utils/stickerCatalog';
 import {
@@ -38,22 +45,14 @@ import {
   placeStickerOnDesktop,
 } from '../desktop/stickerPlacement';
 import { getMenuBarHeight } from '../../utils/layout';
-import { StickerCreatorStudio } from './StickerCreatorStudio';
+import { StickerCreatorSpread } from './StickerCreatorStudio';
 import styles from './StickerBook.module.css';
 
-const BOOK_TABS: Array<{ id: StickerBookTab; label: string }> = [
-  { id: 'pack', label: 'Starter Pack' },
-  { id: 'achievements', label: 'Drops & Badges' },
-  { id: 'mine', label: 'My Stickers' },
-  { id: 'create', label: '+ Create' },
-];
-
-const PACK_CATEGORIES: Array<{ id: StickerCategory; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'cute', label: 'Cute' },
-  { id: 'retro', label: 'Retro' },
-  { id: 'celestial', label: 'Celestial' },
-  { id: 'cozy', label: 'Cozy' },
+const BOOK_TABS: Array<{ id: StickerBookTab; label: string; colorClass: string }> = [
+  { id: 'pack', label: 'Starter Pack', colorClass: 'tabPink' },
+  { id: 'achievements', label: 'Drops & Badges', colorClass: 'tabGold' },
+  { id: 'mine', label: 'My Stickers', colorClass: 'tabMint' },
+  { id: 'create', label: '+ Create', colorClass: 'tabSky' },
 ];
 
 const RARITY_LABELS: Record<StickerRarity, string> = {
@@ -62,6 +61,9 @@ const RARITY_LABELS: Record<StickerRarity, string> = {
   epic: 'Epic',
   legendary: 'Legendary',
 };
+
+const TILT_ANGLES = [-3.2, 2.4, -1.5, 3.1, -2.2, 1.8, -2.8, 2.0, 1.2, -1.9];
+const BINDER_RINGS = [0, 1, 2, 3, 4, 5];
 
 const hasNativeFocusGroup =
   typeof HTMLElement !== 'undefined' && 'focusGroup' in HTMLElement.prototype;
@@ -83,7 +85,8 @@ export function StickerBook() {
   const startDrag = useStickerBookStore((s) => s.startDrag);
 
   const [activeTab, setActiveTab] = useState<StickerBookTab>('pack');
-  const [packCategory, setPackCategory] = useState<StickerCategory>('all');
+  const [packSpread, setPackSpread] = useState<0 | 1>(0);
+  const [pageTurnAnim, setPageTurnAnim] = useState<'none' | 'next' | 'prev'>('none');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isDocked, setIsDocked] = useState(false);
 
@@ -99,6 +102,7 @@ export function StickerBook() {
     started: boolean;
   } | null>(null);
   const statusTimerRef = useRef<number | null>(null);
+  const turnTimerRef = useRef<number | null>(null);
   const tabIdPrefix = useId();
 
   useEffect(() => {
@@ -114,6 +118,7 @@ export function StickerBook() {
     return () => {
       window.removeEventListener(STICKER_BOOK_TAB_EVENT, onTabEvent);
       if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current);
+      if (turnTimerRef.current !== null) window.clearTimeout(turnTimerRef.current);
     };
   }, []);
 
@@ -126,7 +131,16 @@ export function StickerBook() {
     }, 3200);
   }, []);
 
-  // Desktop counts for live achievement evaluation + cap display
+  const triggerTurn = useCallback((dir: 'next' | 'prev', nextSpread: 0 | 1) => {
+    setPackSpread(nextSpread);
+    setPageTurnAnim(dir);
+    if (turnTimerRef.current !== null) window.clearTimeout(turnTimerRef.current);
+    turnTimerRef.current = window.setTimeout(() => {
+      setPageTurnAnim('none');
+      turnTimerRef.current = null;
+    }, 280);
+  }, []);
+
   const activeDesktopStickers = useMemo(
     () => desktopItems.filter((i) => i.type === 'sticker' && !i.isTrashed),
     [desktopItems]
@@ -136,7 +150,25 @@ export function StickerBook() {
     [desktopItems]
   );
 
-  // Evaluate unlocked achievements & claimable airdrops live
+  // Split starter pack into 4 curated physical pages (2 two-page spreads)
+  const cuteStickers = useMemo(() => STARTER_STICKERS.filter((s) => s.category === 'cute'), []);
+  const retroStickers = useMemo(() => STARTER_STICKERS.filter((s) => s.category === 'retro'), []);
+  const celestialStickers = useMemo(
+    () => STARTER_STICKERS.filter((s) => s.category === 'celestial'),
+    []
+  );
+  const cozyStickers = useMemo(() => STARTER_STICKERS.filter((s) => s.category === 'cozy'), []);
+
+  // Split user's own stickers across left & right pages evenly
+  const myLeftStickers = useMemo(
+    () => customStickers.filter((_, idx) => idx % 2 === 0),
+    [customStickers]
+  );
+  const myRightStickers = useMemo(
+    () => customStickers.filter((_, idx) => idx % 2 === 1),
+    [customStickers]
+  );
+
   const achievementStatus = useMemo(() => {
     return ACHIEVEMENT_STICKERS.map((def) => {
       if (def.source === 'airdrop') {
@@ -145,7 +177,7 @@ export function StickerBook() {
           ...def,
           unlocked: claimed,
           claimable: !claimed,
-          progress: claimed ? 'Claimed' : 'Ready to claim',
+          progress: claimed ? 'Claimed' : 'Sealed Drop',
         };
       }
 
@@ -154,19 +186,19 @@ export function StickerBook() {
 
       if (def.id === 'badge:first-stamp') {
         unlocked = activeDesktopStickers.length >= 1;
-        progress = unlocked ? 'Unlocked' : '0 / 1 sticker placed';
+        progress = unlocked ? 'Earned' : '0 / 1 placed';
       } else if (def.id === 'badge:sticker-maker') {
         unlocked = customStickers.length >= 1;
-        progress = unlocked ? 'Unlocked' : '0 / 1 created';
+        progress = unlocked ? 'Earned' : '0 / 1 created';
       } else if (def.id === 'badge:css-wizard') {
         unlocked = Boolean(customCSS && customCSS.trim().length > 0);
-        progress = unlocked ? 'Unlocked' : 'Save any Custom CSS';
+        progress = unlocked ? 'Earned' : 'Save Custom CSS';
       } else if (def.id === 'badge:curator') {
         unlocked = publicItemsCount >= 3;
-        progress = unlocked ? 'Unlocked' : `${publicItemsCount} / 3 public items`;
+        progress = unlocked ? 'Earned' : `${publicItemsCount} / 3 public`;
       } else if (def.id === 'badge:collector') {
         unlocked = activeDesktopStickers.length >= 5;
-        progress = unlocked ? 'Unlocked' : `${activeDesktopStickers.length} / 5 stickers`;
+        progress = unlocked ? 'Earned' : `${activeDesktopStickers.length} / 5 placed`;
       }
 
       return { ...def, unlocked, claimable: false, progress };
@@ -179,18 +211,27 @@ export function StickerBook() {
     publicItemsCount,
   ]);
 
+  const builtInAirdrops = useMemo(
+    () => achievementStatus.filter((a) => a.source === 'airdrop'),
+    [achievementStatus]
+  );
+  const milestoneBadges = useMemo(
+    () => achievementStatus.filter((a) => a.source === 'achievement'),
+    [achievementStatus]
+  );
+
   const unclaimedDropCount = useMemo(
     () =>
-      achievementStatus.filter((a) => a.claimable).length +
+      builtInAirdrops.filter((a) => a.claimable).length +
       extraAirdrops.filter((d) => !d.claimed).length,
-    [achievementStatus, extraAirdrops]
+    [builtInAirdrops, extraAirdrops]
   );
 
   const handleQuickPlace = useCallback(
     async (payload: DraggingStickerPayload) => {
       const result = await placeStickerOnDesktop(payload);
       if (result.ok) {
-        flashStatus(`Placed "${payload.label}" on your desktop!`);
+        flashStatus(`Peeled & stuck "${payload.label}" onto your desktop!`);
       } else {
         flashStatus(result.message);
       }
@@ -198,7 +239,6 @@ export function StickerBook() {
     [flashStatus]
   );
 
-  // Pointer drag initiation (4px threshold peels the sticker off the page)
   const beginStickerPointerDrag = useCallback(
     (e: React.PointerEvent, payload: DraggingStickerPayload) => {
       if (e.button !== 0) return;
@@ -250,9 +290,9 @@ export function StickerBook() {
         position: { ...win.position },
         size: { ...win.size },
       };
-      const drawerWidth = Math.min(384, Math.max(336, Math.round(window.innerWidth * 0.3)));
+      const drawerWidth = Math.min(392, Math.max(344, Math.round(window.innerWidth * 0.31)));
       const menuH = getMenuBarHeight();
-      const drawerHeight = Math.max(400, window.innerHeight - menuH - 16);
+      const drawerHeight = Math.max(440, window.innerHeight - menuH - 16);
       store.setWindowGeometries({
         [win.id]: {
           position: { x: Math.max(8, window.innerWidth - drawerWidth - 8), y: 8 },
@@ -262,8 +302,8 @@ export function StickerBook() {
       setIsDocked(true);
     } else {
       const prev = preDockRectRef.current ?? {
-        position: { x: 140, y: 40 },
-        size: { width: 580, height: 520 },
+        position: { x: 180, y: 38 },
+        size: { width: 740, height: 530 },
       };
       store.setWindowGeometries({ [win.id]: prev });
       setIsDocked(false);
@@ -292,14 +332,6 @@ export function StickerBook() {
     }
   }, []);
 
-  const filteredPack = useMemo(
-    () =>
-      packCategory === 'all'
-        ? STARTER_STICKERS
-        : STARTER_STICKERS.filter((s) => s.category === packCategory),
-    [packCategory]
-  );
-
   const handleSaveCreatedSticker = useCallback(
     async (label: string, dataUrl: string, placeImmediately: boolean) => {
       const saved = addCustomSticker({
@@ -319,402 +351,674 @@ export function StickerBook() {
         });
         flashStatus(
           res.ok
-            ? `Created & placed "${saved.label}" on your desktop!`
-            : `Saved "${saved.label}" to My Stickers (${res.message})`
+            ? `Peeled & placed "${saved.label}" on your desktop!`
+            : `Tucked "${saved.label}" into My Stickers (${res.message})`
         );
       } else {
-        flashStatus(`Saved "${saved.label}" to My Stickers! Drag it onto your desktop anytime.`);
+        flashStatus(`Tucked "${saved.label}" into My Stickers! Peel & drag it anytime.`);
       }
       setActiveTab('mine');
     },
     [addCustomSticker, flashStatus]
   );
 
-  return (
-    <div className={styles.book} data-theme-immune="true" data-no-drag="true">
-      {/* Binder Header */}
-      <div className={styles.header}>
-        <div className={styles.headerLeft}>
-          <span className={styles.binderTitle}>Sticker Book</span>
-          <span className={styles.desktopCount}>
-            {activeDesktopStickers.length} / {MAX_DESKTOP_STICKERS} on desktop
-          </span>
+  const spineNode = (
+    <div className={styles.spineColumn} aria-hidden="true">
+      <div className={styles.spineCrease} />
+      <div className={styles.ringStack}>
+        {BINDER_RINGS.map((ring) => (
+          <div key={ring} className={styles.binderRingUnit}>
+            <span className={styles.punchHoleLeft} />
+            <span className={styles.wireCoil} />
+            <span className={styles.punchHoleRight} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  const renderPeelSticker = (sticker: CatalogSticker, index: number) => {
+    const src = getStickerArtworkUrl(sticker.id, accentColor, borderColor) ?? '';
+    const payload: DraggingStickerPayload = {
+      kind: 'builtin',
+      stickerId: sticker.id,
+      label: sticker.label,
+      previewSrc: src,
+      size: sticker.defaultSize ?? 88,
+    };
+    const tilt = TILT_ANGLES[index % TILT_ANGLES.length];
+
+    return (
+      <div
+        key={sticker.id}
+        className={styles.peelSlot}
+        style={{ '--tilt': `${tilt}deg` } as React.CSSProperties}
+        onPointerDown={(e) => beginStickerPointerDrag(e, payload)}
+        onDoubleClick={() => void handleQuickPlace(payload)}
+        title={`Peel & drag "${sticker.label}" onto your desktop (or double-click to place)`}
+      >
+        <div className={styles.peelArtwork}>
+          {src && (
+            <img
+              src={src}
+              alt={sticker.label}
+              className={styles.vinylImg}
+              draggable={false}
+            />
+          )}
         </div>
-        <div className={styles.headerRight}>
-          <span className={styles.dragHint}>Drag any sticker onto your desktop</span>
+        <span className={styles.handwrittenCaption}>{sticker.label}</span>
+        <button
+          type="button"
+          className={styles.peelStampBtn}
+          aria-label={`Place ${sticker.label} on desktop`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => void handleQuickPlace(payload)}
+        >
+          + Place
+        </button>
+      </div>
+    );
+  };
+
+  const leftPageNum =
+    activeTab === 'pack'
+      ? packSpread === 0
+        ? '01'
+        : '03'
+      : activeTab === 'achievements'
+        ? '05'
+        : activeTab === 'mine'
+          ? '07'
+          : '09';
+
+  const rightPageNum =
+    activeTab === 'pack'
+      ? packSpread === 0
+        ? '02'
+        : '04'
+      : activeTab === 'achievements'
+        ? '06'
+        : activeTab === 'mine'
+          ? '08'
+          : '10';
+
+  return (
+    <div className={styles.bookShell} data-theme-immune="true" data-no-drag="true">
+      {/* Top Leather Cover Edge + Physical Protruding Paper Index Tabs */}
+      <div className={styles.topRail}>
+        <div
+          ref={tablistRef}
+          role="tablist"
+          aria-label="Sticker Book index tabs"
+          className={styles.indexTabList}
+          onKeyDown={handleTablistKeyDown}
+          {...({ focusgroup: 'tablist nomemory' } as Record<string, string>)}
+        >
+          {BOOK_TABS.map((tab) => {
+            const isSelected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                id={`${tabIdPrefix}-tab-${tab.id}`}
+                role="tab"
+                aria-selected={isSelected}
+                tabIndex={hasNativeFocusGroup ? undefined : isSelected ? 0 : -1}
+                className={`${styles.indexTab} ${styles[tab.colorClass]}`}
+                onClick={() => setActiveTab(tab.id)}
+                {...(isSelected ? ({ focusgroupstart: '' } as Record<string, string>) : {})}
+              >
+                <span>{tab.label}</span>
+                {tab.id === 'achievements' && unclaimedDropCount > 0 && (
+                  <span
+                    className={styles.waxPip}
+                    aria-label={`${unclaimedDropCount} sealed airdrop`}
+                  >
+                    {unclaimedDropCount}
+                  </span>
+                )}
+                {tab.id === 'mine' && customStickers.length > 0 && (
+                  <span className={styles.tabCount}>{customStickers.length}</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className={styles.coverTools}>
+          <span className={styles.brassCounter} title="Stickers currently placed on your desktop">
+            {activeDesktopStickers.length}/{MAX_DESKTOP_STICKERS}
+          </span>
           <button
             type="button"
-            className={styles.dockBtn}
+            className={styles.brassDockBtn}
             aria-pressed={isDocked}
             onClick={toggleDocked}
-            title={isDocked ? 'Float Sticker Book window' : 'Dock to right side for easy dragging'}
+            title={isDocked ? 'Open full two-page book spread' : 'Fold to single spiral page on right'}
           >
-            {isDocked ? '❐ Float' : '◫ Dock'}
+            {isDocked ? '❐ Spread' : '◫ Dock'}
           </button>
         </div>
       </div>
 
-      {/* Single-row Binder Tabs */}
-      <div
-        ref={tablistRef}
-        role="tablist"
-        aria-label="Sticker Book pages"
-        className={styles.tablist}
-        onKeyDown={handleTablistKeyDown}
-        {...({ focusgroup: 'tablist nomemory' } as Record<string, string>)}
-      >
-        {BOOK_TABS.map((tab) => {
-          const isSelected = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              id={`${tabIdPrefix}-tab-${tab.id}`}
-              role="tab"
-              aria-selected={isSelected}
-              tabIndex={hasNativeFocusGroup ? undefined : isSelected ? 0 : -1}
-              className={styles.tabBtn}
-              onClick={() => setActiveTab(tab.id)}
-              {...(isSelected ? ({ focusgroupstart: '' } as Record<string, string>) : {})}
-            >
-              <span>{tab.label}</span>
-              {tab.id === 'achievements' && unclaimedDropCount > 0 && (
-                <span className={styles.dropPip} aria-label={`${unclaimedDropCount} unclaimed drop`}>
-                  {unclaimedDropCount}
-                </span>
-              )}
-              {tab.id === 'mine' && customStickers.length > 0 && (
-                <span className={styles.countChip}>{customStickers.length}</span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+      {/* Hardcover Frame enclosing the Open Two-Page Book */}
+      <div className={styles.leatherCover}>
+        {/* Gold embossed corner protectors */}
+        <span className={`${styles.cornerBrass} ${styles.cornerTL}`} aria-hidden="true" />
+        <span className={`${styles.cornerBrass} ${styles.cornerTR}`} aria-hidden="true" />
+        <span className={`${styles.cornerBrass} ${styles.cornerBL}`} aria-hidden="true" />
+        <span className={`${styles.cornerBrass} ${styles.cornerBR}`} aria-hidden="true" />
 
-      {/* Scrapbook Sheet Body */}
-      <div
-        role="tabpanel"
-        aria-labelledby={`${tabIdPrefix}-tab-${activeTab}`}
-        className={styles.sheetScroll}
-      >
-        {/* TAB 1: STARTER PACK */}
-        {activeTab === 'pack' && (
-          <div className={styles.sheetInner}>
-            <div className={styles.filterBar}>
-              {PACK_CATEGORIES.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  className={styles.filterPill}
-                  aria-pressed={packCategory === cat.id}
-                  onClick={() => setPackCategory(cat.id)}
-                >
-                  {cat.label}
-                </button>
-              ))}
-            </div>
+        {/* Satin ribbon bookmark draped from the top spine */}
+        <div className={styles.ribbonBookmark} aria-hidden="true" />
 
-            <div className={styles.stickerGrid}>
-              {filteredPack.map((sticker) => {
-                const src = getStickerArtworkUrl(sticker.id, accentColor, borderColor) ?? '';
-                const payload: DraggingStickerPayload = {
-                  kind: 'builtin',
-                  stickerId: sticker.id,
-                  label: sticker.label,
-                  previewSrc: src,
-                  size: sticker.defaultSize ?? 88,
-                };
-                return (
-                  <div
-                    key={sticker.id}
-                    className={styles.stickerTile}
-                    onPointerDown={(e) => beginStickerPointerDrag(e, payload)}
-                    onDoubleClick={() => void handleQuickPlace(payload)}
-                    title={`Drag "${sticker.label}" onto your desktop (or double-click to stamp)`}
-                  >
-                    <div className={styles.vinylWrap}>
-                      {src && (
-                        <img
-                          src={src}
-                          alt={sticker.label}
-                          className={styles.stickerImg}
-                          draggable={false}
-                        />
-                      )}
+        {/* Stacked paper deck on outer left/right edges */}
+        <div
+          role="tabpanel"
+          aria-labelledby={`${tabIdPrefix}-tab-${activeTab}`}
+          className={`${styles.openBook} ${
+            pageTurnAnim === 'next'
+              ? styles.turnNext
+              : pageTurnAnim === 'prev'
+                ? styles.turnPrev
+                : ''
+          }`}
+        >
+          {activeTab === 'create' ? (
+            <StickerCreatorSpread
+              onSaveSticker={handleSaveCreatedSticker}
+              spine={spineNode}
+              leftPageNum={leftPageNum}
+              rightPageNum={rightPageNum}
+            />
+          ) : (
+            <>
+              {/* ================= LEFT PAGE ================= */}
+              <div className={`${styles.page} ${styles.leftPage}`}>
+                <div className={styles.pageScroll}>
+                  {activeTab === 'pack' && (
+                <>
+                  <div className={styles.washiHeader}>
+                    <span className={`${styles.washiTape} ${styles.washiPink}`}>
+                      {packSpread === 0 ? 'Cute & Sweet' : 'Celestial & Sky'}
+                    </span>
+                    <span className={styles.pageNote}>Peel &amp; drag onto desktop</span>
+                  </div>
+                  <div className={styles.releaseGrid}>
+                    {(packSpread === 0 ? cuteStickers : celestialStickers).map((s, i) =>
+                      renderPeelSticker(s, i)
+                    )}
+                  </div>
+                </>
+              )}
+
+              {activeTab === 'achievements' && (
+                <>
+                  <div className={styles.washiHeader}>
+                    <span className={`${styles.washiTape} ${styles.washiGold}`}>
+                      Airdrop Pocket
+                    </span>
+                    <span className={styles.pageNote}>Special creator drops</span>
+                  </div>
+
+                  <div className={styles.airdropStack}>
+                    {builtInAirdrops.map((drop) => {
+                      const src = getStickerArtworkUrl(drop.id, accentColor, borderColor) ?? '';
+                      const payload: DraggingStickerPayload = {
+                        kind: 'builtin',
+                        stickerId: drop.id,
+                        label: drop.label,
+                        previewSrc: src,
+                        size: 94,
+                      };
+                      return (
+                        <div
+                          key={drop.id}
+                          className={`${styles.airdropEnvelope} ${
+                            drop.unlocked ? styles.airdropOpened : styles.airdropSealed
+                          }`}
+                          onPointerDown={
+                            drop.unlocked ? (e) => beginStickerPointerDrag(e, payload) : undefined
+                          }
+                          onDoubleClick={
+                            drop.unlocked ? () => void handleQuickPlace(payload) : undefined
+                          }
+                        >
+                          <div className={styles.envelopeTop}>
+                            <span className={`${styles.foilTag} ${styles[`rarity_${drop.rarity}`]}`}>
+                              {drop.airdropLabel ?? 'Airdrop'}
+                            </span>
+                            <span className={styles.envelopeState}>{drop.progress}</span>
+                          </div>
+                          <div className={styles.envelopeCenter}>
+                            {src && (
+                              <img
+                                src={src}
+                                alt={drop.label}
+                                className={`${styles.foilStickerImg} ${
+                                  !drop.unlocked ? styles.foilPreviewDim : ''
+                                }`}
+                                draggable={false}
+                              />
+                            )}
+                            <div className={styles.envelopeText}>
+                              <div className={styles.envelopeTitle}>{drop.label}</div>
+                              <div className={styles.envelopeDesc}>{drop.description}</div>
+                            </div>
+                          </div>
+                          <div className={styles.envelopeFooter}>
+                            {drop.claimable ? (
+                              <button
+                                type="button"
+                                className={styles.waxSealBtn}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={() => {
+                                  claimAirdrop(drop.id);
+                                  flashStatus(
+                                    `Broke seal on "${drop.label}"! Peel & drag it onto your desktop.`
+                                  );
+                                }}
+                              >
+                                ✦ Claim Airdrop
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className={styles.peelStampBtnVisible}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={() => void handleQuickPlace(payload)}
+                              >
+                                + Place (or Drag)
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {extraAirdrops.map((drop) => {
+                      const src =
+                        drop.artworkId.startsWith('data:') || drop.artworkId.startsWith('/')
+                          ? drop.artworkId
+                          : getStickerArtworkUrl(drop.artworkId, accentColor, borderColor) ?? '';
+                      const isCustomUrl =
+                        src.startsWith('data:image/png') || src.startsWith('data:image/webp');
+                      const payload: DraggingStickerPayload = isCustomUrl
+                        ? {
+                            kind: 'custom',
+                            dataUrl: src,
+                            label: drop.label,
+                            previewSrc: src,
+                            size: 94,
+                          }
+                        : {
+                            kind: 'builtin',
+                            stickerId: drop.artworkId,
+                            label: drop.label,
+                            previewSrc: src,
+                            size: 94,
+                          };
+                      return (
+                        <div
+                          key={drop.id}
+                          className={`${styles.airdropEnvelope} ${
+                            drop.claimed ? styles.airdropOpened : styles.airdropSealed
+                          }`}
+                          onPointerDown={
+                            drop.claimed ? (e) => beginStickerPointerDrag(e, payload) : undefined
+                          }
+                        >
+                          <div className={styles.envelopeTop}>
+                            <span className={`${styles.foilTag} ${styles[`rarity_${drop.rarity}`]}`}>
+                              {drop.airdropLabel}
+                            </span>
+                            <span className={styles.envelopeState}>
+                              {drop.claimed ? 'Claimed' : 'New Drop'}
+                            </span>
+                          </div>
+                          <div className={styles.envelopeCenter}>
+                            {src && (
+                              <img
+                                src={src}
+                                alt={drop.label}
+                                className={styles.foilStickerImg}
+                                draggable={false}
+                              />
+                            )}
+                            <div className={styles.envelopeText}>
+                              <div className={styles.envelopeTitle}>{drop.label}</div>
+                              <div className={styles.envelopeDesc}>{drop.description}</div>
+                            </div>
+                          </div>
+                          <div className={styles.envelopeFooter}>
+                            {!drop.claimed ? (
+                              <button
+                                type="button"
+                                className={styles.waxSealBtn}
+                                onClick={() => {
+                                  claimAirdrop(drop.id);
+                                  flashStatus(`Claimed "${drop.label}" airdrop!`);
+                                }}
+                              >
+                                ✦ Claim Airdrop
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className={styles.peelStampBtnVisible}
+                                onClick={() => void handleQuickPlace(payload)}
+                              >
+                                + Place (or Drag)
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    <div className={styles.futureDropNote}>
+                      Future community airdrops &amp; seasonal event stickers arrive sealed right here.
                     </div>
-                    <span className={styles.tileLabel}>{sticker.label}</span>
+                  </div>
+                </>
+              )}
+
+              {activeTab === 'mine' && (
+                <>
+                  <div className={styles.washiHeader}>
+                    <span className={`${styles.washiTape} ${styles.washiMint}`}>
+                      My Vinyl Sheet
+                    </span>
+                    <span className={styles.pageNote}>{customStickers.length} saved</span>
+                  </div>
+                  {customStickers.length === 0 ? (
+                    <div className={styles.emptyPaperNote}>
+                      <div className={styles.emptyHeadline}>Your personal pages are blank!</div>
+                      <p className={styles.emptyCopy}>
+                        Sketch a doodle, stamp an emoji, or punch out a photo with a glossy white die-cut edge.
+                      </p>
+                      <button
+                        type="button"
+                        className={styles.primaryPaperBtn}
+                        onClick={() => setActiveTab('create')}
+                      >
+                        ✎ Open Sticker Maker
+                      </button>
+                    </div>
+                  ) : (
+                    <div className={styles.releaseGrid}>
+                      {myLeftStickers.map((sticker, idx) => {
+                        const payload: DraggingStickerPayload = {
+                          kind: 'custom',
+                          dataUrl: sticker.dataUrl,
+                          label: sticker.label,
+                          previewSrc: sticker.dataUrl,
+                          size: sticker.width || 96,
+                        };
+                        return (
+                          <div
+                            key={sticker.id}
+                            className={styles.peelSlot}
+                            style={{ '--tilt': `${TILT_ANGLES[idx % TILT_ANGLES.length]}deg` } as React.CSSProperties}
+                            onPointerDown={(e) => beginStickerPointerDrag(e, payload)}
+                            onDoubleClick={() => void handleQuickPlace(payload)}
+                            title={`Peel & drag "${sticker.label}" onto your desktop`}
+                          >
+                            <button
+                              type="button"
+                              className={styles.removeCornerBtn}
+                              aria-label={`Remove ${sticker.label} from Sticker Book`}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={() => {
+                                removeCustomSticker(sticker.id);
+                                flashStatus(`Peeled "${sticker.label}" out of Sticker Book.`);
+                              }}
+                            >
+                              ×
+                            </button>
+                            <div className={styles.peelArtwork}>
+                              <img
+                                src={sticker.dataUrl}
+                                alt={sticker.label}
+                                className={styles.vinylImg}
+                                draggable={false}
+                              />
+                            </div>
+                            <span className={styles.handwrittenCaption}>{sticker.label}</span>
+                            <button
+                              type="button"
+                              className={styles.peelStampBtn}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={() => void handleQuickPlace(payload)}
+                            >
+                              + Place
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+
+                </div>
+
+                {/* Bottom Left Page Footer + Prev Page Curl */}
+                <div className={styles.pageFooter}>
+                  {activeTab === 'pack' && packSpread === 1 ? (
                     <button
                       type="button"
-                      className={styles.quickPlaceBtn}
-                      aria-label={`Place ${sticker.label} on desktop`}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={() => void handleQuickPlace(payload)}
+                      className={styles.pageTurnBtn}
+                      onClick={() => triggerTurn('prev', 0)}
                     >
-                      + Place
+                      ◀ Prev Spread
                     </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: ACHIEVEMENTS & AIRDROPS */}
-        {activeTab === 'achievements' && (
-          <div className={styles.sheetInner}>
-            <div className={styles.dropBanner}>
-              <div>
-                <div className={styles.dropBannerTitle}>Achievements &amp; Airdrops</div>
-                <div className={styles.dropBannerSub}>
-                  Unlock foil stickers by building your room — future community airdrops will land right here.
+                  ) : (
+                    <span className={styles.pageFolio}>— {leftPageNum} —</span>
+                  )}
                 </div>
               </div>
-            </div>
 
-            <div className={styles.achievementGrid}>
-              {achievementStatus.map((ach) => {
-                const src = getStickerArtworkUrl(ach.id, accentColor, borderColor) ?? '';
-                const payload: DraggingStickerPayload = {
-                  kind: 'builtin',
-                  stickerId: ach.id,
-                  label: ach.label,
-                  previewSrc: src,
-                  size: 92,
-                };
+              {/* ================= METALLIC SPIRAL RING SPINE ================= */}
+              {spineNode}
 
-                return (
-                  <div
-                    key={ach.id}
-                    className={`${styles.achCard} ${
-                      ach.unlocked
-                        ? styles.achCardUnlocked
-                        : ach.claimable
-                          ? styles.achCardClaimable
-                          : styles.achCardLocked
-                    }`}
-                    onPointerDown={
-                      ach.unlocked ? (e) => beginStickerPointerDrag(e, payload) : undefined
-                    }
-                    onDoubleClick={ach.unlocked ? () => void handleQuickPlace(payload) : undefined}
-                  >
-                    <div className={styles.achTop}>
-                      <span className={`${styles.rarityBadge} ${styles[`rarity_${ach.rarity}`]}`}>
-                        {ach.airdropLabel ?? RARITY_LABELS[ach.rarity]}
-                      </span>
-                      <span className={styles.achProgress}>{ach.progress}</span>
-                    </div>
-
-                    <div className={styles.achBody}>
-                      <div className={styles.achArtWrap}>
-                        {src && (
-                          <img
-                            src={src}
-                            alt={ach.label}
-                            className={`${styles.achImg} ${!ach.unlocked && !ach.claimable ? styles.achImgLocked : ''}`}
-                            draggable={false}
-                          />
-                        )}
-                      </div>
-                      <div className={styles.achMeta}>
-                        <div className={styles.achTitle}>{ach.label}</div>
-                        <div className={styles.achDesc}>{ach.description}</div>
-                      </div>
-                    </div>
-
-                    <div className={styles.achActions}>
-                      {ach.claimable ? (
-                        <button
-                          type="button"
-                          className={styles.claimBtn}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={() => {
-                            claimAirdrop(ach.id);
-                            flashStatus(`Claimed "${ach.label}" airdrop! Drag it onto your desktop.`);
-                          }}
-                        >
-                          ✦ Claim Airdrop
-                        </button>
-                      ) : ach.unlocked ? (
-                        <button
-                          type="button"
-                          className={styles.quickPlaceBtn}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={() => void handleQuickPlace(payload)}
-                        >
-                          + Place (or Drag)
-                        </button>
-                      ) : (
-                        <span className={styles.lockedHint}>{ach.requirement}</span>
-                      )}
-                    </div>
+              {/* ================= RIGHT PAGE ================= */}
+              <div className={`${styles.page} ${styles.rightPage}`}>
+                <div className={styles.pageScroll}>
+              {activeTab === 'pack' && (
+                <>
+                  <div className={styles.washiHeader}>
+                    <span className={`${styles.washiTape} ${styles.washiSky}`}>
+                      {packSpread === 0 ? 'Retro Tech' : 'Cozy & Vibes'}
+                    </span>
+                    <span className={styles.pageNote}>
+                      Spread {packSpread + 1} of 2
+                    </span>
                   </div>
-                );
-              })}
-
-              {extraAirdrops.map((drop) => {
-                const src =
-                  drop.artworkId.startsWith('data:') || drop.artworkId.startsWith('/')
-                    ? drop.artworkId
-                    : getStickerArtworkUrl(drop.artworkId, accentColor, borderColor) ?? '';
-                const isCustomUrl = src.startsWith('data:image/png') || src.startsWith('data:image/webp');
-                const payload: DraggingStickerPayload = isCustomUrl
-                  ? {
-                      kind: 'custom',
-                      dataUrl: src,
-                      label: drop.label,
-                      previewSrc: src,
-                      size: 92,
-                    }
-                  : {
-                      kind: 'builtin',
-                      stickerId: drop.artworkId,
-                      label: drop.label,
-                      previewSrc: src,
-                      size: 92,
-                    };
-
-                return (
-                  <div
-                    key={drop.id}
-                    className={`${styles.achCard} ${
-                      drop.claimed ? styles.achCardUnlocked : styles.achCardClaimable
-                    }`}
-                    onPointerDown={
-                      drop.claimed ? (e) => beginStickerPointerDrag(e, payload) : undefined
-                    }
-                  >
-                    <div className={styles.achTop}>
-                      <span className={`${styles.rarityBadge} ${styles[`rarity_${drop.rarity}`]}`}>
-                        {drop.airdropLabel}
-                      </span>
-                      <span className={styles.achProgress}>
-                        {drop.claimed ? 'Claimed' : 'New Airdrop'}
-                      </span>
-                    </div>
-                    <div className={styles.achBody}>
-                      <div className={styles.achArtWrap}>
-                        {src && <img src={src} alt={drop.label} className={styles.achImg} draggable={false} />}
-                      </div>
-                      <div className={styles.achMeta}>
-                        <div className={styles.achTitle}>{drop.label}</div>
-                        <div className={styles.achDesc}>{drop.description}</div>
-                      </div>
-                    </div>
-                    <div className={styles.achActions}>
-                      {!drop.claimed ? (
-                        <button
-                          type="button"
-                          className={styles.claimBtn}
-                          onClick={() => {
-                            claimAirdrop(drop.id);
-                            flashStatus(`Claimed "${drop.label}" airdrop!`);
-                          }}
-                        >
-                          ✦ Claim Airdrop
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className={styles.quickPlaceBtn}
-                          onClick={() => void handleQuickPlace(payload)}
-                        >
-                          + Place (or Drag)
-                        </button>
-                      )}
-                    </div>
+                  <div className={styles.releaseGrid}>
+                    {(packSpread === 0 ? retroStickers : cozyStickers).map((s, i) =>
+                      renderPeelSticker(s, i + 3)
+                    )}
                   </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
+                </>
+              )}
 
-        {/* TAB 3: MY STICKERS */}
-        {activeTab === 'mine' && (
-          <div className={styles.sheetInner}>
-            {customStickers.length === 0 ? (
-              <div className={styles.emptyMine}>
-                <div className={styles.emptyTitle}>No custom stickers yet</div>
-                <p className={styles.emptySub}>
-                  Draw your own vinyl sticker, stamp emojis, or turn any photo into a die-cut heart, star, or circle cutout.
-                </p>
-                <button
-                  type="button"
-                  className={styles.primaryBtn}
-                  onClick={() => setActiveTab('create')}
-                >
-                  + Create Your First Sticker
-                </button>
-              </div>
-            ) : (
-              <div className={styles.stickerGrid}>
-                {customStickers.map((sticker) => {
-                  const payload: DraggingStickerPayload = {
-                    kind: 'custom',
-                    dataUrl: sticker.dataUrl,
-                    label: sticker.label,
-                    previewSrc: sticker.dataUrl,
-                    size: sticker.width || 96,
-                  };
-                  return (
-                    <div
-                      key={sticker.id}
-                      className={styles.stickerTile}
-                      onPointerDown={(e) => beginStickerPointerDrag(e, payload)}
-                      onDoubleClick={() => void handleQuickPlace(payload)}
-                      title={`Drag "${sticker.label}" onto your desktop`}
+              {activeTab === 'achievements' && (
+                <>
+                  <div className={styles.washiHeader}>
+                    <span className={`${styles.washiTape} ${styles.washiPink}`}>
+                      Achievement Badges
+                    </span>
+                    <span className={styles.pageNote}>
+                      {milestoneBadges.filter((b) => b.unlocked).length}/{milestoneBadges.length} unlocked
+                    </span>
+                  </div>
+                  <div className={styles.badgePageGrid}>
+                    {milestoneBadges.map((ach, idx) => {
+                      const src = getStickerArtworkUrl(ach.id, accentColor, borderColor) ?? '';
+                      const payload: DraggingStickerPayload = {
+                        kind: 'builtin',
+                        stickerId: ach.id,
+                        label: ach.label,
+                        previewSrc: src,
+                        size: 92,
+                      };
+                      return (
+                        <div
+                          key={ach.id}
+                          className={`${styles.badgeSlot} ${
+                            ach.unlocked ? styles.badgeSlotUnlocked : styles.badgeSlotLocked
+                          }`}
+                          style={{ '--tilt': `${TILT_ANGLES[(idx + 2) % TILT_ANGLES.length]}deg` } as React.CSSProperties}
+                          onPointerDown={
+                            ach.unlocked ? (e) => beginStickerPointerDrag(e, payload) : undefined
+                          }
+                          onDoubleClick={
+                            ach.unlocked ? () => void handleQuickPlace(payload) : undefined
+                          }
+                          title={ach.unlocked ? `Drag "${ach.label}" onto desktop` : ach.requirement}
+                        >
+                          <div className={styles.badgeTopRow}>
+                            <span className={`${styles.foilTag} ${styles[`rarity_${ach.rarity}`]}`}>
+                              {RARITY_LABELS[ach.rarity]}
+                            </span>
+                            <span className={styles.badgeProgressText}>{ach.progress}</span>
+                          </div>
+                          <div className={styles.badgeArtBox}>
+                            {src && (
+                              <img
+                                src={src}
+                                alt={ach.label}
+                                className={`${styles.badgeImg} ${!ach.unlocked ? styles.badgeImgLocked : ''}`}
+                                draggable={false}
+                              />
+                            )}
+                          </div>
+                          <div className={styles.badgeName}>{ach.label}</div>
+                          {ach.unlocked ? (
+                            <button
+                              type="button"
+                              className={styles.peelStampBtnVisible}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={() => void handleQuickPlace(payload)}
+                            >
+                              + Place
+                            </button>
+                          ) : (
+                            <span className={styles.badgeReq}>{ach.requirement}</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+
+              {activeTab === 'mine' && (
+                <>
+                  <div className={styles.washiHeader}>
+                    <span className={`${styles.washiTape} ${styles.washiGold}`}>
+                      More Custom Cuts
+                    </span>
+                    <button
+                      type="button"
+                      className={styles.tinyLinkBtn}
+                      onClick={() => setActiveTab('create')}
                     >
-                      <button
-                        type="button"
-                        className={styles.deleteTileBtn}
-                        aria-label={`Remove ${sticker.label} from Sticker Book`}
-                        title="Remove from Sticker Book"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() => {
-                          removeCustomSticker(sticker.id);
-                          flashStatus(`Removed "${sticker.label}" from Sticker Book.`);
-                        }}
-                      >
-                        ×
-                      </button>
-                      <div className={styles.vinylWrap}>
-                        <img
-                          src={sticker.dataUrl}
-                          alt={sticker.label}
-                          className={styles.stickerImg}
-                          draggable={false}
-                        />
+                      + New Sticker
+                    </button>
+                  </div>
+                  {myRightStickers.length === 0 ? (
+                    <div className={styles.emptyPaperNote}>
+                      <div className={styles.emptyCopy}>
+                        {customStickers.length === 0
+                          ? 'Drag your custom stickers right off these pages onto your desktop wallpaper.'
+                          : 'Make another custom sticker to fill up the right page too!'}
                       </div>
-                      <span className={styles.tileLabel}>{sticker.label}</span>
-                      <button
-                        type="button"
-                        className={styles.quickPlaceBtn}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() => void handleQuickPlace(payload)}
-                      >
-                        + Place
-                      </button>
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
+                  ) : (
+                    <div className={styles.releaseGrid}>
+                      {myRightStickers.map((sticker, idx) => {
+                        const payload: DraggingStickerPayload = {
+                          kind: 'custom',
+                          dataUrl: sticker.dataUrl,
+                          label: sticker.label,
+                          previewSrc: sticker.dataUrl,
+                          size: sticker.width || 96,
+                        };
+                        return (
+                          <div
+                            key={sticker.id}
+                            className={styles.peelSlot}
+                            style={{ '--tilt': `${TILT_ANGLES[(idx + 4) % TILT_ANGLES.length]}deg` } as React.CSSProperties}
+                            onPointerDown={(e) => beginStickerPointerDrag(e, payload)}
+                            onDoubleClick={() => void handleQuickPlace(payload)}
+                          >
+                            <button
+                              type="button"
+                              className={styles.removeCornerBtn}
+                              aria-label={`Remove ${sticker.label} from Sticker Book`}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={() => {
+                                removeCustomSticker(sticker.id);
+                                flashStatus(`Peeled "${sticker.label}" out of Sticker Book.`);
+                              }}
+                            >
+                              ×
+                            </button>
+                            <div className={styles.peelArtwork}>
+                              <img
+                                src={sticker.dataUrl}
+                                alt={sticker.label}
+                                className={styles.vinylImg}
+                                draggable={false}
+                              />
+                            </div>
+                            <span className={styles.handwrittenCaption}>{sticker.label}</span>
+                            <button
+                              type="button"
+                              className={styles.peelStampBtn}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={() => void handleQuickPlace(payload)}
+                            >
+                              + Place
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
 
-        {/* TAB 4: CREATE STICKER STUDIO */}
-        {activeTab === 'create' && (
-          <div className={styles.sheetInner}>
-            <StickerCreatorStudio onSaveSticker={handleSaveCreatedSticker} />
-          </div>
-        )}
+                </div>
+
+                {/* Bottom Right Page Footer + Next Page Curl */}
+                <div className={`${styles.pageFooter} ${styles.pageFooterRight}`}>
+                  {activeTab === 'pack' && packSpread === 0 ? (
+                    <button
+                      type="button"
+                      className={styles.pageTurnBtn}
+                      onClick={() => triggerTurn('next', 1)}
+                    >
+                      Next Spread ▶
+                    </button>
+                  ) : (
+                    <span className={styles.pageFolio}>— {rightPageNum} —</span>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
       </div>
 
-      {/* Live Feedback Bar */}
-      <div className={styles.footer} role="status">
+      {/* Subtle leather bottom status strip */}
+      <div className={styles.bottomEdge} role="status">
         <span>
           {statusMessage ??
-            'Tip: Drag any sticker straight out of this window onto your desktop, or click a placed sticker to rotate, flip & resize.'}
+            'Peel & drag any sticker out of the book onto your desktop — click a placed sticker to rotate, flip, or resize.'}
         </span>
       </div>
     </div>
