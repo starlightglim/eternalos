@@ -10,135 +10,278 @@ interface VideoPlayerProps {
   name?: string;
 }
 
-// Available playback speeds
 const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
+function formatTime(seconds: number): string {
+  if (isNaN(seconds) || !isFinite(seconds) || seconds < 0) return '0:00';
+  const hrs = Math.floor(seconds / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  const secs = Math.floor(seconds % 60);
+  if (hrs > 0) {
+    return `${hrs}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  }
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
 /**
- * VideoPlayer - Classic Mac OS-style video player
+ * VideoPlayer - Upgraded EternalOS video viewer
  * Features:
- * - Bordered video display with playback controls
- * - Volume control with mute toggle
- * - Playback speed control
- * - Keyboard shortcuts (space, arrows, m, f)
- * - Error retry functionality
+ * - Pointer-captured drag scrubbing with buffered range & hover time tooltip
+ * - Center play button when paused + brief action HUD feedback
+ * - Skip -10s / +10s, frame step (,/.) when paused, loop toggle, Fit/Fill toggle
+ * - Picture-in-Picture, container fullscreen with auto-hiding controls
+ * - Rich keyboard shortcuts (Space/K, J/L, Arrows, 0-9, M, R, F, ,/.)
  */
 export function VideoPlayer({ itemId, r2Key: propR2Key, name: propName }: VideoPlayerProps) {
-  // Get item from store as fallback (for backwards compatibility)
   const item = useDesktopStore((state) => state.getItem(itemId));
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const scrubberRef = useRef<HTMLDivElement>(null);
+  const speedControlRef = useRef<HTMLDivElement>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [bufferedPercent, setBufferedPercent] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
   const [volume, setVolume] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
+  const [isLooping, setIsLooping] = useState(false);
+  const [fitMode, setFitMode] = useState<'contain' | 'cover'>('contain');
+  const [showRemaining, setShowRemaining] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
+  const [isScrubbing, setIsScrubbing] = useState(false);
+  const [hoverPercent, setHoverPercent] = useState<number | null>(null);
+  const [hudText, setHudText] = useState<string | null>(null);
+  const [videoDims, setVideoDims] = useState<{ w: number; h: number } | null>(null);
 
-  // Prefer prop r2Key, fall back to store item
+  const hudTimerRef = useRef<number | null>(null);
+  const hideControlsTimerRef = useRef<number | null>(null);
+  const scrubbingRef = useRef(false);
+  const wasPlayingBeforeScrubRef = useRef(false);
+
   const r2Key = propR2Key || item?.r2Key;
   const fileName = propName || item?.name || 'Video';
 
-  // Re-render when the file token rotates so the video src stays signed.
   useFileTokenVersion();
-  const videoUrl = r2Key && isApiConfigured
-    ? getFileUrl(r2Key)
-    : null;
+  const videoUrl = r2Key && isApiConfigured ? getFileUrl(r2Key) : null;
 
-  // Format time as MM:SS
-  const formatTime = (seconds: number): string => {
-    if (isNaN(seconds) || !isFinite(seconds)) return '0:00';
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-  };
+  const supportsPiP =
+    typeof document !== 'undefined' &&
+    'pictureInPictureEnabled' in document &&
+    Boolean((document as Document & { pictureInPictureEnabled?: boolean }).pictureInPictureEnabled);
 
-  // Handle play/pause
+  const flashHud = useCallback((text: string) => {
+    setHudText(text);
+    if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
+    hudTimerRef.current = window.setTimeout(() => {
+      setHudText(null);
+    }, 850);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
+      if (hideControlsTimerRef.current) window.clearTimeout(hideControlsTimerRef.current);
+    };
+  }, []);
+
+  const scheduleHideControls = useCallback(() => {
+    if (hideControlsTimerRef.current) window.clearTimeout(hideControlsTimerRef.current);
+    setControlsVisible(true);
+    if (isFullscreen && isPlaying && !isScrubbing && !showSpeedMenu) {
+      hideControlsTimerRef.current = window.setTimeout(() => {
+        setControlsVisible(false);
+      }, 2400);
+    }
+  }, [isFullscreen, isPlaying, isScrubbing, showSpeedMenu]);
+
+  useEffect(() => {
+    if (!isFullscreen || !isPlaying) {
+      if (hideControlsTimerRef.current) window.clearTimeout(hideControlsTimerRef.current);
+      const raf = window.requestAnimationFrame(() => setControlsVisible(true));
+      return () => window.cancelAnimationFrame(raf);
+    }
+    const raf = window.requestAnimationFrame(() => scheduleHideControls());
+    return () => window.cancelAnimationFrame(raf);
+  }, [isFullscreen, isPlaying, scheduleHideControls]);
+
+  // Close speed menu when clicking outside
+  useEffect(() => {
+    if (!showSpeedMenu) return;
+    const onDown = (e: PointerEvent) => {
+      if (speedControlRef.current && !speedControlRef.current.contains(e.target as Node)) {
+        setShowSpeedMenu(false);
+      }
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [showSpeedMenu]);
+
   const togglePlay = useCallback(() => {
-    if (!videoRef.current) return;
-
-    if (isPlaying) {
-      videoRef.current.pause();
-    } else {
-      videoRef.current.play().catch((err) => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused || video.ended) {
+      video.play().catch((err) => {
         console.error('Failed to play video:', err);
         setError('Failed to play video');
       });
-    }
-  }, [isPlaying]);
-
-  // Handle progress bar click
-  const handleProgressClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    if (!videoRef.current || !duration) return;
-
-    const rect = e.currentTarget.getBoundingClientRect();
-    const clickX = e.clientX - rect.left;
-    const percentage = clickX / rect.width;
-    const newTime = percentage * duration;
-
-    videoRef.current.currentTime = newTime;
-    setCurrentTime(newTime);
-  }, [duration]);
-
-  // Toggle fullscreen
-  const toggleFullscreen = useCallback(() => {
-    if (!videoRef.current) return;
-
-    if (document.fullscreenElement) {
-      document.exitFullscreen();
-      setIsFullscreen(false);
     } else {
-      videoRef.current.requestFullscreen().catch((err) => {
+      video.pause();
+    }
+  }, []);
+
+  const seekToRatio = useCallback(
+    (ratio: number) => {
+      const video = videoRef.current;
+      if (!video || !duration) return;
+      const clamped = Math.max(0, Math.min(1, ratio));
+      const nextTime = clamped * duration;
+      video.currentTime = nextTime;
+      setCurrentTime(nextTime);
+    },
+    [duration]
+  );
+
+  const seekBy = useCallback(
+    (seconds: number, label?: string) => {
+      const video = videoRef.current;
+      if (!video || !duration) return;
+      const nextTime = Math.max(0, Math.min(duration, video.currentTime + seconds));
+      video.currentTime = nextTime;
+      setCurrentTime(nextTime);
+      if (label) flashHud(label);
+    },
+    [duration, flashHud]
+  );
+
+  const handleScrubPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!duration || !scrubberRef.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      scrubbingRef.current = true;
+      setIsScrubbing(true);
+      const video = videoRef.current;
+      if (video && !video.paused) {
+        wasPlayingBeforeScrubRef.current = true;
+        video.pause();
+      } else {
+        wasPlayingBeforeScrubRef.current = false;
+      }
+      const rect = scrubberRef.current.getBoundingClientRect();
+      const ratio = (e.clientX - rect.left) / Math.max(1, rect.width);
+      seekToRatio(ratio);
+      setHoverPercent(Math.max(0, Math.min(100, ratio * 100)));
+    },
+    [duration, seekToRatio]
+  );
+
+  const handleScrubPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!scrubberRef.current) return;
+      const rect = scrubberRef.current.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+      setHoverPercent(ratio * 100);
+      if (scrubbingRef.current) {
+        seekToRatio(ratio);
+      }
+    },
+    [seekToRatio]
+  );
+
+  const finishScrub = useCallback(() => {
+    if (!scrubbingRef.current) return;
+    scrubbingRef.current = false;
+    setIsScrubbing(false);
+    if (wasPlayingBeforeScrubRef.current && videoRef.current) {
+      videoRef.current.play().catch(() => {});
+    }
+    wasPlayingBeforeScrubRef.current = false;
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    const target = containerRef.current || videoRef.current;
+    if (!target) return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else {
+      target.requestFullscreen().catch((err) => {
         console.error('Failed to enter fullscreen:', err);
       });
-      setIsFullscreen(true);
     }
   }, []);
 
-  // Toggle mute
+  const togglePiP = useCallback(async () => {
+    const video = videoRef.current;
+    if (!video || !supportsPiP) return;
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else {
+        await video.requestPictureInPicture();
+      }
+    } catch (err) {
+      console.error('PiP failed:', err);
+    }
+  }, [supportsPiP]);
+
   const toggleMute = useCallback(() => {
-    if (!videoRef.current) return;
-    const newMuted = !isMuted;
-    videoRef.current.muted = newMuted;
-    setIsMuted(newMuted);
-  }, [isMuted]);
+    const video = videoRef.current;
+    if (!video) return;
+    const nextMuted = !isMuted;
+    video.muted = nextMuted;
+    setIsMuted(nextMuted);
+    flashHud(nextMuted ? 'Muted' : `Volume ${Math.round(volume * 100)}%`);
+  }, [isMuted, volume, flashHud]);
 
-  // Handle volume change
-  const handleVolumeChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!videoRef.current) return;
-    const newVolume = parseFloat(e.target.value);
-    videoRef.current.volume = newVolume;
-    setVolume(newVolume);
-    if (newVolume > 0 && isMuted) {
-      videoRef.current.muted = false;
-      setIsMuted(false);
-    }
-  }, [isMuted]);
+  const handleVolumeChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const video = videoRef.current;
+      if (!video) return;
+      const newVol = parseFloat(e.target.value);
+      video.volume = newVol;
+      setVolume(newVol);
+      if (newVol > 0 && isMuted) {
+        video.muted = false;
+        setIsMuted(false);
+      } else if (newVol === 0 && !isMuted) {
+        video.muted = true;
+        setIsMuted(true);
+      }
+    },
+    [isMuted]
+  );
 
-  // Handle playback speed change
-  const handleSpeedChange = useCallback((speed: number) => {
-    if (!videoRef.current) return;
-    videoRef.current.playbackRate = speed;
-    setPlaybackSpeed(speed);
-    setShowSpeedMenu(false);
-  }, []);
+  const toggleLoop = useCallback(() => {
+    const video = videoRef.current;
+    const next = !isLooping;
+    if (video) video.loop = next;
+    setIsLooping(next);
+    flashHud(next ? 'Loop On' : 'Loop Off');
+  }, [isLooping, flashHud]);
 
-  // Seek forward/backward
-  const seek = useCallback((seconds: number) => {
-    if (!videoRef.current) return;
-    const newTime = Math.max(0, Math.min(duration, videoRef.current.currentTime + seconds));
-    videoRef.current.currentTime = newTime;
-    setCurrentTime(newTime);
-  }, [duration]);
+  const handleSpeedChange = useCallback(
+    (speed: number) => {
+      if (!videoRef.current) return;
+      videoRef.current.playbackRate = speed;
+      setPlaybackSpeed(speed);
+      setShowSpeedMenu(false);
+      flashHud(`${speed}×`);
+    },
+    [flashHud]
+  );
 
-  // Retry loading video
   const handleRetry = useCallback(() => {
     setError(null);
     setIsLoading(true);
+    setIsBuffering(false);
     if (videoRef.current) {
       videoRef.current.load();
     }
@@ -150,89 +293,169 @@ export function VideoPlayer({ itemId, r2Key: propR2Key, name: propName }: VideoP
     if (!container) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Only handle if this container or video is focused
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+        return;
+      }
       if (!container.contains(document.activeElement) && document.activeElement !== document.body) {
+        return;
+      }
+
+      const key = e.key.toLowerCase();
+      if (key >= '0' && key <= '9' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        const pct = parseInt(key, 10) / 10;
+        seekToRatio(pct);
+        flashHud(`${Math.round(pct * 100)}%`);
         return;
       }
 
       switch (e.key) {
         case ' ':
         case 'k':
+        case 'K':
           e.preventDefault();
           togglePlay();
           break;
         case 'ArrowLeft':
           e.preventDefault();
-          seek(-5);
+          seekBy(-5, '-5s');
           break;
         case 'ArrowRight':
           e.preventDefault();
-          seek(5);
+          seekBy(5, '+5s');
+          break;
+        case 'j':
+        case 'J':
+          e.preventDefault();
+          seekBy(-10, '-10s');
+          break;
+        case 'l':
+        case 'L':
+          e.preventDefault();
+          seekBy(10, '+10s');
+          break;
+        case ',':
+          if (videoRef.current?.paused) {
+            e.preventDefault();
+            seekBy(-1 / 30, '-1 frame');
+          }
+          break;
+        case '.':
+          if (videoRef.current?.paused) {
+            e.preventDefault();
+            seekBy(1 / 30, '+1 frame');
+          }
           break;
         case 'ArrowUp':
           e.preventDefault();
           if (videoRef.current) {
-            const newVol = Math.min(1, volume + 0.1);
-            videoRef.current.volume = newVol;
-            setVolume(newVol);
+            const nextVol = Math.min(1, Math.round((volume + 0.1) * 10) / 10);
+            videoRef.current.volume = nextVol;
+            videoRef.current.muted = false;
+            setVolume(nextVol);
+            setIsMuted(false);
+            flashHud(`Volume ${Math.round(nextVol * 100)}%`);
           }
           break;
         case 'ArrowDown':
           e.preventDefault();
           if (videoRef.current) {
-            const newVol = Math.max(0, volume - 0.1);
-            videoRef.current.volume = newVol;
-            setVolume(newVol);
+            const nextVol = Math.max(0, Math.round((volume - 0.1) * 10) / 10);
+            videoRef.current.volume = nextVol;
+            setVolume(nextVol);
+            setIsMuted(nextVol === 0);
+            flashHud(nextVol === 0 ? 'Muted' : `Volume ${Math.round(nextVol * 100)}%`);
           }
           break;
         case 'm':
+        case 'M':
           e.preventDefault();
           toggleMute();
           break;
+        case 'r':
+        case 'R':
+          e.preventDefault();
+          toggleLoop();
+          break;
         case 'f':
+        case 'F':
           e.preventDefault();
           toggleFullscreen();
+          break;
+        case 'Escape':
+          setShowSpeedMenu(false);
           break;
       }
     };
 
-    // Make container focusable
     container.tabIndex = 0;
     container.addEventListener('keydown', handleKeyDown);
+    return () => container.removeEventListener('keydown', handleKeyDown);
+  }, [togglePlay, seekBy, seekToRatio, volume, toggleMute, toggleLoop, toggleFullscreen, flashHud]);
 
-    return () => {
-      container.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [togglePlay, seek, volume, toggleMute, toggleFullscreen]);
-
-  // Video event handlers
+  // Video element events
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
 
-    const handlePlay = () => setIsPlaying(true);
+    const updateBuffered = () => {
+      if (!video.duration || video.buffered.length === 0) {
+        setBufferedPercent(0);
+        return;
+      }
+      const end = video.buffered.end(video.buffered.length - 1);
+      setBufferedPercent(Math.min(100, (end / video.duration) * 100));
+    };
+
+    const handlePlay = () => {
+      setIsPlaying(true);
+      setIsBuffering(false);
+    };
     const handlePause = () => setIsPlaying(false);
-    const handleTimeUpdate = () => setCurrentTime(video.currentTime);
-    const handleDurationChange = () => setDuration(video.duration);
-    const handleLoadedData = () => setIsLoading(false);
+    const handleTimeUpdate = () => {
+      if (!scrubbingRef.current) setCurrentTime(video.currentTime);
+    };
+    const handleDurationChange = () => setDuration(video.duration || 0);
+    const handleLoadedMetadata = () => {
+      setDuration(video.duration || 0);
+      if (video.videoWidth && video.videoHeight) {
+        setVideoDims({ w: video.videoWidth, h: video.videoHeight });
+      }
+      updateBuffered();
+    };
+    const handleLoadedData = () => {
+      setIsLoading(false);
+      setIsBuffering(false);
+      updateBuffered();
+    };
+    const handleWaiting = () => setIsBuffering(true);
+    const handlePlaying = () => {
+      setIsLoading(false);
+      setIsBuffering(false);
+    };
     const handleError = () => {
       setError('Failed to load video file');
       setIsLoading(false);
+      setIsBuffering(false);
     };
     const handleEnded = () => {
-      setIsPlaying(false);
-      setCurrentTime(0);
-      video.currentTime = 0;
+      if (!video.loop) {
+        setIsPlaying(false);
+      }
     };
     const handleFullscreenChange = () => {
-      setIsFullscreen(!!document.fullscreenElement);
+      setIsFullscreen(Boolean(document.fullscreenElement));
     };
 
     video.addEventListener('play', handlePlay);
     video.addEventListener('pause', handlePause);
     video.addEventListener('timeupdate', handleTimeUpdate);
     video.addEventListener('durationchange', handleDurationChange);
+    video.addEventListener('loadedmetadata', handleLoadedMetadata);
     video.addEventListener('loadeddata', handleLoadedData);
+    video.addEventListener('progress', updateBuffered);
+    video.addEventListener('waiting', handleWaiting);
+    video.addEventListener('playing', handlePlaying);
     video.addEventListener('error', handleError);
     video.addEventListener('ended', handleEnded);
     document.addEventListener('fullscreenchange', handleFullscreenChange);
@@ -242,14 +465,17 @@ export function VideoPlayer({ itemId, r2Key: propR2Key, name: propName }: VideoP
       video.removeEventListener('pause', handlePause);
       video.removeEventListener('timeupdate', handleTimeUpdate);
       video.removeEventListener('durationchange', handleDurationChange);
+      video.removeEventListener('loadedmetadata', handleLoadedMetadata);
       video.removeEventListener('loadeddata', handleLoadedData);
+      video.removeEventListener('progress', updateBuffered);
+      video.removeEventListener('waiting', handleWaiting);
+      video.removeEventListener('playing', handlePlaying);
       video.removeEventListener('error', handleError);
       video.removeEventListener('ended', handleEnded);
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
     };
   }, []);
 
-  // Show error if no r2Key available (item not found in store AND no prop passed)
   if (!r2Key && !item) {
     return (
       <div className={styles.container}>
@@ -267,11 +493,11 @@ export function VideoPlayer({ itemId, r2Key: propR2Key, name: propName }: VideoP
         <div className={styles.demoMode}>
           <div className={styles.demoIcon}>
             <svg width="64" height="64" viewBox="0 0 64 64" fill="none">
-              <rect x="8" y="12" width="48" height="36" fill="#2a2a2a" stroke="#000" strokeWidth="2"/>
-              <rect x="12" y="16" width="40" height="28" fill="#1a1a1a"/>
-              <polygon points="28,24 28,40 40,32" fill="#808080"/>
-              <rect x="6" y="48" width="12" height="8" fill="#808080" stroke="#000" strokeWidth="1"/>
-              <rect x="46" y="48" width="12" height="8" fill="#808080" stroke="#000" strokeWidth="1"/>
+              <rect x="8" y="12" width="48" height="36" fill="#2a2a2a" stroke="#000" strokeWidth="2" />
+              <rect x="12" y="16" width="40" height="28" fill="#1a1a1a" />
+              <polygon points="28,24 28,40 40,32" fill="#808080" />
+              <rect x="6" y="48" width="12" height="8" fill="#808080" stroke="#000" strokeWidth="1" />
+              <rect x="46" y="48" width="12" height="8" fill="#808080" stroke="#000" strokeWidth="1" />
             </svg>
           </div>
           <p className={styles.demoText}>{fileName}</p>
@@ -287,7 +513,7 @@ export function VideoPlayer({ itemId, r2Key: propR2Key, name: propName }: VideoP
         <div className={styles.errorState}>
           <div className={styles.errorIcon}>!</div>
           <p>{error}</p>
-          <button className={styles.retryButton} onClick={handleRetry}>
+          <button type="button" className={styles.retryButton} onClick={handleRetry}>
             Retry
           </button>
         </div>
@@ -295,147 +521,305 @@ export function VideoPlayer({ itemId, r2Key: propR2Key, name: propName }: VideoP
     );
   }
 
-  const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
+  const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const hoverTime = hoverPercent !== null && duration > 0 ? (hoverPercent / 100) * duration : null;
+  const remaining = Math.max(0, duration - currentTime);
 
   return (
-    <div className={styles.container} ref={containerRef}>
-      {/* Video display */}
+    <div
+      className={`${styles.container} ${isFullscreen ? styles.fullscreen : ''}`}
+      ref={containerRef}
+      onPointerMove={isFullscreen ? scheduleHideControls : undefined}
+    >
+      {/* Video stage */}
       <div className={styles.videoWrapper} onDoubleClick={toggleFullscreen}>
         <video
           ref={videoRef}
           src={videoUrl}
+          crossOrigin="anonymous"
           preload="metadata"
-          className={styles.video}
+          playsInline
+          loop={isLooping}
+          className={`${styles.video} ${fitMode === 'cover' ? styles.videoCover : ''}`}
           onClick={togglePlay}
         />
-        {isLoading && (
+
+        {/* Center play button when paused & ready */}
+        {!isPlaying && !isLoading && !isBuffering && (
+          <button
+            type="button"
+            className={styles.centerPlayButton}
+            onClick={togglePlay}
+            aria-label="Play video"
+          >
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <polygon points="7,4 20,12 7,20" />
+            </svg>
+          </button>
+        )}
+
+        {/* Resolution pill on hover when paused */}
+        {videoDims && !isPlaying && !isLoading && (
+          <div className={styles.metaPill}>
+            {videoDims.w}×{videoDims.h}
+          </div>
+        )}
+
+        {/* Brief HUD feedback pill */}
+        {hudText && (
+          <div className={styles.hudPill} role="status" aria-live="polite">
+            {hudText}
+          </div>
+        )}
+
+        {/* Loading / buffering spinner */}
+        {(isLoading || isBuffering) && (
           <div className={styles.loadingOverlay}>
             <div className={styles.loadingSpinner} />
-            <span>Loading...</span>
+            <span>{isLoading ? 'Loading video...' : 'Buffering...'}</span>
           </div>
         )}
       </div>
 
-      {/* Controls */}
-      <div className={styles.controls}>
-        {/* Play/Pause button */}
-        <button
-          className={styles.controlButton}
-          onClick={togglePlay}
-          disabled={isLoading}
-          title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+      {/* Controls dock */}
+      <div
+        className={`${styles.controlsDock} ${isFullscreen && !controlsVisible ? styles.controlsHidden : ''}`}
+        data-no-drag
+      >
+        {/* Interactive Scrubber */}
+        <div
+          ref={scrubberRef}
+          className={`${styles.scrubber} ${isScrubbing ? styles.scrubberActive : ''}`}
+          onPointerDown={handleScrubPointerDown}
+          onPointerMove={handleScrubPointerMove}
+          onPointerUp={finishScrub}
+          onPointerCancel={finishScrub}
+          onPointerLeave={() => {
+            if (!scrubbingRef.current) setHoverPercent(null);
+          }}
+          role="slider"
+          aria-label="Seek video"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(duration)}
+          aria-valuenow={Math.round(currentTime)}
         >
-          {isPlaying ? (
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
-              <rect x="3" y="2" width="4" height="12" />
-              <rect x="9" y="2" width="4" height="12" />
-            </svg>
-          ) : (
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
-              <path d="M4 2L14 8L4 14V2Z" />
-            </svg>
-          )}
-        </button>
-
-        {/* Volume control */}
-        <button
-          className={styles.controlButton}
-          onClick={toggleMute}
-          title={isMuted ? 'Unmute (M)' : 'Mute (M)'}
-        >
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
-            {isMuted || volume === 0 ? (
-              <>
-                <path d="M2 5H5L9 1V15L5 11H2V5Z" />
-                <path d="M12 6L15 9M15 6L12 9" stroke="currentColor" strokeWidth="1.5" fill="none" />
-              </>
-            ) : (
-              <>
-                <path d="M2 5H5L9 1V15L5 11H2V5Z" />
-                <path d="M11 4C12.5 5.5 12.5 10.5 11 12" stroke="currentColor" strokeWidth="1.5" fill="none" />
-                {volume > 0.5 && (
-                  <path d="M13 2C15.5 4.5 15.5 11.5 13 14" stroke="currentColor" strokeWidth="1.5" fill="none" />
-                )}
-              </>
-            )}
-          </svg>
-        </button>
-        <input
-          type="range"
-          min="0"
-          max="1"
-          step="0.05"
-          value={isMuted ? 0 : volume}
-          onChange={handleVolumeChange}
-          className={styles.volumeSlider}
-          title={`Volume: ${Math.round(volume * 100)}%`}
-        />
-
-        {/* Progress bar */}
-        <div className={styles.progressContainer} onClick={handleProgressClick}>
-          <div className={styles.progressTrack}>
+          {hoverTime !== null && hoverPercent !== null && (
             <div
-              className={styles.progressFill}
-              style={{ width: `${progressPercent}%` }}
-            />
-          </div>
-        </div>
-
-        {/* Time display */}
-        <div className={styles.timeDisplay}>
-          <span>{formatTime(currentTime)}</span>
-          <span className={styles.timeSeparator}>/</span>
-          <span>{formatTime(duration)}</span>
-        </div>
-
-        {/* Speed control */}
-        <div className={styles.speedControl}>
-          <button
-            className={styles.controlButton}
-            onClick={() => setShowSpeedMenu(!showSpeedMenu)}
-            title="Playback speed"
-          >
-            <span className={styles.speedLabel}>{playbackSpeed}x</span>
-          </button>
-          {showSpeedMenu && (
-            <div className={styles.speedMenu}>
-              {PLAYBACK_SPEEDS.map((speed) => (
-                <button
-                  key={speed}
-                  className={`${styles.speedOption} ${speed === playbackSpeed ? styles.speedOptionActive : ''}`}
-                  onClick={() => handleSpeedChange(speed)}
-                >
-                  {speed}x
-                </button>
-              ))}
+              className={styles.hoverTooltip}
+              style={{ left: `${Math.max(4, Math.min(96, hoverPercent))}%` }}
+            >
+              {formatTime(hoverTime)}
             </div>
           )}
+          <div className={styles.progressTrack}>
+            <div className={styles.bufferedFill} style={{ width: `${bufferedPercent}%` }} />
+            <div className={styles.progressFill} style={{ width: `${progressPercent}%` }} />
+          </div>
+          <div className={styles.scrubberThumb} style={{ left: `${progressPercent}%` }} />
         </div>
 
-        {/* Fullscreen button */}
-        <button
-          className={styles.controlButton}
-          onClick={toggleFullscreen}
-          title={isFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen (F)'}
-        >
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
-            {isFullscreen ? (
-              <>
-                <path d="M2 6H4V2H8V0H2V6Z" />
-                <path d="M14 6V2H10V0H16V6H14Z" />
-                <path d="M14 10H16V16H10V14H14V10Z" />
-                <path d="M2 10V14H6V16H0V10H2Z" />
-              </>
-            ) : (
-              <>
-                <path d="M0 5V0H5V2H2V5H0Z" />
-                <path d="M16 5H14V2H11V0H16V5Z" />
-                <path d="M16 11V16H11V14H14V11H16Z" />
-                <path d="M0 11H2V14H5V16H0V11Z" />
-              </>
+        {/* Transport & utility buttons */}
+        <div className={styles.controlsRow}>
+          <div className={styles.controlsGroup}>
+            <button
+              type="button"
+              className={`${styles.controlButton} ${styles.playButton}`}
+              onClick={togglePlay}
+              disabled={isLoading}
+              title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+              aria-label={isPlaying ? 'Pause' : 'Play'}
+            >
+              {isPlaying ? (
+                <svg viewBox="0 0 16 16" fill="currentColor">
+                  <rect x="3" y="2" width="3.5" height="12" rx="0.8" />
+                  <rect x="9.5" y="2" width="3.5" height="12" rx="0.8" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 16 16" fill="currentColor">
+                  <polygon points="3.5,2 13.5,8 3.5,14" />
+                </svg>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className={styles.controlButton}
+              onClick={() => seekBy(-10, '-10s')}
+              disabled={isLoading || !duration}
+              title="Back 10s (J)"
+              aria-label="Seek back 10 seconds"
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M5.5 4.5L2.5 7l3 2.5" />
+                <path d="M3 7h6.5a3.5 3.5 0 1 1 0 7H7" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              className={styles.controlButton}
+              onClick={() => seekBy(10, '+10s')}
+              disabled={isLoading || !duration}
+              title="Forward 10s (L)"
+              aria-label="Seek forward 10 seconds"
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M10.5 4.5L13.5 7l-3 2.5" />
+                <path d="M13 7H6.5a3.5 3.5 0 1 0 0 7H9" />
+              </svg>
+            </button>
+
+            <div className={styles.volumeGroup}>
+              <button
+                type="button"
+                className={styles.controlButton}
+                onClick={toggleMute}
+                title={isMuted ? 'Unmute (M)' : 'Mute (M)'}
+                aria-label={isMuted ? 'Unmute' : 'Mute'}
+              >
+                {isMuted || volume === 0 ? (
+                  <svg viewBox="0 0 16 16" fill="currentColor">
+                    <path d="M2 5.5h2.5l3.5-3v11l-3.5-3H2v-5z" />
+                    <path d="M11 5.5l3.5 5M14.5 5.5l-3.5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                  </svg>
+                ) : volume < 0.5 ? (
+                  <svg viewBox="0 0 16 16" fill="currentColor">
+                    <path d="M2 5.5h2.5l3.5-3v11l-3.5-3H2v-5z" />
+                    <path d="M10.5 5.5c1 1 1 4 0 5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 16 16" fill="currentColor">
+                    <path d="M2 5.5h2.5l3.5-3v11l-3.5-3H2v-5z" />
+                    <path d="M10.5 5.5c1 1 1 4 0 5M12.5 3.5c2 2 2 7 0 9" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                  </svg>
+                )}
+              </button>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                value={isMuted ? 0 : volume}
+                onChange={handleVolumeChange}
+                className={styles.volumeSlider}
+                title={`Volume: ${Math.round((isMuted ? 0 : volume) * 100)}%`}
+                aria-label="Volume"
+              />
+            </div>
+
+            <button
+              type="button"
+              className={styles.timeButton}
+              onClick={() => setShowRemaining((v) => !v)}
+              title="Click to toggle remaining time"
+            >
+              <span>{showRemaining ? `-${formatTime(remaining)}` : formatTime(currentTime)}</span>
+              <span className={styles.timeSeparator}>/</span>
+              <span>{formatTime(duration)}</span>
+            </button>
+          </div>
+
+          <div className={styles.controlsGroup}>
+            <button
+              type="button"
+              className={`${styles.controlButton} ${isLooping ? styles.controlButtonActive : ''}`}
+              onClick={toggleLoop}
+              title={isLooping ? 'Loop On (R)' : 'Loop Off (R)'}
+              aria-label="Toggle loop"
+              aria-pressed={isLooping}
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 3l2 2-2 2" />
+                <path d="M2.5 8V6.5A1.5 1.5 0 0 1 4 5h10" />
+                <path d="M4 13l-2-2 2-2" />
+                <path d="M13.5 8v1.5A1.5 1.5 0 0 1 12 11H2" />
+              </svg>
+            </button>
+
+            <div className={styles.speedControl} ref={speedControlRef}>
+              <button
+                type="button"
+                className={`${styles.controlButton} ${styles.speedButton} ${playbackSpeed !== 1 ? styles.controlButtonActive : ''}`}
+                onClick={() => setShowSpeedMenu((s) => !s)}
+                title="Playback Speed"
+                aria-label="Playback speed"
+                aria-expanded={showSpeedMenu}
+              >
+                <span className={styles.speedLabel}>{playbackSpeed}×</span>
+              </button>
+              {showSpeedMenu && (
+                <div className={styles.speedMenu} role="menu">
+                  {PLAYBACK_SPEEDS.map((speed) => (
+                    <button
+                      type="button"
+                      key={speed}
+                      role="menuitemradio"
+                      aria-checked={playbackSpeed === speed}
+                      className={`${styles.speedOption} ${playbackSpeed === speed ? styles.speedOptionActive : ''}`}
+                      onClick={() => handleSpeedChange(speed)}
+                    >
+                      {speed}×
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className={`${styles.controlButton} ${fitMode === 'cover' ? styles.controlButtonActive : ''}`}
+              onClick={() => {
+                const next = fitMode === 'contain' ? 'cover' : 'contain';
+                setFitMode(next);
+                flashHud(next === 'cover' ? 'Fill Frame' : 'Fit Frame');
+              }}
+              title={fitMode === 'contain' ? 'Fill frame' : 'Fit frame'}
+              aria-label={fitMode === 'contain' ? 'Fill frame' : 'Fit frame'}
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="2" y="3.5" width="12" height="9" rx="1" />
+                {fitMode === 'contain' ? (
+                  <path d="M5 6.5h6v3H5z" fill="currentColor" stroke="none" />
+                ) : (
+                  <path d="M3.5 5h9v6h-9z" fill="currentColor" stroke="none" />
+                )}
+              </svg>
+            </button>
+
+            {supportsPiP && (
+              <button
+                type="button"
+                className={styles.controlButton}
+                onClick={togglePiP}
+                title="Picture-in-Picture"
+                aria-label="Picture in Picture"
+              >
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="1.5" y="2.5" width="13" height="11" rx="1.2" />
+                  <rect x="8" y="7.5" width="5" height="4.2" rx="0.6" fill="currentColor" />
+                </svg>
+              </button>
             )}
-          </svg>
-        </button>
+
+            <button
+              type="button"
+              className={styles.controlButton}
+              onClick={toggleFullscreen}
+              title={isFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen (F)'}
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+            >
+              {isFullscreen ? (
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                  <path d="M6 2.5v3.5H2.5M10 2.5v3.5h3.5M6 13.5V10H2.5M10 13.5V10h3.5" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                  <path d="M2.5 6V2.5H6M13.5 6V2.5H10M2.5 10v3.5H6M13.5 10v3.5H10" />
+                </svg>
+              )}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

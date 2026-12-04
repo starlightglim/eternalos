@@ -188,6 +188,8 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
 
   // Drag state
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragTrashScale, setDragTrashScale] = useState(1);
+  const dragTrashScaleRef = useRef(1);
   const dragStartPos = useRef<{ x: number; y: number } | null>(null);
   const dragItemStartGridPos = useRef<{ x: number; y: number } | null>(null);
   const dragPointerOffset = useRef<{ x: number; y: number } | null>(null);
@@ -216,6 +218,7 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
   // Trash state
   const [trashSelected, setTrashSelected] = useState(false);
   const [isDropTarget, setIsDropTarget] = useState(false);
+  const [trashEatTrigger, setTrashEatTrigger] = useState(0);
   const trashedItemCount = useMemo(() => countTrashed(items), [items]);
 
   // File drag-drop state
@@ -425,6 +428,7 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
             event.detail.clientY <= trashRect.bottom;
           if (isOverTrash) {
             storeMovToTrash([currentFolderDragItem.itemId]);
+            setTrashEatTrigger((n) => n + 1);
             setFolderDragItem(null);
             setIsDesktopDropTarget(false);
             setIsDropTarget(false);
@@ -778,6 +782,14 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
     }
   }, []);
 
+  const updateDragTrashScale = useCallback((nextScale: number) => {
+    const rounded = Math.round(nextScale * 100) / 100;
+    if (Math.abs(dragTrashScaleRef.current - rounded) >= 0.015 || (rounded === 1 && dragTrashScaleRef.current !== 1)) {
+      dragTrashScaleRef.current = rounded;
+      setDragTrashScale(rounded);
+    }
+  }, []);
+
   const updateFolderDropTarget = useCallback((nextValue: string | null) => {
     if (folderDropTargetIdRef.current !== nextValue) {
       folderDropTargetIdRef.current = nextValue;
@@ -891,17 +903,25 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
           hasDragged.current = true;
         }
 
-        // Check if over trash
+        // Check if over cat's mouth (tight 32px radius) & shrink dragged icon(s) smoothly toward the mouth
         const trashRect = trashRectRef.current;
         if (trashRect) {
-          const isOverTrash =
-            clientX >= trashRect.left &&
-            clientX <= trashRect.right &&
-            clientY >= trashRect.top &&
-            clientY <= trashRect.bottom;
-          updateTrashDropTarget(isOverTrash);
+          const mouthX = trashRect.left + trashRect.width * 0.51;
+          const mouthY = trashRect.top + trashRect.height * 0.55;
+          const dist = Math.hypot(clientX - mouthX, clientY - mouthY);
+          updateTrashDropTarget(dist <= 32);
+
+          const SHRINK_START = 180;
+          const MOUTH_RADIUS = 24;
+          if (dist >= SHRINK_START) {
+            updateDragTrashScale(1);
+          } else {
+            const t = Math.max(0, Math.min(1, (dist - MOUTH_RADIUS) / (SHRINK_START - MOUTH_RADIUS)));
+            updateDragTrashScale(0.1 + 0.9 * t * t * t);
+          }
         } else {
           updateTrashDropTarget(false);
+          updateDragTrashScale(1);
         }
 
         // Check if over a folder icon (for drag-to-folder)
@@ -944,7 +964,7 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
         rafId.current = null;
       });
     },
-    [draggingId, updateFolderDropTarget, updateFolderWindowDropTarget, updateTrashDropTarget]
+    [draggingId, updateDragTrashScale, updateFolderDropTarget, updateFolderWindowDropTarget, updateTrashDropTarget]
   );
 
   // Helper to reset all drag state
@@ -957,6 +977,7 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
     isDraggingRef.current = false;
     setDraggingId(null);
     updateTrashDropTarget(false);
+    updateDragTrashScale(1);
     updateFolderDropTarget(null);
     updateFolderWindowDropTarget(null);
     dragStartPos.current = null;
@@ -968,7 +989,7 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
     trashRectRef.current = null;
     folderHitTargetsRef.current = [];
     hasDragged.current = false;
-  }, [updateFolderDropTarget, updateFolderWindowDropTarget, updateTrashDropTarget]);
+  }, [updateDragTrashScale, updateFolderDropTarget, updateFolderWindowDropTarget, updateTrashDropTarget]);
 
   // Drag end
   const handleDragEnd = useCallback(
@@ -990,18 +1011,17 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
         ? Array.from(draggedItemsStartPos.current!.keys())
         : [draggingId];
 
-      // Check if dropped on trash
+      // Check if dropped right on the cat's mouth (tight 32px radius)
       const trashRect = document.querySelector('[data-trash]')?.getBoundingClientRect();
       if (trashRect) {
-        const isOverTrash =
-          e.clientX >= trashRect.left &&
-          e.clientX <= trashRect.right &&
-          e.clientY >= trashRect.top &&
-          e.clientY <= trashRect.bottom;
+        const mouthX = trashRect.left + trashRect.width * 0.51;
+        const mouthY = trashRect.top + trashRect.height * 0.55;
+        const isOverTrash = Math.hypot(e.clientX - mouthX, e.clientY - mouthY) <= 32;
 
         if (isOverTrash && hasDragged.current) {
           // Move all dragged items to trash
           moveToTrash(draggedItemIds);
+          setTrashEatTrigger((n) => n + 1);
           resetDragState();
           return;
         }
@@ -1938,25 +1958,32 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
               onDragMove={dragMoveHandler}
               onDragEnd={dragEndHandler}
               isDragging={draggingId === item.id}
+              dragScale={
+                draggingId !== null &&
+                (draggingId === item.id || (selectedIds.has(item.id) && selectedIds.has(draggingId)))
+                  ? dragTrashScale
+                  : 1
+              }
               isDropTarget={item.type === 'folder' && folderDropTargetId === item.id}
               isCut={cutItemIds.has(item.id)}
             />
           ))}
         </div>
 
-      {/* Trash Icon - hidden in visitor mode */}
+      {/* Trash Cat Mascot - hidden in visitor mode */}
       {!isVisitorMode && (
-        <div ref={trashRef} data-trash>
-          <Trash
-            isFull={trashedItemCount > 0}
-            isSelected={trashSelected}
-            isDropTarget={isDropTarget}
-            onSelect={handleTrashSelect}
-            onDoubleClick={handleTrashDoubleClick}
-            onDragOver={handleTrashDragOver}
-            onDrop={handleTrashDrop}
-          />
-        </div>
+        <Trash
+          ref={trashRef}
+          isFull={trashedItemCount > 0}
+          itemCount={trashedItemCount}
+          eatTrigger={trashEatTrigger}
+          isSelected={trashSelected}
+          isDropTarget={isDropTarget}
+          onSelect={handleTrashSelect}
+          onDoubleClick={handleTrashDoubleClick}
+          onDragOver={handleTrashDragOver}
+          onDrop={handleTrashDrop}
+        />
       )}
 
       {/* Sticker Layer - rendered between icons and windows */}

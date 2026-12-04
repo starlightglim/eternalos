@@ -25,6 +25,7 @@ interface DesktopIconProps {
   onDragMove?: (e: React.PointerEvent) => void;
   onDragEnd?: (e: React.PointerEvent) => void;
   isDragging: boolean;
+  dragScale?: number;
   isDropTarget?: boolean;
   isCut?: boolean; // Item is cut and pending paste (shows faded)
   /** Render as a listbox option (parent is a role="listbox"). */
@@ -50,6 +51,7 @@ function DesktopIconInner({
   onDragMove,
   onDragEnd,
   isDragging,
+  dragScale = 1,
   isDropTarget,
   isCut,
   listboxOption = false,
@@ -239,6 +241,13 @@ function DesktopIconInner({
         width: gridCellSize,
         minHeight: gridCellSize,
         touchAction: 'none', // Prevent browser handling of touch gestures during drag
+        ...(dragScale < 1
+          ? {
+              transform: `scale(${dragScale})`,
+              transformOrigin: 'center center',
+              transition: 'transform 60ms linear',
+            }
+          : undefined),
       }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -326,6 +335,14 @@ function DesktopIconInner({
         className={`${styles.iconLabel} iconLabel ${isSelected ? styles.labelSelected : ''}`}
         eos-part="label"
         data-selected={isSelected ? 'true' : undefined}
+        style={
+          dragScale < 0.75
+            ? {
+                opacity: Math.max(0, (dragScale - 0.35) / 0.4),
+                transition: 'opacity 60ms linear',
+              }
+            : undefined
+        }
       >
         <span>{item.name}</span>
       </div>

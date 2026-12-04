@@ -1,48 +1,56 @@
-/* Trash Icon Styles */
-/* Fixed position bottom-right corner — matches DesktopIcon styling */
+/* Interactive Desktop Cat Mascot (replaces Trash) */
 
-.trash {
+.mascotTrash {
   position: fixed;
-  bottom: 20px;
-  right: 20px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 4px 6px;
-  cursor: default;
+  padding: 2px 4px;
+  pointer-events: none;
   user-select: none;
-  z-index: 2;
+  -webkit-user-select: none;
+  touch-action: none;
+  z-index: 4;
 }
 
-.iconImage {
-  width: var(--icon-size, 40px);
-  height: var(--icon-size, 40px);
-  padding: 3px;
-  box-sizing: content-box;
+.mascotTrash.dragging {
+  cursor: grabbing;
+  pointer-events: auto;
+  z-index: 9999;
+}
+
+.catStage {
+  position: relative;
+  width: 124px;
+  height: 118px;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 2px;
-  border-radius: 8px;
-  transition: transform 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+  border-radius: 18px;
+  pointer-events: none;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
 }
 
-.iconImage > svg {
-  width: 100%;
-  height: 100%;
+.catSvg {
+  width: 124px;
+  height: 118px;
+  overflow: visible;
   display: block;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.16));
-  transition: transform 0.14s ease, filter 0.14s ease;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.2));
 }
 
-.trash:hover .iconImage > svg {
-  transform: translateY(-1px);
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.22));
+.partRoot {
+  pointer-events: none;
 }
 
-/* Selected trash icon - subtle whisper-light tile backing */
-.selected .iconImage {
-  background-color: color-mix(in srgb, var(--desktop-text-color, var(--text, #ffffff)) 12%, transparent);
+.catHitbox {
+  pointer-events: all;
+  cursor: grab;
+}
+
+.dragging .catHitbox {
+  cursor: grabbing;
 }
 
 .iconLabel {
@@ -53,6 +61,8 @@
   color: var(--desktop-text-color, var(--text, var(--black)));
   text-shadow: var(--eos-icon-label-shadow, 0 1px 2px rgba(0, 0, 0, 0.2));
   padding: 1px 0;
+  margin-top: -2px;
+  pointer-events: none;
 }
 
 .iconLabel > span {
@@ -63,20 +73,268 @@
   transition: background-color 0.12s ease, color 0.12s ease;
 }
 
-/* Selected label - tight text-hugging pill */
 .labelSelected > span {
   background-color: var(--accent, var(--selection));
   color: var(--selection-text, #ffffff);
   text-shadow: none;
 }
 
-/* Drop target highlight when dragging item over */
-.dropTarget .iconImage {
-  box-shadow: inset 0 0 0 1.5px var(--eos-icon-tint, var(--accent, var(--selection)));
-  background-color: color-mix(in srgb, var(--eos-icon-tint, var(--accent, var(--selection))) 14%, transparent);
+.mascotTrash:hover .iconLabel:not(.labelSelected) > span {
+  background-color: color-mix(in srgb, var(--desktop-text-color, var(--text, #ffffff)) 10%, transparent);
 }
 
-/* Hover state */
-.trash:hover .iconLabel:not(.labelSelected) > span {
-  background-color: color-mix(in srgb, var(--desktop-text-color, var(--text, #ffffff)) 10%, transparent);
+/* Vector stroke / fill helpers */
+.st {
+  fill: none;
+  stroke: #231f20;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.stM {
+  fill: none;
+  stroke: #231f20;
+  stroke-width: 2;
+  stroke-linecap: butt;
+  stroke-linejoin: miter;
+}
+.chk {
+  fill: #ffcdda;
+}
+.ear {
+  fill: #ff8ba1;
+}
+.nf {
+  fill: none;
+}
+
+/* Particles layer */
+.particles {
+  position: absolute;
+  inset: -24px -18px 0 -18px;
+  pointer-events: none;
+  overflow: visible;
+}
+
+@keyframes floatUp {
+  0% {
+    opacity: 0;
+    transform: translate(0, 4px) scale(0.6);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(var(--dx, 0px), -4px) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx2, 0px), -28px) scale(0.85);
+  }
+}
+
+.particle {
+  position: absolute;
+  pointer-events: none;
+  font-size: 12px;
+  line-height: 1;
+  animation: floatUp 0.95s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+/* Squish / landing reactions */
+@keyframes petSquish {
+  0% { transform: scale(1, 1); }
+  30% { transform: scale(1.12, 0.86); }
+  65% { transform: scale(0.95, 1.06); }
+  100% { transform: scale(1, 1); }
+}
+.petSquish {
+  transform-origin: 100px 172px;
+  animation: petSquish 360ms cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+
+@keyframes landThud {
+  0% { transform: scale(1.16, 0.8); }
+  45% { transform: scale(0.94, 1.08); }
+  75% { transform: scale(1.03, 0.97); }
+  100% { transform: scale(1, 1); }
+}
+.landThud {
+  transform-origin: 100px 172px;
+  animation: landThud 380ms cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+
+/* === POSE ANIMATIONS === */
+@keyframes happyBody {
+  0%, 100% { transform: scale(1, 1) translateY(0px); }
+  50% { transform: scale(1.022, 0.978) translateY(1.2px); }
+}
+@keyframes happyHead {
+  0%, 100% { transform: rotate(-2deg) translateY(0px); }
+  50% { transform: rotate(2.5deg) translateY(1.5px); }
+}
+@keyframes happyTail {
+  0%, 100% { transform: rotate(-9deg); }
+  50% { transform: rotate(12deg); }
+}
+@keyframes bellJingle {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: rotate(3deg); }
+}
+
+@keyframes zenBody {
+  0%, 100% { transform: scale(1, 1) translateY(0px); }
+  50% { transform: scale(1.03, 0.965) translateY(2px); }
+}
+@keyframes zenHead {
+  0%, 100% { transform: rotate(-1.5deg) translateY(0px); }
+  50% { transform: rotate(1.5deg) translateY(2.2px); }
+}
+@keyframes zenTail {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(7deg); }
+}
+
+@keyframes excitedBody {
+  0%, 100% { transform: scale(1.05, 0.94) translateY(2px); }
+  35% { transform: scale(0.96, 1.06) translateY(-11px); }
+  55% { transform: scale(0.98, 1.03) translateY(-9px); }
+  80% { transform: scale(1.06, 0.92) translateY(2px); }
+}
+@keyframes excitedHead {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+@keyframes excitedTail {
+  0%, 100% { transform: rotate(-16deg); }
+  50% { transform: rotate(18deg); }
+}
+
+@keyframes loafBody {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(1.03, 0.965); }
+}
+@keyframes loafHead {
+  0%, 100% { transform: rotate(-1.2deg) translateY(0px); }
+  50% { transform: rotate(1.8deg) translateY(1.2px); }
+}
+@keyframes loafTail {
+  0%, 100% { transform: rotate(-5deg); }
+  35% { transform: rotate(13deg); }
+  65% { transform: rotate(3deg); }
+}
+
+@keyframes fallingBody {
+  0%, 100% { transform: translate(-1.2px, 0px) rotate(-3deg); }
+  50% { transform: translate(1.2px, -1.5px) rotate(3deg); }
+}
+@keyframes fallingTail {
+  0%, 100% { transform: rotate(-14deg); }
+  50% { transform: rotate(14deg); }
+}
+@keyframes fallingFx {
+  0%, 100% { transform: scale(0.9); }
+  50% { transform: scale(1.22); }
+}
+
+@keyframes grabbedHead {
+  0%, 100% { transform: rotate(-1.2deg); }
+  50% { transform: rotate(1.2deg); }
+}
+@keyframes grabbedBodyIdle {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: rotate(3deg); }
+}
+@keyframes grabbedTail {
+  0%, 100% { transform: rotate(-17deg); }
+  50% { transform: rotate(16deg); }
+}
+@keyframes grabbedFx {
+  0%, 100% { transform: translate(0px, 0px) scale(1); }
+  50% { transform: translate(2px, -2.5px) scale(1.12); }
+}
+
+@keyframes vibeBody {
+  0%, 100% { transform: scale(1, 1) translateY(0px); }
+  25% { transform: scale(1.045, 0.955) translateY(2.5px); }
+  50% { transform: scale(0.99, 1.015) translateY(-1.5px); }
+  75% { transform: scale(1.045, 0.955) translateY(2.5px); }
+}
+@keyframes vibeHead {
+  0% { transform: rotate(-5.5deg) translateY(0px); }
+  22% { transform: rotate(-3.5deg) translateY(4.5px); }
+  46% { transform: rotate(5.5deg) translateY(-1px); }
+  72% { transform: rotate(3.5deg) translateY(4.5px); }
+  100% { transform: rotate(-5.5deg) translateY(0px); }
+}
+@keyframes vibeTail {
+  0%, 100% { transform: rotate(-14deg); }
+  50% { transform: rotate(15deg); }
+}
+@keyframes vibePhonesPulse {
+  0%, 100% { transform: scale(1); }
+  25%, 75% { transform: scale(1.035); }
+}
+
+@keyframes eatOpenHead {
+  0%, 100% { transform: rotate(-2deg) translateY(-2px) scale(1.02); }
+  50% { transform: rotate(2deg) translateY(-4px) scale(1.04); }
+}
+@keyframes eatOpenMouth {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(1.08, 1.12); }
+}
+@keyframes chompHead {
+  0%, 100% { transform: rotate(-1.5deg) translateY(1.5px) scale(1.03, 0.97); }
+  50% { transform: rotate(1.5deg) translateY(-1px) scale(0.99, 1.01); }
+}
+@keyframes chompMouth {
+  0%, 100% { transform: translateY(1.8px) scale(1.08, 0.82); }
+  50% { transform: translateY(-0.5px) scale(0.96, 1.12); }
+}
+
+.modeStanding .partRoot { transform-origin: 100px 172px; animation: happyBody 2.6s ease-in-out infinite; }
+.modeStanding .partHead { animation: happyHead 3.2s ease-in-out infinite; }
+.modeStanding .partTail { animation: happyTail 1.4s ease-in-out infinite; }
+.modeStanding .partCollar { animation: bellJingle 2.6s ease-in-out infinite; }
+
+.modeCalm .partRoot { transform-origin: 100px 172px; animation: zenBody 3.8s ease-in-out infinite; }
+.modeCalm .partHead { animation: zenHead 4.2s ease-in-out infinite; }
+.modeCalm .partTail { animation: zenTail 3.4s ease-in-out infinite; }
+
+.modeExcited .partRoot { transform-origin: 100px 172px; animation: excitedBody 0.72s ease-in-out infinite; }
+.modeExcited .partHead { animation: excitedHead 0.72s ease-in-out infinite; }
+.modeExcited .partTail { animation: excitedTail 0.36s ease-in-out infinite; }
+
+.modeLoaf .partRoot { transform-origin: 100px 172px; animation: loafBody 3.1s ease-in-out infinite; }
+.modeLoaf .partHead { animation: loafHead 3.6s ease-in-out infinite; }
+.modeLoaf .partTail { animation: loafTail 2.2s ease-in-out infinite; }
+
+.modeFalling .partRoot { transform-origin: 100px 120px; animation: fallingBody 0.2s ease-in-out infinite; }
+.modeFalling .partTail { animation: fallingTail 0.35s ease-in-out infinite; }
+.modeFalling .partFx { animation: fallingFx 0.55s ease-in-out infinite; }
+
+.modeGrabbed .partHead { animation: grabbedHead 1.0s ease-in-out infinite; }
+.modeGrabbed .partDangleBody { animation: grabbedBodyIdle 0.95s ease-in-out infinite; }
+.modeGrabbed .partTail { animation: grabbedTail 0.26s ease-in-out infinite; }
+.modeGrabbed .partFx { animation: grabbedFx 0.28s ease-in-out infinite; }
+
+.modeVibing .partRoot { transform-origin: 100px 172px; animation: vibeBody var(--cat-two-beat, 1.04s) ease-in-out infinite; }
+.modeVibing .partHead { animation: vibeHead var(--cat-two-beat, 1.04s) cubic-bezier(0.35, 0, 0.25, 1) infinite; }
+.modeVibing .partTail { animation: vibeTail var(--cat-two-beat, 1.04s) ease-in-out infinite; }
+.modeVibing .partPhones { transform-origin: 102.4px 80px; animation: vibePhonesPulse var(--cat-two-beat, 1.04s) ease-in-out infinite; }
+
+.modeEatOpen .partRoot { transform-origin: 100px 172px; animation: happyBody 0.8s ease-in-out infinite; }
+.modeEatOpen .partHead { animation: eatOpenHead 0.55s ease-in-out infinite; }
+.modeEatOpen .partTail { animation: excitedTail 0.45s ease-in-out infinite; }
+.modeEatOpen .openMouth { transform-origin: 102.4px 109px; animation: eatOpenMouth 0.55s ease-in-out infinite; }
+
+.modeEatChomp .partRoot { transform-origin: 100px 172px; animation: happyBody 0.42s ease-in-out infinite; }
+.modeEatChomp .partHead { animation: chompHead 0.32s ease-in-out infinite; }
+.modeEatChomp .partTail { animation: excitedTail 0.42s ease-in-out infinite; }
+.modeEatChomp .partMouth { transform-origin: 102.4px 108px; animation: chompMouth 0.32s ease-in-out infinite; }
+
+.eyesBlink {
+  transition: transform 75ms ease-in-out;
+}
+.blinking {
+  transform: scaleY(0.08);
 }

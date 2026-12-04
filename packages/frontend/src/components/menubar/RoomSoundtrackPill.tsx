@@ -8,6 +8,7 @@ import { useAppearanceStore } from '../../stores/appearanceStore';
 import { useDesktopStore } from '../../stores/desktopStore';
 import { getFileUrl } from '../../services/api';
 import { useFileTokenVersion } from '../../hooks/useFileToken';
+import { setExternalAudioPlaying } from '../../utils/audioActivity';
 import type { DesktopItem } from '../../types';
 
 interface RoomSoundtrackPillProps {
@@ -38,12 +39,18 @@ function ActiveSoundtrackButton({ name, r2Key }: { name: string; r2Key: string }
   const cleanName = name.replace(/\.[^.]+$/, '');
 
   useEffect(() => {
+    setExternalAudioPlaying('room-soundtrack', playing, audioRef.current);
+    return () => setExternalAudioPlaying('room-soundtrack', false);
+  }, [playing]);
+
+  useEffect(() => {
     const el = audioRef.current;
     return () => {
       if (el) {
         el.pause();
         el.src = '';
       }
+      setExternalAudioPlaying('room-soundtrack', false);
     };
   }, []);
 
@@ -55,7 +62,9 @@ function ActiveSoundtrackButton({ name, r2Key }: { name: string; r2Key: string }
 
   const togglePlay = () => {
     if (!audioRef.current) {
-      const audio = new Audio(trackUrl);
+      const audio = new Audio();
+      audio.crossOrigin = 'anonymous';
+      audio.src = trackUrl;
       audio.loop = true;
       audio.volume = 0.55;
       audio.onended = () => setPlaying(false);

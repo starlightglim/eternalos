@@ -265,7 +265,7 @@ export function AudioPlayer({ itemId, r2Key: propR2Key, name: propName }: AudioP
 
   return (
     <div className={styles.container} ref={containerRef} tabIndex={0}>
-      <audio ref={audioRef} src={audioUrl} preload="metadata" />
+      <audio ref={audioRef} src={audioUrl} crossOrigin="anonymous" preload="metadata" />
 
       {/* QuickTime-style player */}
       <div className={styles.player}>

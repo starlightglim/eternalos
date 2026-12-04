@@ -1,13 +1,19 @@
-/* VideoPlayer - Classic Mac OS-style video player */
+/* VideoPlayer - EternalOS video viewer */
 
 .container {
   width: 100%;
   height: 100%;
-  background-color: #000;
+  background-color: #090a0d;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  outline: none; /* Remove focus outline, handled by window */
+  outline: none;
+  position: relative;
+  user-select: none;
+}
+
+.fullscreen {
+  background-color: #000;
 }
 
 /* Video display area */
@@ -17,8 +23,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: #000;
+  background: radial-gradient(circle at center, #14161c 0%, #07080a 100%);
   min-height: 0;
+  overflow: hidden;
 }
 
 .video {
@@ -26,32 +33,116 @@
   height: 100%;
   object-fit: contain;
   cursor: pointer;
+  display: block;
+}
+
+.videoCover {
+  object-fit: cover;
+}
+
+/* Center play overlay when paused */
+.centerPlayButton {
+  position: absolute;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  background: rgba(12, 14, 18, 0.62);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  transition: transform 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.centerPlayButton svg {
+  width: 22px;
+  height: 22px;
+  margin-left: 2px;
+}
+
+.centerPlayButton:hover {
+  transform: scale(1.08);
+  background: color-mix(in srgb, var(--accent, #2563eb) 78%, rgba(12, 14, 18, 0.6));
+  border-color: rgba(255, 255, 255, 0.8);
+}
+
+.centerPlayButton:active {
+  transform: scale(0.96);
+}
+
+/* Resolution badge when paused */
+.metaPill {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(10, 12, 16, 0.64);
+  backdrop-filter: blur(6px);
+  color: rgba(255, 255, 255, 0.82);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+
+/* Action HUD feedback */
+.hudPill {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(12, 14, 18, 0.78);
+  backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-family: var(--font-geneva);
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  animation: hudFade 0.14s ease-out;
+}
+
+@keyframes hudFade {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -4px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
 }
 
 .loadingOverlay {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: rgba(0, 0, 0, 0.7);
-  color: var(--white);
+  background: rgba(0, 0, 0, 0.55);
+  color: var(--white, #ffffff);
   font-family: var(--font-geneva);
   font-size: 11px;
+  pointer-events: none;
 }
 
 .loadingSpinner {
   width: 24px;
   height: 24px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: var(--white);
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  border-top-color: #ffffff;
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: spin 0.75s linear infinite;
 }
 
 @keyframes spin {
@@ -60,126 +151,245 @@
   }
 }
 
-/* Controls bar */
-.controls {
+/* Controls dock */
+.controlsDock {
   display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 6px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 8px 6px;
   background: var(--surface-chrome, var(--platinum));
   color: var(--window-text-color, var(--text));
   border-top: 1px solid color-mix(in srgb, var(--control-border, var(--border)) 55%, transparent);
+  transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
-/* Generic control button */
+.fullscreen .controlsDock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--surface-chrome, #1c1e24) 86%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.controlsHidden {
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+}
+
+/* Interactive scrubber */
+.scrubber {
+  position: relative;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.progressTrack {
+  width: 100%;
+  height: 5px;
+  background: color-mix(in srgb, var(--control-border, var(--border)) 28%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--control-border, var(--border)) 55%, transparent);
+  border-radius: 999px;
+  position: relative;
+  overflow: hidden;
+  transition: height 0.12s ease;
+}
+
+.scrubber:hover .progressTrack,
+.scrubberActive .progressTrack {
+  height: 7px;
+}
+
+.bufferedFill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--window-text-color, var(--text)) 20%, transparent);
+  pointer-events: none;
+}
+
+.progressFill {
+  position: relative;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent, #2563eb) 85%, white),
+    var(--accent, #2563eb)
+  );
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.scrubberThumb {
+  position: absolute;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--white, #ffffff);
+  border: 2px solid var(--accent, #2563eb);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transform: translate(-50%, -50%) scale(0);
+  transition: transform 0.12s ease;
+  pointer-events: none;
+}
+
+.scrubber:hover .scrubberThumb,
+.scrubberActive .scrubberThumb {
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.hoverTooltip {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(12, 14, 18, 0.86);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  z-index: 20;
+}
+
+/* Controls row */
+.controlsRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.controlsGroup {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
 .controlButton {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
   background: var(--control-bg, var(--surface));
   color: var(--control-text, var(--window-text-color, var(--text)));
-  border: 1px solid color-mix(in srgb, var(--control-border, var(--border)) 65%, transparent);
-  border-radius: var(--control-border-radius, 3px);
+  border: 1px solid color-mix(in srgb, var(--control-border, var(--border)) 60%, transparent);
+  border-radius: var(--control-border-radius, 4px);
   cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
-.controlButton:hover {
-  background: color-mix(in srgb, var(--accent) 12%, var(--control-bg));
+.playButton {
+  width: 26px;
 }
 
-.controlButton:active {
+.speedButton {
+  width: auto;
+  min-width: 30px;
+  padding: 0 5px;
+}
+
+.controlButton:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent, #2563eb) 14%, var(--control-bg, var(--surface)));
+  border-color: color-mix(in srgb, var(--accent, #2563eb) 45%, var(--control-border, var(--border)));
+}
+
+.controlButton:active:not(:disabled) {
   box-shadow:
     inset 1px 1px 0 var(--shadow),
     inset -1px -1px 0 var(--white);
 }
 
+.controlButtonActive {
+  background: color-mix(in srgb, var(--accent, #2563eb) 18%, var(--control-bg, var(--surface)));
+  border-color: var(--accent, #2563eb);
+  color: var(--accent, #2563eb);
+}
+
 .controlButton:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
 }
 
 .controlButton svg {
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
 }
 
-/* Volume slider */
+/* Volume cluster */
+.volumeGroup {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .volumeSlider {
-  width: 50px;
-  height: 8px;
+  width: 54px;
+  height: 5px;
   -webkit-appearance: none;
   appearance: none;
-  background: var(--surface);
-  border: 1px solid var(--control-border);
-  border-radius: 1px;
+  background: color-mix(in srgb, var(--control-border, var(--border)) 30%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--control-border, var(--border)) 55%, transparent);
+  border-radius: 999px;
   cursor: pointer;
 }
 
 .volumeSlider::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 10px;
-  height: 14px;
-  background: var(--control-bg);
-  border: 1px solid var(--control-border);
-  border-radius: 2px;
+  width: 11px;
+  height: 11px;
+  background: var(--white, #ffffff);
+  border: 2px solid var(--accent, #2563eb);
+  border-radius: 50%;
   cursor: pointer;
-  box-shadow:
-    inset 1px 1px 0 var(--white),
-    inset -1px -1px 0 var(--shadow);
 }
 
 .volumeSlider::-moz-range-thumb {
-  width: 10px;
-  height: 14px;
-  background: var(--control-bg);
-  border: 1px solid var(--control-border);
-  border-radius: 2px;
+  width: 11px;
+  height: 11px;
+  background: var(--white, #ffffff);
+  border: 2px solid var(--accent, #2563eb);
+  border-radius: 50%;
   cursor: pointer;
 }
 
-/* Progress bar */
-.progressContainer {
-  flex: 1;
-  height: 14px;
-  padding: 3px 0;
-  cursor: pointer;
-  min-width: 60px;
-}
-
-.progressTrack {
-  width: 100%;
-  height: 8px;
-  background: var(--surface);
-  border: 1px solid var(--control-border);
-  border-radius: 1px;
-  position: relative;
-  box-shadow: inset 1px 1px 2px rgba(0, 0, 0, 0.2);
-  overflow: hidden;
-}
-
-.progressFill {
-  height: 100%;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 72%, white), var(--accent));
-  transition: width 0.1s linear;
-}
-
-/* Time display */
-.timeDisplay {
+/* Clickable time display */
+.timeButton {
   flex-shrink: 0;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  color: var(--text);
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 1px;
-  min-width: 48px;
+  gap: 2px;
+  padding: 2px 5px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--window-text-color, var(--text));
+  font-family: var(--font-mono);
+  font-size: 10px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.timeButton:hover {
+  background: color-mix(in srgb, var(--window-text-color, var(--text)) 8%, transparent);
 }
 
 .timeSeparator {
-  opacity: 0.6;
+  opacity: 0.5;
 }
 
 /* Speed control */
@@ -188,23 +398,25 @@
 }
 
 .speedLabel {
-  font-family: var(--font-geneva);
-  font-size: 9px;
-  font-weight: normal;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
 }
 
 .speedMenu {
   position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  margin-bottom: 4px;
-  background: var(--surface);
-  border: 1px solid var(--control-border);
-  border-radius: 2px;
-  box-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+  bottom: calc(100% + 6px);
+  right: 0;
+  background: var(--surface, var(--window-bg));
+  border: 1px solid var(--control-border, var(--border));
+  border-radius: 5px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
   z-index: 100;
-  min-width: 50px;
+  min-width: 56px;
+  padding: 3px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 
 .speedOption {
@@ -212,8 +424,10 @@
   width: 100%;
   padding: 4px 8px;
   border: none;
+  border-radius: 3px;
   background: transparent;
-  font-family: var(--font-geneva);
+  color: var(--window-text-color, var(--text));
+  font-family: var(--font-mono);
   font-size: 10px;
   text-align: center;
   cursor: pointer;
@@ -225,7 +439,8 @@
 }
 
 .speedOptionActive {
-  font-weight: bold;
+  font-weight: 700;
+  color: var(--accent, #2563eb);
 }
 
 /* Error state */
@@ -236,10 +451,10 @@
   justify-content: center;
   height: 100%;
   gap: 12px;
-  color: var(--white);
+  color: var(--white, #ffffff);
   font-family: var(--font-geneva);
   font-size: 12px;
-  background-color: #1a1a1a;
+  background-color: #14161c;
   text-align: center;
   padding: 20px;
 }
@@ -251,7 +466,7 @@
   align-items: center;
   justify-content: center;
   font-family: var(--font-chicago);
-  font-size: 24px;
+  font-size: 20px;
   font-weight: bold;
   color: var(--control-text);
   background: var(--control-bg);
@@ -260,27 +475,18 @@
 }
 
 .retryButton {
-  padding: 4px 16px;
+  padding: 5px 16px;
   background: var(--control-bg);
   color: var(--control-text);
-  border: 2px solid var(--control-border);
+  border: 1px solid var(--control-border);
   border-radius: 4px;
   font-family: var(--font-geneva);
   font-size: 11px;
   cursor: pointer;
-  box-shadow:
-    inset 1px 1px 0 var(--white),
-    inset -1px -1px 0 var(--shadow);
 }
 
 .retryButton:hover {
-  background: color-mix(in srgb, var(--accent) 12%, var(--control-bg));
-}
-
-.retryButton:active {
-  box-shadow:
-    inset 1px 1px 0 var(--shadow),
-    inset -1px -1px 0 var(--white);
+  background: color-mix(in srgb, var(--accent) 14%, var(--control-bg));
 }
 
 /* Demo mode */
@@ -292,7 +498,7 @@
   height: 100%;
   gap: 12px;
   text-align: center;
-  background: #1a1a1a;
+  background: #14161c;
 }
 
 .demoIcon {
@@ -300,15 +506,15 @@
 }
 
 .demoText {
-  font-family: var(--font-geneva);
-  font-size: 12px;
-  color: var(--white);
+  font-family: var(--font-chicago);
+  font-size: 13px;
+  color: #ffffff;
   margin: 0;
 }
 
 .demoSubtext {
   font-family: var(--font-geneva);
-  font-size: 10px;
-  color: var(--text-muted);
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.55);
   margin: 0;
 }
