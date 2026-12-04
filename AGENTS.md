@@ -39,6 +39,10 @@ Gotchas:
   CLOUDFLARE_API_TOKEN" in non-interactive shells). For credential-less dev,
   comment out the `[ai]` block — everything except AI chat / image analysis
   works (KV, R2, DOs are local simulations). DO NOT commit that change.
+- The `[[vectorize]]` binding (semantic search) is remote too, and wrangler
+  refuses to start until the `eternalos-desktop` index exists in the account.
+  For credential-less dev comment it out with `[ai]` (search falls back to
+  keywords). Tests use `wrangler.test.toml`, which has neither.
 - `env.AI` is only referenced at call time (OrchestratorAgent, upload routes,
   appTools), so removing the binding doesn't crash the worker at startup.
 - Local accounts/desktop state live in `packages/worker/.wrangler/state`
@@ -356,6 +360,48 @@ backtick or dollar-brace in it), spliced into `ETERNAL_RUNTIME_JS`.
 - Shipping: `AppRunner` is a new DO class (migration `v8`) — per the
   DO-migration deploy note, run `wrangler deploy` once before relying on
   Workers Builds (`versions upload`).
+
+## Semantic search (RAG)
+
+`searchDesktop` ranks by meaning as well as keywords. Logic in
+`packages/worker/src/utils/semanticIndex.ts` (pure helpers + `syncIndex` /
+`searchIndex` with injected deps — Node can't load `UserDesktop.ts` in unit
+tests); the UserDesktop DO wires it to `POST /semantic/search` (internal).
+
+- Items → passages: passage 0 describes the item (name, kind, folder, tags,
+  image caption/OCR, link); 1.. are its text in ~900-char overlapping chunks
+  (max 24 per item), each prefixed with the item name. Trashed items have none.
+- Embeddings: `@cf/baai/bge-m3` (multilingual, 1024 dims) → Vectorize index
+  `eternalos-desktop` (cosine), one namespace per uid, vector id
+  `{itemId}:{chunk}`. Changing the model means a new index with matching dims.
+- Lazy sync: each search diffs live items against the DO's `semantic-index`
+  record (itemId → hash + chunk count), deletes stale vectors, embeds changes
+  newest first — 2 batches of ≤48 passages before answering, up to 20 more in
+  `waitUntil`. One AI-budget request per sync run that embeds; budget spent →
+  search what's indexed. Ids are recorded (hash '') BEFORE each upsert;
+  purge bumps a generation counter, waits for a run in flight, then deletes
+  every vector the record names. It fails closed: a refused delete throws
+  before storage is wiped, `purgeAccount` throws after the R2 sweep, and the
+  cron retries (the pending-deletion marker stays).
+- Ranking: best passage per item above cosine 0.5, fused with the keyword
+  ranking by reciprocal rank fusion. Meaning hits get `matchedIn: 'meaning'`
+  and, for text passages, `excerpt` (the passage). Results say
+  `searchMode` and note items still being indexed.
+- Index on change: `saveItems` schedules a DO alarm 2 min out (one per
+  window, never pushed back); `alarm()` syncs up to 10 batches and
+  reschedules if more is pending. Background runs use the DO's own allowance
+  (`semantic-background`, 48 embedding runs per UTC day; when spent the alarm
+  sleeps until the next day) instead of the chat AI budget. Purge deletes the
+  alarm. It's the only alarm UserDesktop sets — share `alarm()` if you add one.
+- Vectorize is eventually consistent: new vectors took ~1–4 minutes to become
+  visible (measured Dec 2026). Index-on-change hides most of that; a
+  just-edited item still matches by keyword first.
+- `wrangler vectorize list-vectors eternalos-desktop` shows ids; `get-vectors`
+  by id didn't find namespaced vectors.
+- No `VECTORIZE`/`AI` binding → `available: false`, keyword-only, unchanged.
+- Setup per account: `npx wrangler vectorize create eternalos-desktop
+  --dimensions=1024 --metric=cosine` before the first deploy with the binding.
+- Memories are still injected whole into the prompt (not retrieved).
 
 ## Web reading (`readWebPage`)
 

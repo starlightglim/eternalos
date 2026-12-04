@@ -24,6 +24,21 @@ import type {
 import type { CSSAssetMeta } from '../routes/upload';
 import { sanitizeText, isFirstPartyAssetUrl } from '../utils/sanitize';
 import { HttpError } from '../utils/httpError';
+import { acquireAiRequest } from '../middleware/aiUsage';
+import {
+  ALARM_BATCHES,
+  BACKGROUND_DELAY_MS,
+  allVectorIds,
+  deleteVectors,
+  msUntilNextUtcDay,
+  searchIndex,
+  takeBackgroundRun,
+  type BackgroundAllowance,
+  semanticIndexAvailable,
+  syncIndex,
+  type IndexState,
+  type SemanticSearchResult,
+} from '../utils/semanticIndex';
 
 // Default storage quota: 100MB per user
 export const DEFAULT_QUOTA_BYTES = 100 * 1024 * 1024;
@@ -205,6 +220,10 @@ export class UserDesktop {
   private stickerBook: StickerBookItem[] = [];
   private stickerAirdrops: StickerBookAirdrop[] = [];
   private initialized = false;
+  // Semantic (RAG) index sync: one run at a time; bumped by purge so a run
+  // that was in flight never writes its bookkeeping back afterwards.
+  private semanticSyncRun: Promise<number> | null = null;
+  private semanticGeneration = 0;
   // Track bytes reserved by in-flight uploads (not yet committed as items)
   // to prevent quota bypass via concurrent uploads.
   private pendingUploadBytes = 0;
@@ -444,6 +463,15 @@ export class UserDesktop {
       if (path === '/purge' && method === 'POST') {
         const result = await this.purgeAll();
         return Response.json(result);
+      }
+
+      // POST /semantic/search - Nearest passages for a query (RAG). Syncs
+      // the user's Vectorize namespace first (bounded). Internal only: the
+      // agent's searchDesktop tool calls it.
+      if (path === '/semantic/search' && method === 'POST') {
+        const body = await request.json().catch(() => null) as { query?: unknown } | null;
+        const query = typeof body?.query === 'string' ? body.query : '';
+        return Response.json(await this.semanticSearch(query));
       }
 
       // GET /quota - Get storage quota usage
@@ -1672,6 +1700,39 @@ export class UserDesktop {
     const itemsArray = Array.from(this.items.values());
     await this.state.storage.put('items', itemsArray);
     await this.syncPublicSnapshot();
+    await this.scheduleSemanticIndexing();
+  }
+
+  /** Index on change: one alarm per BACKGROUND_DELAY_MS window (never pushed back). */
+  private async scheduleSemanticIndexing(delayMs = BACKGROUND_DELAY_MS): Promise<void> {
+    if (!semanticIndexAvailable(this.env) || !this.profile?.uid) return;
+    try {
+      if ((await this.state.storage.getAlarm()) === null) {
+        await this.state.storage.setAlarm(Date.now() + delayMs);
+      }
+    } catch (error) {
+      // Indexing then happens at the next search instead.
+      console.error('Could not schedule semantic indexing:', error);
+    }
+  }
+
+  /** DO alarm: background semantic indexing (the only alarm this DO sets). */
+  async alarm(): Promise<void> {
+    await this.initialize();
+    try {
+      const pending = await this.syncSemanticIndex(ALARM_BATCHES, 'background');
+      if (pending > 0) {
+        const allowance = await this.state.storage.get<BackgroundAllowance>('semantic-background');
+        const spent = !takeBackgroundRun(allowance, Date.now()).allowed;
+        // Allowance spent: sleep until the next UTC day instead of waking every
+        // few minutes to do nothing (searches still index meanwhile).
+        await this.scheduleSemanticIndexing(spent ? msUntilNextUtcDay(Date.now()) + 60_000 : BACKGROUND_DELAY_MS);
+      }
+    } catch (error) {
+      // Don't throw: the runtime would retry right away. The next save or
+      // search picks the work up.
+      console.error('Background semantic indexing failed:', error);
+    }
   }
 
   /**
@@ -1929,6 +1990,21 @@ export class UserDesktop {
   private async purgeAll(): Promise<{ purged: true; items: number }> {
     const itemCount = this.items.size;
 
+    // Vectors live outside this DO: delete every one the bookkeeping names.
+    // Stop new sync writes, let a run in flight finish (it records ids before
+    // upserting), then delete. Fail closed: if Vectorize refuses, throw before
+    // wiping storage so the bookkeeping survives and the purge is retried.
+    this.semanticGeneration++;
+    if (this.semanticSyncRun) await this.semanticSyncRun.catch(() => undefined);
+    const indexState = await this.state.storage.get<IndexState>('semantic-index');
+    if (indexState && Object.keys(indexState).length > 0) {
+      if (!semanticIndexAvailable(this.env)) {
+        throw new Error('Semantic index purge needs the VECTORIZE binding');
+      }
+      await deleteVectors(this.env.VECTORIZE, allVectorIds(indexState));
+    }
+
+    await this.state.storage.deleteAlarm();
     await this.state.storage.deleteAll();
 
     this.items.clear();
@@ -1948,6 +2024,60 @@ export class UserDesktop {
     this.initialized = true;
 
     return { purged: true, items: itemCount };
+  }
+
+  // -------------------------------------------------------------------------
+  // Semantic (RAG) index — see utils/semanticIndex.ts
+  // -------------------------------------------------------------------------
+
+  /** Run (or join) one sync of the user's Vectorize namespace. Returns items still pending. */
+  private syncSemanticIndex(maxBatches: number, mode: 'search' | 'background' = 'search'): Promise<number> {
+    if (this.semanticSyncRun) return this.semanticSyncRun;
+    const env = this.env;
+    const uid = this.profile?.uid;
+    if (!semanticIndexAvailable(env) || !uid) return Promise.resolve(0);
+    const generation = this.semanticGeneration;
+    const run = syncIndex({
+      env,
+      uid,
+      items: Array.from(this.items.values()),
+      loadState: async () => (await this.state.storage.get<IndexState>('semantic-index')) ?? {},
+      saveState: (state) => this.state.storage.put('semantic-index', state),
+      isCurrent: () => generation === this.semanticGeneration,
+      // Searches: one chat-budget AI request per sync run that embeds.
+      // Background: the DO's own daily allowance (see BACKGROUND_RUNS_PER_DAY).
+      chargeBudget: mode === 'search'
+        ? async () => (await acquireAiRequest(env, uid, { slot: false })).allowed
+        : async () => {
+          const taken = takeBackgroundRun(
+            await this.state.storage.get<BackgroundAllowance>('semantic-background'),
+            Date.now(),
+          );
+          if (taken.allowed && generation === this.semanticGeneration) {
+            await this.state.storage.put('semantic-background', taken.record);
+          }
+          return taken.allowed;
+        },
+    }, maxBatches).finally(() => {
+      this.semanticSyncRun = null;
+    });
+    this.semanticSyncRun = run;
+    return run;
+  }
+
+  private async semanticSearch(query: string): Promise<SemanticSearchResult> {
+    const env = this.env;
+    const uid = this.profile?.uid;
+    if (!semanticIndexAvailable(env) || !uid) {
+      return { available: false, matches: [], pending: 0, reason: 'Semantic search is not configured.' };
+    }
+    return searchIndex({
+      env,
+      uid,
+      items: this.items,
+      sync: (maxBatches) => this.syncSemanticIndex(maxBatches),
+      waitUntil: (promise) => this.state.waitUntil(promise),
+    }, query);
   }
 
   private async cleanupOldTrash(): Promise<{ deleted: number; r2Keys: string[] }> {
