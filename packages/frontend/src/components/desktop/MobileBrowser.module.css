@@ -157,6 +157,39 @@
   outline-offset: 2px;
 }
 
+/* Workspace area between header and footer */
+.workspaceArea {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Mobile window stage: clamps every opened window cleanly between header & footer */
+.windowStage {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.windowStage :global(.window) {
+  pointer-events: auto;
+  left: 0 !important;
+  top: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  transform: none !important;
+  box-sizing: border-box;
+}
+
 /* Scrollable item area */
 .itemScroll {
   position: relative;
@@ -494,24 +527,46 @@
 /* Owner Quick Action Bar */
 .ownerBar {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+  padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
   background: var(--surface-chrome);
   border-top: 2px solid var(--control-border);
   flex-shrink: 0;
+  position: relative;
+  z-index: 35;
 }
 
 .ownerBarBtn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   font-family: var(--font-chicago);
   font-size: 11px;
   min-block-size: 40px;
-  padding: 6px 4px;
+  padding: 6px 3px;
   background: var(--control-bg);
   color: var(--control-text);
   border: 1.5px solid var(--control-border);
   border-radius: 6px;
   cursor: pointer;
+}
+
+.barBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .ownerBarBtn:active {

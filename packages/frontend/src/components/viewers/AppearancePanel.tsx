@@ -827,15 +827,6 @@ export function AppearancePanel() {
           if (hasUnsavedChanges && !isLoading) void handleSave();
           return;
         }
-        const target = event.target as HTMLElement | null;
-        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-        if (meta && key === 'z' && !event.shiftKey) {
-          event.preventDefault();
-          undoAppearance();
-        } else if (meta && ((key === 'z' && event.shiftKey) || key === 'y')) {
-          event.preventDefault();
-          redoAppearance();
-        }
       }}
     >
       {/* Clean top bar */}

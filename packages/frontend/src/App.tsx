@@ -7,6 +7,7 @@ import {
   useLocation,
 } from "react-router-dom";
 import { LoadingOverlay, AlertDialog, ErrorBoundary } from "./components/ui";
+import { UndoToast } from "./components/ui/UndoToast";
 import { UpdateBanner } from "./components/ui/UpdateBanner";
 import { useAuthStore } from "./stores/authStore";
 import { useAlertStore } from "./stores/alertStore";
@@ -240,6 +241,8 @@ function App() {
     <ErrorBoundary>
       {/* Global Alert Dialog */}
       <GlobalAlert />
+      {/* Undo / Redo toast feedback */}
+      <UndoToast />
       {/* Controlled service-worker update banner for open tabs */}
       <UpdateBanner />
 

@@ -6,14 +6,16 @@
  * backdrop, and Grid/List switching).
  */
 
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { openExternalUrl } from '../../utils/safeUrl';
 import { openAppearance } from '../../utils/openAppearance';
+import { openMessengerWindow } from '../../utils/openMessenger';
 import { useDesktopStore } from '../../stores/desktopStore';
 import { useWindowStore } from '../../stores/windowStore';
 import { useAuthStore } from '../../stores/authStore';
 import { useAppearanceStore, profileHasAppearance } from '../../stores/appearanceStore';
+import { useSocialStore } from '../../stores/socialStore';
 import { useFileTokenVersion } from '../../hooks/useFileToken';
 import { setPendingRice } from '../../estheme/pendingRice';
 import { EffectsOverlay } from '../../effects/EffectsOverlay';
@@ -78,9 +80,21 @@ export function MobileBrowser({
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const appearance = useAppearanceStore((s) => s.appearance);
+  const socialUnread = useSocialStore((s) => s.totalUnread);
+  const refreshSocialOverview = useSocialStore((s) => s.refreshOverview);
   const navigate = useNavigate();
   useFileTokenVersion();
   const [stealingVibe, setStealingVibe] = useState(false);
+
+  // Poll Messenger unread counts in owner mode on mobile (MenuBar isn't mounted here)
+  useEffect(() => {
+    if (isVisitorMode || !user) return;
+    void refreshSocialOverview();
+    const timer = window.setInterval(() => {
+      void refreshSocialOverview();
+    }, 25000);
+    return () => window.clearInterval(timer);
+  }, [isVisitorMode, user, refreshSocialOverview]);
 
   const activeProfile = isVisitorMode ? visitorProfile : authProfile;
   const designTokens = appearance.designTokens ?? activeProfile?.designTokens ?? {};
@@ -261,16 +275,16 @@ export function MobileBrowser({
       createdAt: now,
       updatedAt: now,
     });
-    const finalItem = created ?? { id: tempId, name: 'New Note.md' };
+    if (!created) return;
     openWindow({
-      id: `mobile-text-${finalItem.id}`,
-      title: finalItem.name,
+      id: `mobile-text-${created.id}`,
+      title: created.name,
       position: { x: 0, y: 0 },
       size: { width: window.innerWidth, height: window.innerHeight - 96 },
       minimized: false,
       maximized: true,
       contentType: 'markdown',
-      contentId: finalItem.id,
+      contentId: created.id,
     });
   }, [addItem, currentFolderId, sortedItems.length, openWindow]);
 
@@ -432,6 +446,8 @@ export function MobileBrowser({
         </section>
       )}
 
+      {/* Workspace area: holds breadcrumbs, items, and mobile window stage between header & footer */}
+      <div className={styles.workspaceArea}>
       {/* Breadcrumb navigation */}
       <nav className={styles.breadcrumbs} aria-label="Folder path">
         {breadcrumbs.map((crumb, index) => (
@@ -602,6 +618,16 @@ export function MobileBrowser({
         )}
       </div>
 
+      {/* Window stage stays strictly between header and footer so windows never cover chrome */}
+      <div className={styles.windowStage}>
+        <WindowManager
+          isVisitorMode={isVisitorMode}
+          visitorItems={isVisitorMode ? visitorItems : undefined}
+          ownerUid={isVisitorMode ? ownerUid : undefined}
+        />
+      </div>
+      </div>
+
       {/* Bottom Action Bar */}
       {isVisitorMode ? (
         <footer className={styles.visitorFooter}>
@@ -627,8 +653,14 @@ export function MobileBrowser({
           <button type="button" className={styles.ownerBarBtn} onClick={handleQuickNewNote}>
             + Note
           </button>
+          <button type="button" className={styles.ownerBarBtn} onClick={() => openMessengerWindow()}>
+            <span>Chat</span>
+            {socialUnread > 0 && (
+              <span className={styles.barBadge}>{socialUnread > 99 ? '99+' : socialUnread}</span>
+            )}
+          </button>
           <button type="button" className={styles.ownerBarBtn} onClick={() => openAppearance()}>
-            Appearance
+            Style
           </button>
           <button type="button" className={styles.ownerBarBtn} onClick={handleOpenBazaar}>
             Bazaar
@@ -638,13 +670,6 @@ export function MobileBrowser({
           </button>
         </footer>
       )}
-
-      {/* Window Manager for file viewers */}
-      <WindowManager
-        isVisitorMode={isVisitorMode}
-        visitorItems={isVisitorMode ? visitorItems : undefined}
-        ownerUid={isVisitorMode ? ownerUid : undefined}
-      />
     </div>
   );
 }

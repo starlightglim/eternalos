@@ -11,6 +11,7 @@
 
 import { create } from 'zustand';
 import { updateProfile, isApiConfigured } from '../services/api';
+import { useUndoStore } from './undoStore';
 import { sanitizeCustomCSS } from '../utils/cssSanitizer';
 import { normalizeCSSSelectorAliases } from '../utils/cssSelectorAliases';
 import {
@@ -415,6 +416,13 @@ export const useAppearanceStore = create<AppearanceStore>((set, get) => {
         canUndo: undoStack.length > 0,
         canRedo: false,
       });
+      useUndoStore.getState().record({
+        label: 'Appearance change',
+        coalesceKey: 'appearance',
+        coalesceMs: 650,
+        undo: () => get().undoAppearance(),
+        redo: () => get().redoAppearance(),
+      });
     },
 
     setAccentColor: (color: string) => {
@@ -448,6 +456,13 @@ export const useAppearanceStore = create<AppearanceStore>((set, get) => {
         redoStack: [],
         canUndo: undoStack.length > 0,
         canRedo: false,
+      });
+      useUndoStore.getState().record({
+        label: 'Custom CSS change',
+        coalesceKey: 'appearance-css',
+        coalesceMs: 650,
+        undo: () => get().undoAppearance(),
+        redo: () => get().redoAppearance(),
       });
     },
 
@@ -487,6 +502,11 @@ export const useAppearanceStore = create<AppearanceStore>((set, get) => {
         redoStack: [],
         canUndo: undoStack.length > 0,
         canRedo: false,
+      });
+      useUndoStore.getState().record({
+        label: 'Reset appearance',
+        undo: () => get().undoAppearance(),
+        redo: () => get().redoAppearance(),
       });
     },
 

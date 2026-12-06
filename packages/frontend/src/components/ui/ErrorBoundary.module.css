@@ -72,6 +72,9 @@
   color: var(--text, var(--black, #000000));
   line-height: 1.5;
   margin: 0 0 8px 0;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
 }
 
 .errorDetail {
@@ -85,6 +88,9 @@
   max-height: 60px;
   overflow: auto;
   word-break: break-word;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
 }
 
 .buttons {

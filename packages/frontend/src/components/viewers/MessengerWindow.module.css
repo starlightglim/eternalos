@@ -514,6 +514,8 @@
   margin: 0;
   font-size: 14px;
   font-weight: 700;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .annBody {
@@ -522,6 +524,8 @@
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 /* DM Messages */
@@ -573,6 +577,8 @@
   line-height: 1.4;
   white-space: pre-wrap;
   word-break: break-word;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .msgTime {
@@ -586,6 +592,9 @@
   font-size: 11px;
   color: #b91c1c;
   background: color-mix(in srgb, #dc2626 12%, transparent);
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
 }
 
 .dmComposer {
@@ -636,4 +645,44 @@
   max-width: 300px;
   font-size: 11px;
   line-height: 1.45;
+}
+
+/* Mobile single-pane navigation */
+.mobileBackBtn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--m-border);
+  background: var(--m-bg);
+  color: var(--m-text);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .shell[data-mobile-view='list'] .mainPane {
+    display: none;
+  }
+
+  .shell[data-mobile-view='list'] .sidebar {
+    width: 100%;
+    border-right: none;
+  }
+
+  .shell[data-mobile-view='thread'] .sidebar {
+    display: none;
+  }
+
+  .shell[data-mobile-view='thread'] .mainPane {
+    width: 100%;
+  }
+
+  .mobileBackBtn {
+    display: inline-flex;
+  }
 }

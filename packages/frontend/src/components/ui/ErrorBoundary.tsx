@@ -15,6 +15,7 @@ interface ErrorBoundaryState {
   resetCount: number;
   /** The error came back right after "Try Again": retrying can't help. */
   repeated: boolean;
+  copied: boolean;
 }
 
 /** A crash this soon after "Try Again" counts as the same failure again. */
@@ -29,7 +30,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   constructor(props: ErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, error: null, resetCount: 0, repeated: false };
+    this.state = { hasError: false, error: null, resetCount: 0, repeated: false, copied: false };
   }
 
   static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
@@ -42,6 +43,15 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       this.setState({ repeated: true });
     }
   }
+
+  handleCopy = (): void => {
+    const text = this.state.error?.stack || this.state.error?.message || '';
+    if (!text) return;
+    navigator.clipboard?.writeText(text).then(() => {
+      this.setState({ copied: true });
+      window.setTimeout(() => this.setState({ copied: false }), 1500);
+    }).catch(() => { /* clipboard unavailable */ });
+  };
 
   handleReload = (): void => {
     window.location.reload();
@@ -88,6 +98,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                 </div>
               </div>
               <div className={styles.buttons}>
+                {this.state.error?.message && (
+                  <button type="button" className={styles.button} onClick={this.handleCopy}>
+                    {this.state.copied ? 'Copied' : 'Copy Error'}
+                  </button>
+                )}
                 {canRetry && (
                   <button type="button" className={styles.button} onClick={this.handleDismiss}>
                     Try Again

@@ -34,6 +34,7 @@ import {
 } from '../services/api';
 import { useAlertStore } from './alertStore';
 import { useSoundStore, type SoundType } from './soundStore';
+import { useUndoStore } from './undoStore';
 import {
   bumpDesktopSession,
   currentDesktopSession,
@@ -410,6 +411,7 @@ export const useDesktopStore = create<DesktopStore>()((set, get, api) => {
   ) => {
     const itemsInParent = get().items.filter((item) => item.parentId === parentId && !item.isTrashed);
     const otherItems = get().items.filter((item) => item.parentId !== parentId || item.isTrashed);
+    const prevPositions = itemsInParent.map((item) => ({ id: item.id, position: { ...item.position } }));
 
     const sortedItems = [...itemsInParent].sort(compare);
 
@@ -422,9 +424,27 @@ export const useDesktopStore = create<DesktopStore>()((set, get, api) => {
       },
       updatedAt: Date.now(),
     }));
+    const nextPositions = updatedItems.map((item) => ({ id: item.id, position: { ...item.position } }));
 
     const newItems = [...otherItems, ...updatedItems];
     set({ items: newItems });
+
+    const posChanged = updatedItems.some((item) => {
+      const prev = prevPositions.find((p) => p.id === item.id);
+      return prev && (prev.position.x !== item.position.x || prev.position.y !== item.position.y);
+    });
+    if (posChanged) {
+      const label = operation.charAt(0).toUpperCase() + operation.slice(1);
+      useUndoStore.getState().record({
+        label,
+        undo: () => {
+          for (const p of prevPositions) get().moveItem(p.id, p.position);
+        },
+        redo: () => {
+          for (const p of nextPositions) get().moveItem(p.id, p.position);
+        },
+      });
+    }
 
     // Persist the sort preference (Clean Up does not set one).
     if (sortOrder) {
@@ -543,6 +563,7 @@ export const useDesktopStore = create<DesktopStore>()((set, get, api) => {
       // Drop the acknowledged snapshot + queued writes of the old session.
       resetItemSync();
       purgeDesktopCache();
+      useUndoStore.getState().clear();
       // Selection is interaction state; clear it through its slice action.
       get().deselectAll();
       set({
@@ -584,6 +605,11 @@ export const useDesktopStore = create<DesktopStore>()((set, get, api) => {
               });
             }
             noteAcknowledgedCreate(canonical);
+            useUndoStore.getState().record({
+              label: `Create "${canonical.name}"`,
+              undo: () => get().moveToTrash([canonical.id]),
+              redo: () => get().restoreFromTrash([canonical.id]),
+            });
             return canonical;
           })
           .catch((error) => {
@@ -599,6 +625,11 @@ export const useDesktopStore = create<DesktopStore>()((set, get, api) => {
             return null;
           });
       }
+      useUndoStore.getState().record({
+        label: `Create "${item.name}"`,
+        undo: () => get().moveToTrash([item.id]),
+        redo: () => get().restoreFromTrash([item.id]),
+      });
       return Promise.resolve(item);
     },
 
@@ -643,7 +674,15 @@ export const useDesktopStore = create<DesktopStore>()((set, get, api) => {
 
     updateItem: async (id, updates) => {
       const version = currentDesktopSession();
-      if (!get().getItem(id)) return false;
+      const prevItem = get().getItem(id);
+      if (!prevItem) return false;
+      const undoableKeys = Object.keys(updates).filter(
+        (k) => k !== 'updatedAt' && k !== 'textContent'
+      ) as Array<keyof DesktopItem>;
+      const prevSnapshot: Partial<DesktopItem> = {};
+      for (const k of undoableKeys) {
+        (prevSnapshot as Record<string, unknown>)[k] = prevItem[k];
+      }
       // Privacy and document content only become authoritative after a server
       // acknowledgement. Editors retain their own draft while the save is pending.
       const requiresAcknowledgement = 'isPublic' in updates || 'textContent' in updates;
@@ -685,10 +724,33 @@ export const useDesktopStore = create<DesktopStore>()((set, get, api) => {
           return false;
         }
       }
+      if (undoableKeys.length > 0) {
+        const label =
+          'name' in updates
+            ? `Rename "${prevItem.name}"`
+            : 'stickerConfig' in updates
+              ? `Adjust sticker`
+              : 'parentId' in updates
+                ? `Move "${prevItem.name}"`
+                : `Edit "${prevItem.name}"`;
+        const redoSnapshot: Partial<DesktopItem> = {};
+        for (const k of undoableKeys) {
+          (redoSnapshot as Record<string, unknown>)[k] = updates[k];
+        }
+        useUndoStore.getState().record({
+          label,
+          coalesceKey: 'stickerConfig' in updates ? `sticker:${id}` : undefined,
+          coalesceMs: 500,
+          undo: () => { void get().updateItem(id, prevSnapshot); },
+          redo: () => { void get().updateItem(id, redoSnapshot); },
+        });
+      }
       return true;
     },
 
     moveItem: (id, position) => {
+      const prevItem = get().getItem(id);
+      const prevPos = prevItem ? { ...prevItem.position } : null;
       // Play drop sound
       playSound('drop');
 
@@ -700,6 +762,17 @@ export const useDesktopStore = create<DesktopStore>()((set, get, api) => {
         // Note: caching is handled by the debounced API sync below
         return { items: newItems };
       });
+
+      if (prevItem && prevPos && (prevPos.x !== position.x || prevPos.y !== position.y)) {
+        const nextPos = { ...position };
+        useUndoStore.getState().record({
+          label: `Move "${prevItem.name}"`,
+          coalesceKey: `move:${id}`,
+          coalesceMs: 500,
+          undo: () => get().moveItem(id, prevPos),
+          redo: () => get().moveItem(id, nextPos),
+        });
+      }
 
       // Debounced sync to API (avoid excessive writes during drag)
       if (isApiConfigured) {
@@ -1224,6 +1297,19 @@ export const useDesktopStore = create<DesktopStore>()((set, get, api) => {
       // Play trash sound
       playSound('trash');
 
+      if (idsArray.length > 0) {
+        const firstName = items.find((i) => i.id === ids[0])?.name;
+        const label =
+          ids.length === 1 && firstName
+            ? `Trash "${firstName}"`
+            : `Trash ${ids.length} items`;
+        useUndoStore.getState().record({
+          label,
+          undo: () => get().restoreFromTrash(idsArray),
+          redo: () => get().moveToTrash(ids),
+        });
+      }
+
       // Sync to API if configured
       if (isApiConfigured) {
         const version = currentDesktopSession();
@@ -1271,6 +1357,18 @@ export const useDesktopStore = create<DesktopStore>()((set, get, api) => {
 
     restoreFromTrash: (ids) => {
       const { items } = get();
+      if (ids.length > 0) {
+        const firstName = items.find((i) => i.id === ids[0])?.name;
+        const label =
+          ids.length === 1 && firstName
+            ? `Restore "${firstName}"`
+            : `Restore ${ids.length} items`;
+        useUndoStore.getState().record({
+          label,
+          undo: () => get().moveToTrash(ids),
+          redo: () => get().restoreFromTrash(ids),
+        });
+      }
 
       set((state) => {
         const newItems = state.items.map((item) => {

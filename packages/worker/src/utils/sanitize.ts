@@ -30,6 +30,18 @@ export function sanitizeText(input: string, maxLength = 1000): string {
 }
 
 /**
+ * Sanitize plain text for JSON/React rendering (strips control chars and enforces length,
+ * WITHOUT HTML-entity encoding apostrophes/quotes/ampersands which React renders literally).
+ */
+export function sanitizePlainText(input: string, maxLength = 1000): string {
+  if (typeof input !== 'string') return '';
+  return input
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
+    .trim()
+    .slice(0, maxLength);
+}
+
+/**
  * Sanitize a filename for safe storage and display
  * Use for: uploaded file names, folder names
  */

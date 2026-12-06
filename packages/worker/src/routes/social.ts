@@ -5,7 +5,7 @@
 
 import type { Env } from '../index';
 import type { AuthContext } from '../middleware/auth';
-import { sanitizeText, sanitizeUsername } from '../utils/sanitize';
+import { sanitizePlainText, sanitizeUsername } from '../utils/sanitize';
 
 function getHub(env: Env): DurableObjectStub {
   return env.SOCIAL_HUB.get(env.SOCIAL_HUB.idFromName('global'));
@@ -235,7 +235,7 @@ export async function handleSendMessage(
   if (typeof body.body !== 'string' || !body.body.trim()) {
     return Response.json({ error: 'Message cannot be empty.' }, { status: 400 });
   }
-  const clean = sanitizeText(body.body).slice(0, 1000);
+  const clean = sanitizePlainText(body.body, 1000);
   if (!clean.trim()) {
     return Response.json({ error: 'Message cannot be empty.' }, { status: 400 });
   }
@@ -274,8 +274,8 @@ export async function handleCreateAnnouncement(
   if (typeof body.title !== 'string' || typeof body.body !== 'string') {
     return Response.json({ error: 'Title and body are required.' }, { status: 400 });
   }
-  const cleanTitle = sanitizeText(body.title).slice(0, 120);
-  const cleanBody = sanitizeText(body.body).slice(0, 2000);
+  const cleanTitle = sanitizePlainText(body.title, 120);
+  const cleanBody = sanitizePlainText(body.body, 2000);
   const tag =
     body.tag === 'feature' || body.tag === 'fix' || body.tag === 'event' ? body.tag : 'update';
   return hubPost(env, '/announcements/create', {

@@ -14,6 +14,7 @@ import { useDesktopStore } from '../../stores/desktopStore';
 import { useAuthStore } from '../../stores/authStore';
 import { useClipboardStore } from '../../stores/clipboardStore';
 import { useAlertStore } from '../../stores/alertStore';
+import { useUndoStore } from '../../stores/undoStore';
 import { isApiConfigured, getCSSAssetUrl } from '../../services/api';
 import { getBuiltinStickerDataUrl } from '../../utils/decorativeFrames';
 import { downloadDesktopExport } from '../../utils/exportDesktop';
@@ -106,6 +107,12 @@ export function MenuBar() {
   const copy = useClipboardStore((s) => s.copy);
   const clearClipboard = useClipboardStore((s) => s.clear);
   const hasClipboardItems = clipboard !== null && clipboard.itemIds.length > 0;
+  const canUndo = useUndoStore((s) => s.canUndo);
+  const canRedo = useUndoStore((s) => s.canRedo);
+  const undoLabel = useUndoStore((s) => s.undoLabel);
+  const redoLabel = useUndoStore((s) => s.redoLabel);
+  const performUndo = useUndoStore((s) => s.undo);
+  const performRedo = useUndoStore((s) => s.redo);
   const showConfirm = useAlertStore((s) => s.showConfirm);
   const navigate = useNavigate();
 
@@ -782,7 +789,14 @@ export function MenuBar() {
       // the desktop shortcuts follow (desktopKeyboard.ts).
       if (isTextControlTarget(e.target)) return;
 
-      if (e.key === 'n') {
+      const keyLower = e.key.toLowerCase();
+      if (keyLower === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        void performUndo();
+      } else if ((keyLower === 'z' && e.shiftKey) || keyLower === 'y') {
+        e.preventDefault();
+        void performRedo();
+      } else if (e.key === 'n') {
         e.preventDefault();
         handleNewFolder();
       } else if (e.key === 'o') {
@@ -820,7 +834,7 @@ export function MenuBar() {
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [focusMenuBar, handleNewFolder, handleOpen, handleCloseWindow, handleGetInfo, handleTrashSelected, handleSelectAll, handleCut, handleCopy, handlePaste, handleDuplicate, handleFind]);
+  }, [focusMenuBar, performUndo, performRedo, handleNewFolder, handleOpen, handleCloseWindow, handleGetInfo, handleTrashSelected, handleSelectAll, handleCut, handleCopy, handlePaste, handleDuplicate, handleFind]);
 
   // ============================================
   // OTHER HANDLERS
@@ -874,6 +888,19 @@ export function MenuBar() {
       { label: 'Export Desktop...', action: handleExportDesktop },
     ],
     edit: [
+      {
+        label: undoLabel ? `Undo ${undoLabel}` : 'Undo',
+        shortcut: '⌘Z',
+        action: () => { void performUndo(); },
+        disabled: !canUndo,
+      },
+      {
+        label: redoLabel ? `Redo ${redoLabel}` : 'Redo',
+        shortcut: '⇧⌘Z',
+        action: () => { void performRedo(); },
+        disabled: !canRedo,
+      },
+      { divider: true, label: '' },
       { label: 'Cut', shortcut: '⌘X', action: handleCut, disabled: selectedIds.size === 0 },
       { label: 'Copy', shortcut: '⌘C', action: handleCopy, disabled: selectedIds.size === 0 },
       { label: 'Paste', shortcut: '⌘V', action: handlePaste, disabled: !hasClipboardItems },

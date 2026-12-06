@@ -135,6 +135,22 @@ body {
   user-select: none;
 }
 
+/* Error & status alerts must always be selectable so users can copy-paste them */
+[role="alert"],
+[role="alert"] *,
+[role="alertdialog"] p,
+[role="status"] {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+[role="alert"] button,
+[role="alertdialog"] button,
+[role="status"] button {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 #root {
   width: 100%;
   height: 100%;

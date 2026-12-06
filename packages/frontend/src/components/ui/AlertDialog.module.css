@@ -60,6 +60,9 @@
   color: var(--text);
   -webkit-font-smoothing: none;
   -moz-osx-font-smoothing: unset;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
 }
 
 .message {
@@ -71,6 +74,9 @@
   -moz-osx-font-smoothing: unset;
   white-space: pre-wrap;
   word-wrap: break-word;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
 }
 
 /* Buttons row - right-aligned like classic Mac */

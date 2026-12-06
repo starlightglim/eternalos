@@ -44,6 +44,9 @@
   font-family: var(--font-geneva, 'Geneva', sans-serif);
   font-size: 12px;
   line-height: 1.5;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
 }
 
 .detail {
@@ -57,6 +60,9 @@
   color: var(--window-text-secondary, var(--shadow, #808080));
   background: var(--platinum, #c0c0c0);
   border: 1px solid var(--shadow, #808080);
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
 }
 
 .buttons {

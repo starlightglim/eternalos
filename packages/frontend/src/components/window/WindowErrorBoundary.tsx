@@ -64,7 +64,7 @@ export class WindowErrorBoundary extends Component<WindowErrorBoundaryProps, Win
     const detail = this.state.error instanceof Error ? this.state.error.message : String(this.state.error ?? '');
 
     return (
-      <div className={styles.crash} role="alert">
+      <div className={styles.crash} role="alert" data-no-drag="true">
         <div className={styles.body}>
           <span className={styles.icon} aria-hidden="true">!</span>
           <div className={styles.message}>

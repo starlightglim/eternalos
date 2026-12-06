@@ -36,6 +36,17 @@ function initialsOf(username: string): string {
   return (username.replace(/^@/, '').slice(0, 2) || '?').toUpperCase();
 }
 
+/** Decode legacy HTML entities stored by earlier sanitizeText writes. */
+function decodeLegacyEntities(text: string): string {
+  if (!text.includes('&')) return text;
+  return text
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
 export function MessengerWindow() {
   const user = useAuthStore((s) => s.user);
   const {
@@ -64,6 +75,7 @@ export function MessengerWindow() {
   } = useSocialStore();
 
   const [active, setActive] = useState<ActiveChannel>({ kind: 'updates' });
+  const [mobileView, setMobileView] = useState<'list' | 'thread'>('list');
   const [addUsername, setAddUsername] = useState('');
   const [addStatus, setAddStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [adding, setAdding] = useState(false);
@@ -183,14 +195,22 @@ export function MessengerWindow() {
   };
 
   return (
-    <div className={styles.shell} data-no-drag="true" data-theme-immune="true">
+    <div
+      className={styles.shell}
+      data-no-drag="true"
+      data-theme-immune="true"
+      data-mobile-view={mobileView}
+    >
       {/* Left Buddy List / Channels Sidebar */}
       <aside className={styles.sidebar}>
         <div className={styles.sidebarSection}>
           <button
             type="button"
             className={`${styles.channelBtn} ${active.kind === 'updates' ? styles.channelBtnActive : ''}`}
-            onClick={() => setActive({ kind: 'updates' })}
+            onClick={() => {
+              setActive({ kind: 'updates' });
+              setMobileView('thread');
+            }}
           >
             <span className={styles.updatesIcon}>★</span>
             <span className={styles.channelMeta}>
@@ -224,7 +244,10 @@ export function MessengerWindow() {
           </button>
         </form>
         {addStatus && (
-          <div className={addStatus.kind === 'err' ? styles.statusErr : styles.statusOk}>
+          <div
+            className={addStatus.kind === 'err' ? styles.statusErr : styles.statusOk}
+            role={addStatus.kind === 'err' ? 'alert' : 'status'}
+          >
             {addStatus.text}
           </div>
         )}
@@ -292,7 +315,10 @@ export function MessengerWindow() {
                   key={friend.uid}
                   type="button"
                   className={`${styles.friendBtn} ${isSelected ? styles.channelBtnActive : ''}`}
-                  onClick={() => setActive({ kind: 'dm', friendUid: friend.uid })}
+                  onClick={() => {
+                    setActive({ kind: 'dm', friendUid: friend.uid });
+                    setMobileView('thread');
+                  }}
                 >
                   <span className={styles.avatar}>{initialsOf(friend.username)}</span>
                   <span className={styles.channelMeta}>
@@ -304,7 +330,7 @@ export function MessengerWindow() {
                     </span>
                     <span className={styles.channelSub}>
                       {friend.lastMessage
-                        ? `${friend.lastSenderUid === user?.uid ? 'You: ' : ''}${friend.lastMessage}`
+                        ? `${friend.lastSenderUid === user?.uid ? 'You: ' : ''}${decodeLegacyEntities(friend.lastMessage)}`
                         : 'Say hello!'}
                     </span>
                   </span>
@@ -342,9 +368,19 @@ export function MessengerWindow() {
         {active.kind === 'updates' ? (
           <>
             <header className={styles.paneHeader}>
-              <div>
-                <div className={styles.paneTitle}>★ EternalOS Updates</div>
-                <div className={styles.paneSubtitle}>News, drops & patch notes from @meow</div>
+              <div className={styles.friendHeaderInfo}>
+                <button
+                  type="button"
+                  className={styles.mobileBackBtn}
+                  onClick={() => setMobileView('list')}
+                  aria-label="Back to chats"
+                >
+                  ←
+                </button>
+                <div>
+                  <div className={styles.paneTitle}>★ EternalOS Updates</div>
+                  <div className={styles.paneSubtitle}>News, drops & patch notes from @meow</div>
+                </div>
               </div>
               {isAdmin && (
                 <button
@@ -390,7 +426,7 @@ export function MessengerWindow() {
                   rows={3}
                   required
                 />
-                {annError && <div className={styles.statusErr}>{annError}</div>}
+                {annError && <div className={styles.statusErr} role="alert">{annError}</div>}
                 <div className={styles.annComposerFooter}>
                   <label className={styles.pinCheckbox}>
                     <input
@@ -444,8 +480,8 @@ export function MessengerWindow() {
                         </button>
                       )}
                     </div>
-                    <h3 className={styles.annTitle}>{ann.title}</h3>
-                    <p className={styles.annBody}>{ann.body}</p>
+                    <h3 className={styles.annTitle}>{decodeLegacyEntities(ann.title)}</h3>
+                    <p className={styles.annBody}>{decodeLegacyEntities(ann.body)}</p>
                   </article>
                 ))
               )}
@@ -455,6 +491,14 @@ export function MessengerWindow() {
           <>
             <header className={styles.paneHeader}>
               <div className={styles.friendHeaderInfo}>
+                <button
+                  type="button"
+                  className={styles.mobileBackBtn}
+                  onClick={() => setMobileView('list')}
+                  aria-label="Back to chats"
+                >
+                  ←
+                </button>
                 <span className={styles.avatarLg}>{initialsOf(activeFriend.username)}</span>
                 <div>
                   <div className={styles.paneTitle}>@{activeFriend.username}</div>
@@ -511,7 +555,7 @@ export function MessengerWindow() {
                       className={`${styles.msgRow} ${mine ? styles.msgRowMine : styles.msgRowTheirs}`}
                     >
                       <div className={`${styles.msgBubble} ${mine ? styles.msgMine : styles.msgTheirs}`}>
-                        <div className={styles.msgBody}>{msg.body}</div>
+                        <div className={styles.msgBody}>{decodeLegacyEntities(msg.body)}</div>
                         <div className={styles.msgTime}>{formatShortTime(msg.createdAt)}</div>
                       </div>
                     </div>

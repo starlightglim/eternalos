@@ -22,7 +22,7 @@ import type {
   WindowStyleOverride,
 } from '../types';
 import type { CSSAssetMeta } from '../routes/upload';
-import { sanitizeText, isFirstPartyAssetUrl } from '../utils/sanitize';
+import { sanitizePlainText, sanitizeText, isFirstPartyAssetUrl } from '../utils/sanitize';
 import { HttpError } from '../utils/httpError';
 
 // Default storage quota: 100MB per user
@@ -2172,10 +2172,10 @@ export class UserDesktop {
     const currentConfig = (item.widgetConfig || { entries: [] }) as GuestbookConfig;
     const entries = currentConfig.entries || [];
 
-    // Add new entry — sanitize on write to prevent stored XSS
+    // Add new entry — strip control chars & cap length (React escapes on render)
     const newEntry: GuestbookEntry = {
-      name: sanitizeText(entry.name, 50),
-      message: sanitizeText(entry.message, 500),
+      name: sanitizePlainText(entry.name, 50),
+      message: sanitizePlainText(entry.message, 500),
       timestamp: Date.now(),
     };
 
