@@ -11,6 +11,7 @@ import { UserDesktop } from './durable-objects/UserDesktop';
 import { RateLimiter } from './durable-objects/RateLimiter';
 import { AuthCoordinator } from './durable-objects/AuthCoordinator';
 import { BazaarCoordinator } from './durable-objects/BazaarCoordinator';
+import { SocialHub } from './durable-objects/SocialHub';
 import { OrchestratorAgent } from './agents/OrchestratorAgent';
 import { AppOutbound, EternalService } from './services/EternalService';
 import { AppLogTail, AppRunner } from './durable-objects/AppRunner';
@@ -31,6 +32,7 @@ export interface Env {
   RATE_LIMITER: DurableObjectNamespace;
   AUTH_COORDINATOR: DurableObjectNamespace;
   BAZAAR_COORDINATOR: DurableObjectNamespace;
+  SOCIAL_HUB: DurableObjectNamespace;
   OrchestratorAgent: DurableObjectNamespace<OrchestratorAgent>;
   APP_RUNNER: DurableObjectNamespace<AppRunner>;
 
@@ -82,11 +84,12 @@ export interface Env {
   // set this to "0" so a soft-deleted account is immediately due for purge.
   ACCOUNT_DELETION_GRACE_DAYS?: string;
   ALLOWED_ORIGINS?: string; // Comma-separated list of allowed origins for production
+  ADMIN_USERNAMES?: string; // Comma-separated usernames allowed to post official updates (e.g. "meow")
   FROM_EMAIL?: string; // Sender email address (e.g., "EternalOS <noreply@eternalos.app>")
   APP_URL?: string; // Base URL for the app (e.g., "https://eternalos.app")
 }
 
-export { UserDesktop, RateLimiter, AuthCoordinator, BazaarCoordinator, OrchestratorAgent, EternalService, AppRunner, AppOutbound, AppLogTail };
+export { UserDesktop, RateLimiter, AuthCoordinator, BazaarCoordinator, SocialHub, OrchestratorAgent, EternalService, AppRunner, AppOutbound, AppLogTail };
 
 export default {
   /**

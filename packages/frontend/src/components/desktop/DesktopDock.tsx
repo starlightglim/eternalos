@@ -32,6 +32,7 @@ const WINDOW_GLYPH: Record<string, string> = {
   'share-dialog': '↗',
   'css-editor': '{}',
   'sticker-book': '✦',
+  messenger: '✉',
   trash: '⌫',
 };
 

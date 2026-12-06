@@ -1,6 +1,8 @@
 import { openAppearance } from '../../utils/openAppearance';
 import { openCSSEditor } from '../../utils/openCSSEditor';
 import { openStickerBook } from '../../utils/openStickerBook';
+import { openMessengerWindow } from '../../utils/openMessenger';
+import { useSocialStore } from '../../stores/socialStore';
 import { BarModules } from './BarModules';
 import { barFromTokens } from '../../utils/riceInfo';
 import { useAppearanceStore } from '../../stores/appearanceStore';
@@ -921,6 +923,7 @@ export function MenuBar() {
       ] : []),
       { divider: true, label: '' },
       { label: 'Settings...', action: handleOpenPreferences },
+      { label: 'Messenger...', action: () => { openMessengerWindow(); setActiveMenu(null); }, disabled: !isApiConfigured },
       { label: 'Empty Trash...', action: handleEmptyTrash },
       { divider: true, label: '' },
       { label: 'Log Out', action: handleLogout, disabled: !isApiConfigured },
@@ -978,8 +981,9 @@ export function MenuBar() {
         </div>
       )}
 
-      {/* Right side: optional ambient soundtrack pill + polybar-style modules */}
+      {/* Right side: optional ambient soundtrack pill + Messenger pill + polybar-style modules */}
       <RoomSoundtrackPill />
+      {isApiConfigured && <MenuBarMessengerPill />}
       <BarModules onOpenBazaar={handleOpenBazaar} />
       {rightIconVal && (
         <div className={styles.rightCharm} aria-hidden="true">
@@ -987,6 +991,74 @@ export function MenuBar() {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Compact Messenger launcher in the menu bar with a live unread badge
+ * (polls /api/social/overview lightly every 30s when signed in).
+ */
+function MenuBarMessengerPill() {
+  const user = useAuthStore((s) => s.user);
+  const totalUnread = useSocialStore((s) => s.totalUnread);
+  const refreshOverview = useSocialStore((s) => s.refreshOverview);
+
+  useEffect(() => {
+    if (!user) return;
+    void refreshOverview();
+    const timer = window.setInterval(() => {
+      void refreshOverview();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [user, refreshOverview]);
+
+  if (!user) return null;
+
+  return (
+    <button
+      type="button"
+      onClick={openMessengerWindow}
+      title={totalUnread > 0 ? `Messenger (${totalUnread} unread)` : 'Open Messenger'}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 4,
+        height: 'calc(100% - 4px)',
+        margin: '0 4px',
+        padding: '0 7px',
+        border: 'none',
+        borderRadius: 4,
+        background: 'transparent',
+        color: 'inherit',
+        fontFamily: 'inherit',
+        fontSize: 'inherit',
+        fontWeight: 600,
+        cursor: 'pointer',
+      }}
+    >
+      <span aria-hidden="true">✉</span>
+      <span>Messages</span>
+      {totalUnread > 0 && (
+        <span
+          style={{
+            minWidth: 15,
+            height: 15,
+            padding: '0 4px',
+            borderRadius: 999,
+            background: '#ef4444',
+            color: '#ffffff',
+            fontSize: 9,
+            fontWeight: 700,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            lineHeight: 1,
+          }}
+        >
+          {totalUnread > 99 ? '99+' : totalUnread}
+        </span>
+      )}
+    </button>
   );
 }
 

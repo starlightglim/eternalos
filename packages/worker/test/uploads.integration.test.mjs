@@ -469,4 +469,99 @@ describe('uploads and file serving', () => {
     assert.equal(patchProfile.response.status, 200, JSON.stringify(patchProfile.body));
     assert.equal(patchProfile.body.profile.designTokens['icon.default.folder'], folderIconUrl);
   });
+
+  it('enforces friends-only DMs and @meow-only official announcements in SocialHub', async () => {
+    const alice = await signup();
+    const bob = await signup();
+
+    // Sign up admin user @meow
+    const meowSignup = await json('/api/auth/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...ip('meow') },
+      body: JSON.stringify({
+        email: `meow-${Date.now()}@example.com`,
+        password: 'ValidPassword123!',
+        username: 'meow',
+      }),
+    });
+    assert.equal(meowSignup.response.status, 200, JSON.stringify(meowSignup.body));
+    const meow = meowSignup.body;
+
+    // 1. Non-friends cannot DM
+    const blockedDm = await json(`/api/social/messages/${bob.user.uid}`, {
+      method: 'POST',
+      headers: { ...auth(alice.token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: 'hi stranger' }),
+    });
+    assert.equal(blockedDm.response.status, 403);
+
+    // 2. Friend request -> accept -> DM works with unread tracking
+    const reqRes = await json('/api/social/friends/request', {
+      method: 'POST',
+      headers: { ...auth(alice.token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: bob.user.username }),
+    });
+    assert.equal(reqRes.response.status, 200);
+    assert.equal(reqRes.body.status, 'pending');
+
+    const bobOverview1 = await json('/api/social/overview', { headers: auth(bob.token) });
+    assert.equal(bobOverview1.response.status, 200);
+    assert.equal(bobOverview1.body.isAdmin, false);
+    assert.equal(bobOverview1.body.incomingRequests.length, 1);
+    assert.equal(bobOverview1.body.incomingRequests[0].uid, alice.user.uid);
+
+    const accRes = await json('/api/social/friends/accept', {
+      method: 'POST',
+      headers: { ...auth(bob.token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uid: alice.user.uid }),
+    });
+    assert.equal(accRes.response.status, 200);
+
+    const sendRes = await json(`/api/social/messages/${bob.user.uid}`, {
+      method: 'POST',
+      headers: { ...auth(alice.token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: 'hey bob!' }),
+    });
+    assert.equal(sendRes.response.status, 200);
+    assert.equal(sendRes.body.message.body, 'hey bob!');
+
+    const bobOverview2 = await json('/api/social/overview', { headers: auth(bob.token) });
+    assert.equal(bobOverview2.body.friends[0].unreadCount, 1);
+
+    const listRes = await json(`/api/social/messages/${alice.user.uid}`, { headers: auth(bob.token) });
+    assert.equal(listRes.response.status, 200);
+    assert.equal(listRes.body.messages.length, 1);
+    assert.equal(listRes.body.messages[0].body, 'hey bob!');
+
+    const bobOverview3 = await json('/api/social/overview', { headers: auth(bob.token) });
+    assert.equal(bobOverview3.body.friends[0].unreadCount, 0);
+
+    // 3. Regular user cannot post official updates; @meow can
+    const nonAdminAnn = await json('/api/social/announcements', {
+      method: 'POST',
+      headers: { ...auth(alice.token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Fake', body: 'Nope', tag: 'update' }),
+    });
+    assert.equal(nonAdminAnn.response.status, 403);
+
+    const meowOverview = await json('/api/social/overview', { headers: auth(meow.token) });
+    assert.equal(meowOverview.body.isAdmin, true);
+
+    const postAnn = await json('/api/social/announcements', {
+      method: 'POST',
+      headers: { ...auth(meow.token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Messenger is live!',
+        body: 'Add friends and chat right from your desktop.',
+        tag: 'feature',
+        pinned: true,
+      }),
+    });
+    assert.equal(postAnn.response.status, 200, JSON.stringify(postAnn.body));
+
+    const aliceOverview = await json('/api/social/overview', { headers: auth(alice.token) });
+    assert.equal(aliceOverview.body.announcements.length, 1);
+    assert.equal(aliceOverview.body.announcements[0].title, 'Messenger is live!');
+    assert.equal(aliceOverview.body.unreadAnnouncements, 1);
+  });
 });

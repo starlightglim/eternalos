@@ -76,6 +76,20 @@ import {
   handleBazaarServeAsset,
 } from './bazaar';
 import {
+  handleCreateAnnouncement,
+  handleDeleteAnnouncement,
+  handleFriendAccept,
+  handleFriendBlock,
+  handleFriendDecline,
+  handleFriendRemove,
+  handleFriendRequest,
+  handleFriendUnblock,
+  handleListMessages,
+  handleReadAnnouncements,
+  handleSendMessage,
+  handleSocialOverview,
+} from './social';
+import {
   handleChangePassword,
   handleChangeUsername,
   handleCancelDeletion,
@@ -1318,6 +1332,94 @@ export const ROUTES: RouteDefinition[] = [
     match: regex(/^\/api\/guestbook\/([^/]+)\/([^/]+)$/),
     policy: { auth: 'none', rateLimit: RATE_LIMIT_API },
     handler: handleGuestbookSign,
+  },
+
+  // -------------------------------------------------------------------
+  // Social / Messenger (require auth)
+  // -------------------------------------------------------------------
+  {
+    name: 'social-overview',
+    method: 'GET',
+    match: exact('/api/social/overview'),
+    policy: { auth: 'required', rateLimit: RATE_LIMIT_API },
+    handler: (c) => handleSocialOverview(c.request, c.env, requireAuthContext(c)),
+  },
+  {
+    name: 'social-friend-request',
+    method: 'POST',
+    match: exact('/api/social/friends/request'),
+    policy: { auth: 'required', rateLimit: RATE_LIMIT_API },
+    handler: (c) => handleFriendRequest(c.request, c.env, requireAuthContext(c)),
+  },
+  {
+    name: 'social-friend-accept',
+    method: 'POST',
+    match: exact('/api/social/friends/accept'),
+    policy: { auth: 'required', rateLimit: RATE_LIMIT_API },
+    handler: (c) => handleFriendAccept(c.request, c.env, requireAuthContext(c)),
+  },
+  {
+    name: 'social-friend-decline',
+    method: 'POST',
+    match: exact('/api/social/friends/decline'),
+    policy: { auth: 'required', rateLimit: RATE_LIMIT_API },
+    handler: (c) => handleFriendDecline(c.request, c.env, requireAuthContext(c)),
+  },
+  {
+    name: 'social-friend-block',
+    method: 'POST',
+    match: exact('/api/social/friends/block'),
+    policy: { auth: 'required', rateLimit: RATE_LIMIT_API },
+    handler: (c) => handleFriendBlock(c.request, c.env, requireAuthContext(c)),
+  },
+  {
+    name: 'social-friend-unblock',
+    method: 'POST',
+    match: exact('/api/social/friends/unblock'),
+    policy: { auth: 'required', rateLimit: RATE_LIMIT_API },
+    handler: (c) => handleFriendUnblock(c.request, c.env, requireAuthContext(c)),
+  },
+  {
+    name: 'social-friend-remove',
+    method: 'DELETE',
+    match: prefix('/api/social/friends/'),
+    policy: { auth: 'required', rateLimit: RATE_LIMIT_API },
+    handler: (c) => handleFriendRemove(c.request, c.env, requireAuthContext(c), c.params[0]),
+  },
+  {
+    name: 'social-messages-list',
+    method: 'GET',
+    match: prefix('/api/social/messages/'),
+    policy: { auth: 'required', rateLimit: RATE_LIMIT_API },
+    handler: (c) => handleListMessages(c.request, c.env, requireAuthContext(c), c.params[0]),
+  },
+  {
+    name: 'social-messages-send',
+    method: 'POST',
+    match: prefix('/api/social/messages/'),
+    policy: { auth: 'required', rateLimit: RATE_LIMIT_API },
+    handler: (c) => handleSendMessage(c.request, c.env, requireAuthContext(c), c.params[0]),
+  },
+  {
+    name: 'social-announcements-read',
+    method: 'POST',
+    match: exact('/api/social/announcements/read'),
+    policy: { auth: 'required', rateLimit: RATE_LIMIT_API },
+    handler: (c) => handleReadAnnouncements(c.request, c.env, requireAuthContext(c)),
+  },
+  {
+    name: 'social-announcements-create',
+    method: 'POST',
+    match: exact('/api/social/announcements'),
+    policy: { auth: 'required', rateLimit: RATE_LIMIT_API },
+    handler: (c) => handleCreateAnnouncement(c.request, c.env, requireAuthContext(c)),
+  },
+  {
+    name: 'social-announcements-delete',
+    method: 'DELETE',
+    match: prefix('/api/social/announcements/'),
+    policy: { auth: 'required', rateLimit: RATE_LIMIT_API },
+    handler: (c) => handleDeleteAnnouncement(c.request, c.env, requireAuthContext(c), c.params[0]),
   },
 ];
 

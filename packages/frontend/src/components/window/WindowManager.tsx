@@ -33,6 +33,7 @@ const AppearancePanel = lazy(() => import('../viewers/AppearancePanel').then(({ 
 const CSSEditor = lazy(() => import('../viewers/CSSEditor').then(({ CSSEditor: component }) => ({ default: component })));
 const StickerBook = lazy(() => import('../viewers/StickerBook').then(({ StickerBook: component }) => ({ default: component })));
 const BazaarWindow = lazy(() => import('../viewers/BazaarWindow').then(({ BazaarWindow: component }) => ({ default: component })));
+const MessengerWindow = lazy(() => import('../viewers/MessengerWindow').then(({ MessengerWindow: component }) => ({ default: component })));
 const CursorCreator = lazy(() => import('../viewers/CursorCreator').then(({ CursorCreator: component }) => ({ default: component })));
 const ShareDialog = lazy(() => import('../viewers/ShareDialog').then(({ ShareDialog: component }) => ({ default: component })));
 const ProfileWindow = lazy(() => import('../viewers/ProfileWindow').then(({ ProfileWindow: component }) => ({ default: component })));
@@ -358,6 +359,9 @@ const WindowContent = memo(function WindowContent({
 
     case 'bazaar':
       return <BazaarWindow />;
+
+    case 'messenger':
+      return <MessengerWindow />;
 
     case 'cursor-creator':
       return <CursorCreator />;
