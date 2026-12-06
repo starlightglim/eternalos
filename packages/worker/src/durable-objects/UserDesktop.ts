@@ -1297,8 +1297,8 @@ export class UserDesktop {
     for (const field of colorFields) {
       const value = filteredUpdates[field];
       if (typeof value === 'string') {
-        // Max length to prevent abuse
-        if (value.length > 500) {
+        // Max length to prevent abuse (multi-layer CSS gradients like Frutiger Aero run ~550 chars)
+        if (value.length > 2000) {
           throw new Error(`${field} value too long`);
         }
         // Block dangerous patterns
