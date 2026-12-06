@@ -84,6 +84,7 @@ import {
   handleFriendRemove,
   handleFriendRequest,
   handleFriendUnblock,
+  handleLinkPreview,
   handleListMessages,
   handleReadAnnouncements,
   handleSendMessage,
@@ -1343,6 +1344,13 @@ export const ROUTES: RouteDefinition[] = [
     match: exact('/api/social/overview'),
     policy: { auth: 'required', rateLimit: RATE_LIMIT_API },
     handler: (c) => handleSocialOverview(c.request, c.env, requireAuthContext(c)),
+  },
+  {
+    name: 'social-link-preview',
+    method: 'GET',
+    match: exact('/api/social/link-preview'),
+    policy: { auth: 'required', rateLimit: RATE_LIMIT_API },
+    handler: (c) => handleLinkPreview(c.request),
   },
   {
     name: 'social-friend-request',

@@ -135,3 +135,22 @@ export function deleteAnnouncement(id: string): Promise<{ success: boolean }> {
     method: 'DELETE',
   });
 }
+
+export interface LinkPreview {
+  url: string;
+  domain: string;
+  title: string;
+  description: string | null;
+  image: string | null;
+  siteName: string | null;
+}
+
+export async function fetchLinkPreview(url: string): Promise<LinkPreview | null> {
+  try {
+    return await apiRequest<LinkPreview>(
+      `/api/social/link-preview?url=${encodeURIComponent(url)}`
+    );
+  } catch {
+    return null;
+  }
+}

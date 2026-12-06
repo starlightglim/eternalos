@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useAuthStore } from '../../stores/authStore';
 import { useSocialStore } from '../../stores/socialStore';
 import type { AnnouncementTag } from '../../services/social';
+import { RichTextWithEmbeds } from '../ui/RichTextWithEmbeds';
 import styles from './MessengerWindow.module.css';
 
 type ActiveChannel = { kind: 'updates' } | { kind: 'dm'; friendUid: string };
@@ -481,7 +482,9 @@ export function MessengerWindow() {
                       )}
                     </div>
                     <h3 className={styles.annTitle}>{decodeLegacyEntities(ann.title)}</h3>
-                    <p className={styles.annBody}>{decodeLegacyEntities(ann.body)}</p>
+                    <div className={styles.annBody}>
+                      <RichTextWithEmbeds text={decodeLegacyEntities(ann.body)} />
+                    </div>
                   </article>
                 ))
               )}
@@ -555,7 +558,12 @@ export function MessengerWindow() {
                       className={`${styles.msgRow} ${mine ? styles.msgRowMine : styles.msgRowTheirs}`}
                     >
                       <div className={`${styles.msgBubble} ${mine ? styles.msgMine : styles.msgTheirs}`}>
-                        <div className={styles.msgBody}>{decodeLegacyEntities(msg.body)}</div>
+                        <div className={styles.msgBody}>
+                          <RichTextWithEmbeds
+                            text={decodeLegacyEntities(msg.body)}
+                            tone={mine ? 'inverted' : 'default'}
+                          />
+                        </div>
                         <div className={styles.msgTime}>{formatShortTime(msg.createdAt)}</div>
                       </div>
                     </div>

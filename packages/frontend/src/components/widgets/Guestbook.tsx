@@ -16,6 +16,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useDesktopStore } from '../../stores/desktopStore';
 import { useAlertStore } from '../../stores/alertStore';
 import { postGuestbookEntry } from '../../services/api';
+import { RichTextWithEmbeds } from '../ui/RichTextWithEmbeds';
 import styles from './Guestbook.module.css';
 
 interface GuestbookProps {
@@ -311,7 +312,12 @@ export function Guestbook({ itemId, ownerUid, config, isOwner, onConfigUpdate }:
                         )}
                       </div>
                     </div>
-                    <p className={styles.entryMessage}>{decodeLegacyEntities(entry.message)}</p>
+                    <div className={styles.entryMessage}>
+                      <RichTextWithEmbeds
+                        text={decodeLegacyEntities(entry.message)}
+                        enableWebPreviews={Boolean(authUser)}
+                      />
+                    </div>
                   </div>
                 </article>
               );
