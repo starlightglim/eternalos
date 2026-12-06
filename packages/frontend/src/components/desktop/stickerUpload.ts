@@ -42,11 +42,13 @@ export async function createStickerFromFile(
   const item = await uploadFile(file, null, position);
   if (!item) return false;
 
-  // The apply: patch the uploaded image into a sticker. Refused → false,
-  // "Sync Failed" already surfaced, and the item rolled back to the plain
-  // image the server acknowledged — nothing looks sticker-applied.
+  // The apply: patch the uploaded image into a public sticker (decorative
+  // desktop stickers should show up on visitor views too; owners can toggle
+  // privacy from the sticker's context menu). Refused → false, "Sync Failed"
+  // already surfaced, and the item rolled back to the plain image.
   return updateItem(item.id, {
     type: 'sticker',
+    isPublic: true,
     stickerConfig: { ...DEFAULT_STICKER_CONFIG },
   });
 }

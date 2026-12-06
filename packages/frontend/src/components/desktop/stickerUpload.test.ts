@@ -53,7 +53,7 @@ test('a successful sticker flow uploads through the store and applies the sticke
   // The apply reached the server as a queued write, and the acknowledged
   // snapshot holds the sticker the server confirmed.
   expect(api.updateItems).toHaveBeenCalledWith([
-    { id: 'sticker-upload', updates: { type: 'sticker', stickerConfig: { ...STICKER_CONFIG } } },
+    { id: 'sticker-upload', updates: { type: 'sticker', isPublic: true, stickerConfig: { ...STICKER_CONFIG } } },
   ]);
   expect(getAcknowledgedItem('sticker-upload')?.type).toBe('sticker');
 });

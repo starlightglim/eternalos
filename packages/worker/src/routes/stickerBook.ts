@@ -13,31 +13,75 @@ import type { AuthContext } from '../middleware/auth';
 import type { StickerBookAirdrop, StickerBookItem } from '../types';
 import { sanitizeText } from '../utils/sanitize';
 
-const MAX_STICKER_BOOK_BYTES = 2 * 1024 * 1024; // 2MB per PNG
+const MAX_STICKER_BOOK_BYTES = 5 * 1024 * 1024; // 5MB per PNG/GIF/WebP
 const MAX_STICKER_BOOK_COUNT = 36;
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-function hasPngSignature(bytes: Uint8Array): boolean {
-  if (bytes.length < PNG_SIGNATURE.length) return false;
-  for (let i = 0; i < PNG_SIGNATURE.length; i++) {
-    if (bytes[i] !== PNG_SIGNATURE[i]) return false;
-  }
-  return true;
+interface DetectedStickerFormat {
+  mime: 'image/png' | 'image/gif' | 'image/webp';
+  ext: 'png' | 'gif' | 'webp';
 }
 
-function sanitizePngFilename(rawName: string): string {
-  const withoutExt = rawName.replace(/\.png$/i, '');
+function detectStickerImageFormat(bytes: Uint8Array): DetectedStickerFormat | null {
+  if (bytes.length >= PNG_SIGNATURE.length) {
+    let isPng = true;
+    for (let i = 0; i < PNG_SIGNATURE.length; i++) {
+      if (bytes[i] !== PNG_SIGNATURE[i]) {
+        isPng = false;
+        break;
+      }
+    }
+    if (isPng) return { mime: 'image/png', ext: 'png' };
+  }
+  // GIF87a or GIF89a
+  if (
+    bytes.length >= 6 &&
+    bytes[0] === 0x47 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x38 &&
+    (bytes[4] === 0x37 || bytes[4] === 0x39) &&
+    bytes[5] === 0x61
+  ) {
+    return { mime: 'image/gif', ext: 'gif' };
+  }
+  // RIFF....WEBP
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return { mime: 'image/webp', ext: 'webp' };
+  }
+  return null;
+}
+
+function contentTypeFromFilename(filename: string): string {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  return 'image/png';
+}
+
+function sanitizeStickerFilename(rawName: string, ext: 'png' | 'gif' | 'webp'): string {
+  const withoutExt = rawName.replace(/\.(png|gif|webp)$/i, '');
   const cleaned = withoutExt
     .replace(/[^a-zA-Z0-9._-]+/g, '-')
     .replace(/\.+/g, '.')
     .replace(/^[-.]+|[-.]+$/g, '')
     .slice(0, 64);
-  return `${cleaned || 'sticker'}.png`;
+  return `${cleaned || 'sticker'}.${ext}`;
 }
 
 function labelFromFilename(rawName: string): string {
   const base = rawName
-    .replace(/\.png$/i, '')
+    .replace(/\.(png|gif|webp)$/i, '')
     .replace(/[_-]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -108,16 +152,17 @@ export async function handleUploadStickerBookPng(
     }
     if (fileBlob.size > MAX_STICKER_BOOK_BYTES) {
       return Response.json(
-        { error: 'Sticker PNG must be under 2MB.' },
+        { error: 'Sticker image must be under 5MB.' },
         { status: 400 }
       );
     }
 
     const buffer = await fileBlob.arrayBuffer();
     const bytes = new Uint8Array(buffer);
-    if (!hasPngSignature(bytes)) {
+    const detected = detectStickerImageFormat(bytes);
+    if (!detected) {
       return Response.json(
-        { error: 'Only valid PNG images are supported for Sticker Book.' },
+        { error: 'Only valid PNG, GIF, or WebP images are supported for Sticker Book.' },
         { status: 400 }
       );
     }
@@ -157,18 +202,18 @@ export async function handleUploadStickerBookPng(
     }
 
     const stickerId = crypto.randomUUID();
-    const safeFilename = sanitizePngFilename(fileBlob.name || 'sticker.png');
+    const safeFilename = sanitizeStickerFilename(fileBlob.name || `sticker.${detected.ext}`, detected.ext);
     const rawLabel = formData.get('label');
     const label =
       typeof rawLabel === 'string' && rawLabel.trim()
-        ? sanitizeText(rawLabel).slice(0, 40) || labelFromFilename(fileBlob.name || 'sticker.png')
-        : labelFromFilename(fileBlob.name || 'sticker.png');
+        ? sanitizeText(rawLabel).slice(0, 40) || labelFromFilename(fileBlob.name || `sticker.${detected.ext}`)
+        : labelFromFilename(fileBlob.name || `sticker.${detected.ext}`);
     const width = clampDim(formData.get('width'), 128);
     const height = clampDim(formData.get('height'), 128);
     const r2Key = `${auth.uid}/sticker-book/${stickerId}/${safeFilename}`;
 
     await env.ETERNALOS_FILES.put(r2Key, buffer, {
-      httpMetadata: { contentType: 'image/png' },
+      httpMetadata: { contentType: detected.mime },
       customMetadata: {
         uploadedBy: auth.uid,
         stickerId,
@@ -282,7 +327,12 @@ export async function handleServeStickerBookPng(
     }
 
     const headers = new Headers();
-    headers.set('Content-Type', 'image/png');
+    const storedType = object.httpMetadata?.contentType;
+    const safeContentType =
+      storedType === 'image/png' || storedType === 'image/gif' || storedType === 'image/webp'
+        ? storedType
+        : contentTypeFromFilename(filename);
+    headers.set('Content-Type', safeContentType);
     headers.set('Content-Length', object.size.toString());
     headers.set('Cache-Control', 'public, max-age=31536000, immutable');
     headers.set('ETag', object.httpEtag);

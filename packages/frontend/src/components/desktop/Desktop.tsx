@@ -1595,6 +1595,15 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
         },
         { id: 'divider-2', label: '', divider: true },
         {
+          id: 'toggle-sticker-public',
+          label: 'Visible to Visitors',
+          checked: Boolean(item.isPublic),
+          action: () => {
+            updateItem(item.id, { isPublic: !item.isPublic });
+          },
+        },
+        { id: 'divider-3', label: '', divider: true },
+        {
           id: 'remove-sticker',
           label: 'Remove Sticker',
           action: () => {

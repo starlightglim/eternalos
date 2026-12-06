@@ -303,6 +303,26 @@ describe('uploads and file serving', () => {
     assert.equal(afterList.body.stickers.length, 0);
     const afterServe = await worker.fetch(`${BASE_URL}${sticker.url}`);
     assert.equal(afterServe.status, 404);
+
+    // Valid GIF89a upload also persists and serves with image/gif content-type
+    const GIF_BYTES = Buffer.from(
+      'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+      'base64'
+    );
+    const gifForm = multipart({
+      file: { name: 'dance.gif', type: 'image/gif', bytes: GIF_BYTES },
+      label: 'Dancing Cat',
+    });
+    const gifUpRes = await worker.fetch(`${BASE_URL}/api/sticker-book`, {
+      method: 'POST', headers: auth(user.token, gifForm.headers), body: gifForm.body,
+    });
+    assert.equal(gifUpRes.status, 200);
+    const { sticker: gifSticker } = await gifUpRes.json();
+    assert.match(gifSticker.url, /\.gif$/);
+    const gifServed = await worker.fetch(`${BASE_URL}${gifSticker.url}`);
+    assert.equal(gifServed.status, 200);
+    assert.equal(gifServed.headers.get('content-type'), 'image/gif');
+    assert.deepEqual(Buffer.from(await gifServed.arrayBuffer()), GIF_BYTES);
   });
 
   it('persists expanded per-window styleOverride fields and rejects cross-origin sticker URLs', async () => {

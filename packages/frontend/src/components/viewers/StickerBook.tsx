@@ -54,16 +54,20 @@ function formatFolio(pageNumber: number): string {
   return String(pageNumber).padStart(2, '0');
 }
 
-function labelFromPngFilename(filename: string): string {
+function labelFromStickerFilename(filename: string): string {
   const base = filename
-    .replace(/\.png$/i, '')
+    .replace(/\.(png|gif|webp)$/i, '')
     .replace(/[_-]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   return (base || 'Custom Sticker').slice(0, 28);
 }
 
-function preparePngStickerFile(
+function isGifFile(file: File): boolean {
+  return file.type === 'image/gif' || file.name.toLowerCase().endsWith('.gif');
+}
+
+function prepareStickerFile(
   file: File
 ): Promise<{ file: File; width: number; height: number }> {
   return new Promise((resolve, reject) => {
@@ -73,8 +77,8 @@ function preparePngStickerFile(
       try {
         const natW = img.naturalWidth || 128;
         const natH = img.naturalHeight || 128;
-        // Keep original file bytes if already within max dimensions
-        if (natW <= MAX_UPLOAD_DIMENSION && natH <= MAX_UPLOAD_DIMENSION) {
+        // Preserve animated GIFs and already-compact images untouched (drawing a GIF to canvas freezes animation)
+        if (isGifFile(file) || (natW <= MAX_UPLOAD_DIMENSION && natH <= MAX_UPLOAD_DIMENSION)) {
           resolve({ file, width: natW, height: natH });
           return;
         }
@@ -106,14 +110,14 @@ function preparePngStickerFile(
           'image/png'
         );
       } catch (err) {
-        reject(err instanceof Error ? err : new Error('Failed to process PNG'));
+        reject(err instanceof Error ? err : new Error('Failed to process sticker image'));
       } finally {
         URL.revokeObjectURL(objectUrl);
       }
     };
     img.onerror = () => {
       URL.revokeObjectURL(objectUrl);
-      reject(new Error('Could not read PNG file'));
+      reject(new Error('Could not read image file'));
     };
     img.src = objectUrl;
   });
@@ -283,16 +287,22 @@ export function StickerBook() {
       e.target.value = '';
       if (!file) return;
 
-      const isPng =
-        file.type === 'image/png' || file.name.toLowerCase().endsWith('.png');
-      if (!isPng) {
-        flashStatus('Please upload a PNG image.');
+      const lowerName = file.name.toLowerCase();
+      const isSupported =
+        file.type === 'image/png' ||
+        file.type === 'image/gif' ||
+        file.type === 'image/webp' ||
+        lowerName.endsWith('.png') ||
+        lowerName.endsWith('.gif') ||
+        lowerName.endsWith('.webp');
+      if (!isSupported) {
+        flashStatus('Please upload a PNG, GIF, or WebP image.');
         return;
       }
 
       try {
-        const prepared = await preparePngStickerFile(file);
-        const label = labelFromPngFilename(file.name);
+        const prepared = await prepareStickerFile(file);
+        const label = labelFromStickerFilename(file.name);
         await uploadCustomSticker(prepared.file, {
           label,
           width: prepared.width,
@@ -301,7 +311,7 @@ export function StickerBook() {
         setSpreadIndex(0);
         flashStatus(`Added "${label}" to Page 1`);
       } catch (err) {
-        flashStatus(err instanceof Error ? err.message : 'Could not upload PNG.');
+        flashStatus(err instanceof Error ? err.message : 'Could not upload sticker.');
       }
     },
     [uploadCustomSticker, flashStatus]
@@ -460,7 +470,7 @@ export function StickerBook() {
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/png"
+        accept="image/png,image/gif,image/webp"
         className={styles.hiddenInput}
         onChange={handlePngUpload}
       />
@@ -474,9 +484,9 @@ export function StickerBook() {
             className={styles.brassUploadBtn}
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
-            title="Upload a PNG sticker to Page 1"
+            title="Upload a PNG, GIF, or WebP sticker to Page 1"
           >
-            {uploading ? 'Uploading…' : '+ Upload PNG'}
+            {uploading ? 'Uploading…' : '+ Upload PNG / GIF'}
           </button>
         </div>
 
