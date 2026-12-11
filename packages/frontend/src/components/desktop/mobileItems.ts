@@ -28,6 +28,7 @@ const WIDGET_HEIGHTS: Record<string, number> = {
   'music-player': 350,
   'pixel-canvas': 380,
   'link-board': 300,
+  'holiday-tree': 440,
 };
 
 /** What tapping `item` does on a viewport of `width` x `height`. */

@@ -11,12 +11,14 @@ import type {
   MusicPlayerConfig,
   PixelCanvasConfig,
   LinkBoardConfig,
+  HolidayTreeConfig,
 } from '../../types';
 import { StickyNote } from './StickyNote';
 import { Guestbook } from './Guestbook';
 import { MusicPlayer } from './MusicPlayer';
 import { PixelCanvas } from './PixelCanvas';
 import { LinkBoard } from './LinkBoard';
+import { HolidayTree } from './HolidayTree';
 
 interface WidgetRendererProps {
   item: DesktopItem;
@@ -36,6 +38,7 @@ function inferWidgetType(name: string): WidgetType | null {
   if (lower.includes('music') || lower.includes('player')) return 'music-player';
   if (lower.includes('pixel') || lower.includes('canvas') || lower.includes('draw')) return 'pixel-canvas';
   if (lower.includes('link') || lower.includes('board') || lower.includes('bookmark')) return 'link-board';
+  if (lower.includes('tree') || lower.includes('holiday') || lower.includes('christmas')) return 'holiday-tree';
   return null;
 }
 
@@ -75,6 +78,7 @@ export function WidgetRenderer({ item, isOwner, onConfigUpdate, ownerUid }: Widg
   const musicPlayerConfig = widgetConfig as MusicPlayerConfig | undefined;
   const pixelCanvasConfig = widgetConfig as PixelCanvasConfig | undefined;
   const linkBoardConfig = widgetConfig as LinkBoardConfig | undefined;
+  const holidayTreeConfig = widgetConfig as HolidayTreeConfig | undefined;
 
   switch (widgetType as WidgetType) {
     case 'sticky-note':
@@ -123,6 +127,17 @@ export function WidgetRenderer({ item, isOwner, onConfigUpdate, ownerUid }: Widg
         <LinkBoard
           itemId={item.id}
           config={linkBoardConfig}
+          isOwner={isOwner}
+          onConfigUpdate={handleConfigUpdate}
+        />
+      );
+
+    case 'holiday-tree':
+      return (
+        <HolidayTree
+          itemId={item.id}
+          ownerUid={ownerUid || ''}
+          config={holidayTreeConfig}
           isOwner={isOwner}
           onConfigUpdate={handleConfigUpdate}
         />

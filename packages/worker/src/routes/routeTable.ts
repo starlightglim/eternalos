@@ -145,6 +145,7 @@ import {
   handlePutDraft,
 } from './games';
 import { handleGuestbookSign } from './guestbook';
+import { handleHolidayTreeDecorate } from './holidayTree';
 import { handleOgImage } from './ogImage';
 import type { RouteContext, RouteDefinition, RouteHandler, RouteHandlerResult, PathMatcher } from './router';
 import {
@@ -1333,6 +1334,14 @@ export const ROUTES: RouteDefinition[] = [
     match: regex(/^\/api\/guestbook\/([^/]+)\/([^/]+)$/),
     policy: { auth: 'none', rateLimit: RATE_LIMIT_API },
     handler: handleGuestbookSign,
+  },
+  // POST /api/holiday-tree/:uid/:itemId - Hang a trinket with a secret message
+  {
+    name: 'holiday-tree-decorate',
+    method: 'POST',
+    match: regex(/^\/api\/holiday-tree\/([^/]+)\/([^/]+)$/),
+    policy: { auth: 'none', rateLimit: RATE_LIMIT_API },
+    handler: handleHolidayTreeDecorate,
   },
 
   // -------------------------------------------------------------------

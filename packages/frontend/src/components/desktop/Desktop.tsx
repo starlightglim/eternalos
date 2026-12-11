@@ -2262,7 +2262,7 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
                 name,
                 parentId: null,
                 position: finalPos,
-                isPublic: false,
+                isPublic: widgetType === 'holiday-tree',
                 createdAt: now,
                 updatedAt: now,
                 widgetType,

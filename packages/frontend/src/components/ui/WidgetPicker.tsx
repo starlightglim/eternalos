@@ -7,8 +7,9 @@
 
 import { useState, useCallback, useEffect, useId, useRef } from 'react';
 import { isNativeEnterTarget, useFocusTrap } from '../../hooks/useFocusTrap';
-import type { WidgetType, WidgetConfig, StickyNoteConfig, GuestbookConfig, MusicPlayerConfig, PixelCanvasConfig, LinkBoardConfig } from '../../types';
+import type { WidgetType, WidgetConfig, StickyNoteConfig, GuestbookConfig, MusicPlayerConfig, PixelCanvasConfig, LinkBoardConfig, HolidayTreeConfig } from '../../types';
 import { STICKY_NOTE_COLORS } from '../widgets/StickyNote';
+import { defaultNextNewYearMs } from '../../services/holidayTree';
 import { getWidgetDefaultSize } from './widgetDefaults';
 import styles from './WidgetPicker.module.css';
 
@@ -69,6 +70,18 @@ const WIDGETS: WidgetInfo[] = [
     icon: '🔗',
     defaultConfig: { links: [] } as LinkBoardConfig,
     defaultSize: getWidgetDefaultSize('link-board'),
+  },
+  {
+    type: 'holiday-tree',
+    name: 'Holiday Tree',
+    description: 'Friends hang trinkets with secret messages that unlock on Jan 1st!',
+    icon: '🎄',
+    defaultConfig: {
+      treeStyle: 'classic',
+      unlockAt: defaultNextNewYearMs(),
+      ornaments: [],
+    } as HolidayTreeConfig,
+    defaultSize: getWidgetDefaultSize('holiday-tree'),
   },
 ];
 

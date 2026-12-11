@@ -55,7 +55,7 @@ export type DesktopItemType =
   | 'cartridge';
 
 /** Widget types for Layer 3 customization */
-export type WidgetType = 'sticky-note' | 'guestbook' | 'music-player' | 'pixel-canvas' | 'link-board';
+export type WidgetType = 'sticky-note' | 'guestbook' | 'music-player' | 'pixel-canvas' | 'link-board' | 'holiday-tree';
 
 /** Widget configuration types */
 export interface StickyNoteConfig {
@@ -97,7 +97,49 @@ export interface LinkBoardConfig {
   links: LinkBoardLink[];
 }
 
-export type WidgetConfig = StickyNoteConfig | GuestbookConfig | MusicPlayerConfig | PixelCanvasConfig | LinkBoardConfig;
+export type HolidayTrinketKind =
+  | 'star'
+  | 'bauble-red'
+  | 'bauble-gold'
+  | 'bauble-blue'
+  | 'candy-cane'
+  | 'bell'
+  | 'gift'
+  | 'snowflake'
+  | 'bow'
+  | 'cat'
+  | 'gingerbread'
+  | 'stocking';
+
+export type HolidayTreeStyle = 'classic' | 'snowy' | 'pink' | 'midnight';
+
+export interface HolidayTreeOrnament {
+  id: string;
+  author: string;
+  trinket: HolidayTrinketKind;
+  /** Secret message — redacted server-side until `unlockAt` is reached. */
+  message?: string;
+  /** Horizontal position across the tree canvas (15-85%). */
+  x: number;
+  /** Vertical position down the tree canvas (18-82%). */
+  y: number;
+  createdAt: number;
+}
+
+export interface HolidayTreeConfig {
+  treeStyle?: HolidayTreeStyle;
+  /** Epoch ms when secret messages unlock (defaults to next Jan 1st 00:00 UTC). */
+  unlockAt: number;
+  ornaments: HolidayTreeOrnament[];
+}
+
+export type WidgetConfig =
+  | StickyNoteConfig
+  | GuestbookConfig
+  | MusicPlayerConfig
+  | PixelCanvasConfig
+  | LinkBoardConfig
+  | HolidayTreeConfig;
 
 /** Sticker configuration (freely placed decoration images) */
 export interface StickerConfig {

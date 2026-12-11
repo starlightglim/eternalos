@@ -14,6 +14,9 @@ import type {
   UserProfile,
   GuestbookConfig,
   GuestbookEntry,
+  HolidayTrinketKind,
+  HolidayTreeConfig,
+  HolidayTreeOrnament,
   StickerConfig,
   StickerBookItem,
   StickerBookAirdrop,
@@ -331,7 +334,7 @@ export class UserDesktop {
       // GET /items - Get all items
       if (path === '/items' && method === 'GET') {
         return Response.json({
-          items: Array.from(this.items.values()),
+          items: Array.from(this.items.values()).map((item) => this.redactHolidayTreeItem(item)),
           profile: this.profile,
           windows: this.windows,
         });
@@ -643,6 +646,23 @@ export class UserDesktop {
         const itemId = path.slice('/guestbook/'.length);
         const entry = await request.json() as { name: string; message: string };
         const result = await this.addGuestbookEntry(itemId, entry);
+        if (!result.success) {
+          return Response.json({ error: result.error }, { status: 400 });
+        }
+        return Response.json(result);
+      }
+
+      // POST /holiday-tree/:itemId - Hang a trinket with a secret message
+      if (path.startsWith('/holiday-tree/') && method === 'POST') {
+        const itemId = path.slice('/holiday-tree/'.length);
+        const ornament = await request.json() as {
+          author: string;
+          trinket: HolidayTrinketKind;
+          message: string;
+          x?: number;
+          y?: number;
+        };
+        const result = await this.addHolidayTreeOrnament(itemId, ornament);
         if (!result.success) {
           return Response.json({ error: result.error }, { status: 400 });
         }
@@ -986,6 +1006,24 @@ export class UserDesktop {
         throw error;
       }
 
+      // Preserve sealed holiday-tree ornament messages when the owner edits tree style
+      // or removes a single ornament while the tree is still locked.
+      if (item.type === 'widget' && item.widgetType === 'holiday-tree' && filteredUpdates.widgetConfig) {
+        const prevCfg = item.widgetConfig as HolidayTreeConfig | undefined;
+        const nextCfg = filteredUpdates.widgetConfig as HolidayTreeConfig;
+        if (prevCfg?.ornaments && Array.isArray(nextCfg.ornaments)) {
+          const prevMsgById = new Map(prevCfg.ornaments.map((o) => [o.id, o.message]));
+          filteredUpdates.widgetConfig = {
+            ...nextCfg,
+            ornaments: nextCfg.ornaments.map((o) =>
+              o.message === undefined && prevMsgById.has(o.id)
+                ? { ...o, message: prevMsgById.get(o.id) }
+                : o
+            ),
+          };
+        }
+      }
+
       planned.push({ id, updates: filteredUpdates });
     }
 
@@ -1104,15 +1142,48 @@ export class UserDesktop {
   }
 
   /**
+   * Default unlock timestamp for a Holiday Tree: next Jan 1st 00:00:00 UTC.
+   */
+  private defaultHolidayUnlockAt(): number {
+    const now = new Date();
+    return Date.UTC(now.getUTCFullYear() + 1, 0, 1, 0, 0, 0);
+  }
+
+  /**
+   * Redact sealed secret messages on a Holiday Tree before its unlockAt date.
+   */
+  private redactHolidayTreeItem(item: DesktopItem): DesktopItem {
+    if (item.type !== 'widget' || item.widgetType !== 'holiday-tree') return item;
+    const cfg = item.widgetConfig as HolidayTreeConfig | undefined;
+    if (!cfg || !Array.isArray(cfg.ornaments)) return item;
+    const unlockAt = typeof cfg.unlockAt === 'number' && Number.isFinite(cfg.unlockAt)
+      ? cfg.unlockAt
+      : this.defaultHolidayUnlockAt();
+    if (Date.now() >= unlockAt) return item;
+    return {
+      ...item,
+      widgetConfig: {
+        ...cfg,
+        unlockAt,
+        ornaments: cfg.ornaments.map((o) => {
+          const { message: _sealed, ...rest } = o;
+          void _sealed;
+          return rest;
+        }),
+      },
+    };
+  }
+
+  /**
    * Compute public items (non-trashed, explicitly public).
    * SECURITY: requires isPublic === true. Items with undefined/null isPublic
    * are treated as private — only items a user has explicitly opted into
    * sharing appear in visitor mode.
    */
   private getPublicItemsFiltered(): DesktopItem[] {
-    return Array.from(this.items.values()).filter(
-      (item) => item.isPublic === true && !item.isTrashed
-    );
+    return Array.from(this.items.values())
+      .filter((item) => item.isPublic === true && !item.isTrashed)
+      .map((item) => this.redactHolidayTreeItem(item));
   }
 
   /**
@@ -2223,6 +2294,87 @@ export class UserDesktop {
     this.broadcastItems();
 
     return { success: true, entries: trimmedEntries };
+  }
+
+  /**
+   * Hang a trinket with a secret message on a public Holiday Tree widget.
+   */
+  private async addHolidayTreeOrnament(
+    itemId: string,
+    input: {
+      author: string;
+      trinket: HolidayTrinketKind;
+      message: string;
+      x?: number;
+      y?: number;
+    }
+  ): Promise<{ success: boolean; error?: string; ornament?: HolidayTreeOrnament; ornaments?: HolidayTreeOrnament[] }> {
+    const item = this.items.get(itemId);
+    if (!item) return { success: false, error: 'Holiday tree not found' };
+    if (item.type !== 'widget' || item.widgetType !== 'holiday-tree') {
+      return { success: false, error: 'Item is not a Holiday Tree widget' };
+    }
+    if (!item.isPublic || item.isTrashed) {
+      return { success: false, error: 'This Holiday Tree is private' };
+    }
+
+    const currentCfg = (item.widgetConfig || {
+      treeStyle: 'classic',
+      unlockAt: this.defaultHolidayUnlockAt(),
+      ornaments: [],
+    }) as HolidayTreeConfig;
+    const existing = Array.isArray(currentCfg.ornaments) ? currentCfg.ornaments : [];
+    if (existing.length >= 80) {
+      return { success: false, error: 'This tree is completely full of trinkets (80 max)!' };
+    }
+
+    const unlockAt = typeof currentCfg.unlockAt === 'number' && Number.isFinite(currentCfg.unlockAt)
+      ? currentCfg.unlockAt
+      : this.defaultHolidayUnlockAt();
+
+    // Auto-place neatly inside the tree triangle if no spot was picked
+    const idx = existing.length;
+    const defaultRow = (idx % 6) / 6; // 0..1 down the tree
+    const defaultY = Math.round(24 + defaultRow * 52);
+    const halfSpread = 6 + defaultRow * 26;
+    const wave = ((idx * 37) % 100) / 100; // 0..1
+    const defaultX = Math.round(50 - halfSpread + wave * halfSpread * 2);
+
+    const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, Math.round(v)));
+    const newOrnament: HolidayTreeOrnament = {
+      id: crypto.randomUUID(),
+      author: sanitizePlainText(input.author, 40),
+      trinket: input.trinket,
+      message: sanitizePlainText(input.message, 300),
+      x: typeof input.x === 'number' && Number.isFinite(input.x) ? clamp(input.x, 15, 85) : clamp(defaultX, 18, 82),
+      y: typeof input.y === 'number' && Number.isFinite(input.y) ? clamp(input.y, 18, 82) : clamp(defaultY, 20, 80),
+      createdAt: Date.now(),
+    };
+
+    const updatedOrnaments = [...existing, newOrnament];
+    const updatedConfig: HolidayTreeConfig = {
+      treeStyle: currentCfg.treeStyle || 'classic',
+      unlockAt,
+      ornaments: updatedOrnaments,
+    };
+
+    const updatedItem: DesktopItem = {
+      ...item,
+      widgetConfig: updatedConfig,
+      updatedAt: Date.now(),
+    };
+    this.items.set(itemId, updatedItem);
+    await this.saveItems();
+    this.broadcastItems();
+    await this.syncPublicSnapshot();
+
+    const redacted = this.redactHolidayTreeItem(updatedItem).widgetConfig as HolidayTreeConfig;
+    const publicOrnament = redacted.ornaments.find((o) => o.id === newOrnament.id) ?? newOrnament;
+    return {
+      success: true,
+      ornament: publicOrnament,
+      ornaments: redacted.ornaments,
+    };
   }
 
   // --- WebSocket live-sync broadcast helpers ---
