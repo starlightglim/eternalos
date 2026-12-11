@@ -284,11 +284,14 @@ export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps
       // acknowledged rice back so nothing unaccepted stays looking applied
       // or saved — in the store, the DOM, or localStorage.
       loadAppearance(before);
+      // Still try to clear isNewUser on the server so a preset validation
+      // failure never traps the user in an infinite onboarding loop on refresh.
+      updateProfile({ isNewUser: false }).catch(() => {});
       onComplete();
       return;
     }
 
-    // Phase 2 — starter space items and the wallpaper / new-user flag.
+    // Phase 2 — starter space items (best-effort; never block clearing isNewUser).
     // Await parent folders before child items so server parentId validation
     // always sees the folder first.
     try {
@@ -307,7 +310,12 @@ export function QuickStartWizard({ username, onComplete }: QuickStartWizardProps
         const mappedParent = child.parentId ? idRemap.get(child.parentId) ?? child.parentId : null;
         await addItem({ ...child, parentId: mappedParent });
       }
+    } catch (error) {
+      console.error('Failed to create starter items:', error);
+    }
 
+    // Phase 3 — persist wallpaper & clear isNewUser independently of starter items.
+    try {
       await updateProfile({
         wallpaper: selectedPreset.wallpaper,
         isNewUser: false,

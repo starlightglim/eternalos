@@ -22,7 +22,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useClipboardStore } from '../../stores/clipboardStore';
 import { useCSSPickerStore } from '../../stores/cssPickerStore';
 import { useAppearanceStore } from '../../stores/appearanceStore';
-import { isApiConfigured, getWallpaperUrl, uploadWallpaper } from '../../services/api';
+import { isApiConfigured, getWallpaperUrl, uploadWallpaper, updateProfile } from '../../services/api';
 import { createStickerFromFile } from './stickerUpload';
 import { clientToDesktopPoint, clientToGridCell, countTrashed, activeDescendantId } from './desktopSurface';
 import { useEsthemePreviewStore } from '../../estheme/themePreviewStore';
@@ -141,9 +141,34 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
     hasRestoredWindows.current = true;
   }, [loading, items, isVisitorMode, loadWindowState, serverWindows, desktopUid]);
 
-  // New user onboarding
+  // New user onboarding — also remember local dismissal per-uid so a transient
+  // failure saving isNewUser: false never traps the user in an infinite modal
+  // loop on refresh (and silently heals the server flag on next load).
+  const quickStartDismissKey = profile?.uid ? `eternalos-quickstart-dismissed:${profile.uid}` : null;
   const [quickStartDismissed, setQuickStartDismissed] = useState(false);
-  const showQuickStart = !quickStartDismissed && !isVisitorMode && !loading && !!profile?.isNewUser;
+  const wasDismissedLocally = useMemo(() => {
+    if (!quickStartDismissKey) return false;
+    try {
+      return localStorage.getItem(quickStartDismissKey) === '1';
+    } catch {
+      return false;
+    }
+  }, [quickStartDismissKey]);
+  const showQuickStart =
+    !quickStartDismissed && !wasDismissedLocally && !isVisitorMode && !loading && !!profile?.isNewUser;
+
+  useEffect(() => {
+    if (isApiConfigured && !isVisitorMode && !loading && profile?.isNewUser && wasDismissedLocally) {
+      updateProfile({ isNewUser: false })
+        .then(() => {
+          const cur = useAuthStore.getState().profile;
+          if (cur && cur.uid === profile.uid) {
+            useAuthStore.setState({ profile: { ...cur, isNewUser: false } });
+          }
+        })
+        .catch(() => {});
+    }
+  }, [isVisitorMode, loading, profile?.isNewUser, profile?.uid, wasDismissedLocally]);
 
   // Tiling window layout (Appearance → Windows → Layout), owner only.
   useTiling(!isVisitorMode && !loading);
@@ -159,6 +184,13 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
   // Handle QuickStart wizard completion
   const handleQuickStartComplete = useCallback(() => {
     setQuickStartDismissed(true);
+    if (quickStartDismissKey) {
+      try {
+        localStorage.setItem(quickStartDismissKey, '1');
+      } catch {
+        // ignore storage quota / private mode
+      }
+    }
 
     // Update local profile state to mark as not new
     if (profile) {
@@ -184,7 +216,7 @@ export function Desktop({ isVisitorMode = false }: DesktopProps) {
         contentId: readMeItem.id,
       });
     }
-  }, [items, profile, openWindow]);
+  }, [items, profile, openWindow, quickStartDismissKey]);
 
   // Drag state
   const [draggingId, setDraggingId] = useState<string | null>(null);
