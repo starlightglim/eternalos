@@ -15,6 +15,7 @@ import type {
   GuestbookConfig,
   GuestbookEntry,
   HolidayTrinketKind,
+  HolidayCustomTrinket,
   HolidayTreeConfig,
   HolidayTreeOrnament,
   StickerConfig,
@@ -658,6 +659,7 @@ export class UserDesktop {
         const ornament = await request.json() as {
           author: string;
           trinket: HolidayTrinketKind;
+          customTrinketUrl?: string;
           message: string;
           x?: number;
           y?: number;
@@ -1006,22 +1008,56 @@ export class UserDesktop {
         throw error;
       }
 
-      // Preserve sealed holiday-tree ornament messages when the owner edits tree style
-      // or removes a single ornament while the tree is still locked.
+      // Preserve sealed holiday-tree ornament messages when the owner edits tree style,
+      // custom trinkets, or removes a single ornament while the tree is still locked.
       if (item.type === 'widget' && item.widgetType === 'holiday-tree' && filteredUpdates.widgetConfig) {
         const prevCfg = item.widgetConfig as HolidayTreeConfig | undefined;
         const nextCfg = filteredUpdates.widgetConfig as HolidayTreeConfig;
-        if (prevCfg?.ornaments && Array.isArray(nextCfg.ornaments)) {
-          const prevMsgById = new Map(prevCfg.ornaments.map((o) => [o.id, o.message]));
-          filteredUpdates.widgetConfig = {
-            ...nextCfg,
-            ornaments: nextCfg.ornaments.map((o) =>
-              o.message === undefined && prevMsgById.has(o.id)
-                ? { ...o, message: prevMsgById.get(o.id) }
-                : o
-            ),
-          };
-        }
+        const sanitizedCustomTrinkets: HolidayCustomTrinket[] | undefined = Array.isArray(nextCfg.customTrinkets)
+          ? nextCfg.customTrinkets
+              .filter(
+                (t): t is HolidayCustomTrinket =>
+                  Boolean(t) &&
+                  typeof t.id === 'string' &&
+                  t.id.length > 0 &&
+                  t.id.length <= 120 &&
+                  typeof t.url === 'string' &&
+                  t.url.length > 0 &&
+                  t.url.length <= 512 &&
+                  !t.url.includes('..') &&
+                  !t.url.includes('\\') &&
+                  (/^builtin:[a-z0-9_-]{1,40}$/i.test(t.url) ||
+                    /^\/api\/sticker-book\/[A-Za-z0-9._~/%-]+$/.test(t.url))
+              )
+              .slice(0, 24)
+              .map((t) => ({
+                id: t.id,
+                label: sanitizePlainText(typeof t.label === 'string' ? t.label : 'Sticker', 40) || 'Sticker',
+                url: t.url,
+              }))
+          : prevCfg?.customTrinkets;
+
+        const preservedOrnaments = prevCfg?.ornaments && Array.isArray(nextCfg.ornaments)
+          ? (() => {
+              const prevMsgById = new Map(prevCfg.ornaments.map((o) => [o.id, o.message]));
+              return nextCfg.ornaments.map((o) =>
+                o.message === undefined && prevMsgById.has(o.id)
+                  ? { ...o, message: prevMsgById.get(o.id) }
+                  : o
+              );
+            })()
+          : nextCfg.ornaments;
+
+        filteredUpdates.widgetConfig = {
+          ...nextCfg,
+          ...(sanitizedCustomTrinkets !== undefined ? { customTrinkets: sanitizedCustomTrinkets } : {}),
+          ...(typeof nextCfg.includeDefaultTrinkets === 'boolean'
+            ? { includeDefaultTrinkets: nextCfg.includeDefaultTrinkets }
+            : prevCfg?.includeDefaultTrinkets !== undefined
+              ? { includeDefaultTrinkets: prevCfg.includeDefaultTrinkets }
+              : {}),
+          ornaments: preservedOrnaments,
+        };
       }
 
       planned.push({ id, updates: filteredUpdates });
@@ -2304,6 +2340,7 @@ export class UserDesktop {
     input: {
       author: string;
       trinket: HolidayTrinketKind;
+      customTrinketUrl?: string;
       message: string;
       x?: number;
       y?: number;
@@ -2328,6 +2365,17 @@ export class UserDesktop {
       return { success: false, error: 'This tree is completely full of trinkets (80 max)!' };
     }
 
+    const customTrinkets = Array.isArray(currentCfg.customTrinkets) ? currentCfg.customTrinkets : [];
+    let matchedCustom: HolidayCustomTrinket | undefined;
+    if (input.trinket === 'custom') {
+      matchedCustom = customTrinkets.find((t) => t.url === input.customTrinketUrl);
+      if (!matchedCustom) {
+        return { success: false, error: 'Selected custom trinket is not enabled on this tree' };
+      }
+    } else if (currentCfg.includeDefaultTrinkets === false && customTrinkets.length > 0) {
+      return { success: false, error: 'Please pick one of this tree\'s custom trinkets' };
+    }
+
     const unlockAt = typeof currentCfg.unlockAt === 'number' && Number.isFinite(currentCfg.unlockAt)
       ? currentCfg.unlockAt
       : this.defaultHolidayUnlockAt();
@@ -2345,6 +2393,9 @@ export class UserDesktop {
       id: crypto.randomUUID(),
       author: sanitizePlainText(input.author, 40),
       trinket: input.trinket,
+      ...(matchedCustom
+        ? { customTrinketUrl: matchedCustom.url, customTrinketLabel: matchedCustom.label }
+        : {}),
       message: sanitizePlainText(input.message, 300),
       x: typeof input.x === 'number' && Number.isFinite(input.x) ? clamp(input.x, 15, 85) : clamp(defaultX, 18, 82),
       y: typeof input.y === 'number' && Number.isFinite(input.y) ? clamp(input.y, 18, 82) : clamp(defaultY, 20, 80),
@@ -2356,6 +2407,10 @@ export class UserDesktop {
       treeStyle: currentCfg.treeStyle || 'classic',
       unlockAt,
       ornaments: updatedOrnaments,
+      ...(customTrinkets.length > 0 ? { customTrinkets } : {}),
+      ...(typeof currentCfg.includeDefaultTrinkets === 'boolean'
+        ? { includeDefaultTrinkets: currentCfg.includeDefaultTrinkets }
+        : {}),
     };
 
     const updatedItem: DesktopItem = {

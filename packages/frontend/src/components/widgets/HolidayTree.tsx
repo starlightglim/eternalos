@@ -6,9 +6,10 @@
  * when every trinket unlocks to read!
  */
 
-import { useState, useCallback, useEffect, useMemo } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import type {
+  HolidayCustomTrinket,
   HolidayTreeConfig,
   HolidayTreeOrnament,
   HolidayTreeStyle,
@@ -16,7 +17,15 @@ import type {
 } from '../../types';
 import { useAuthStore } from '../../stores/authStore';
 import { useDesktopStore } from '../../stores/desktopStore';
-import { defaultNextNewYearMs, hangHolidayTrinket, HOLIDAY_TRINKETS } from '../../services/holidayTree';
+import { useStickerBookStore, resolveStickerBookSrc } from '../../stores/stickerBookStore';
+import { STARTER_STICKERS, getStickerArtworkUrl } from '../../utils/stickerCatalog';
+import {
+  defaultNextNewYearMs,
+  hangHolidayTrinket,
+  HOLIDAY_TRINKETS,
+  MAX_CUSTOM_TREE_TRINKETS,
+  resolveCustomTrinketSrc,
+} from '../../services/holidayTree';
 import { RichTextWithEmbeds } from '../ui/RichTextWithEmbeds';
 import { HolidayTrinketSvg } from './HolidayTrinketSvg';
 import styles from './HolidayTree.module.css';
@@ -63,6 +72,45 @@ function formatUnlockLabel(unlockAt: number): string {
   });
 }
 
+function readImageDimensions(file: File): Promise<{ width: number; height: number }> {
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const width = img.naturalWidth || 128;
+      const height = img.naturalHeight || 128;
+      URL.revokeObjectURL(objectUrl);
+      resolve({ width, height });
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve({ width: 128, height: 128 });
+    };
+    img.src = objectUrl;
+  });
+}
+
+function OrnamentVisual({
+  ornament,
+  size,
+}: {
+  ornament: Pick<HolidayTreeOrnament, 'trinket' | 'customTrinketUrl' | 'customTrinketLabel'>;
+  size: number;
+}) {
+  if (ornament.trinket === 'custom' && ornament.customTrinketUrl) {
+    return (
+      <img
+        src={resolveCustomTrinketSrc(ornament.customTrinketUrl)}
+        alt={ornament.customTrinketLabel || 'Custom trinket'}
+        className={styles.customTrinketImg}
+        style={{ width: size, height: size }}
+        draggable={false}
+      />
+    );
+  }
+  return <HolidayTrinketSvg kind={ornament.trinket === 'custom' ? 'star' : ornament.trinket} size={size} />;
+}
+
 export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate }: HolidayTreeProps) {
   const updateItem = useDesktopStore((s) => s.updateItem);
   const authUser = useAuthStore((s) => s.user);
@@ -79,6 +127,39 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
     setLocalOrnaments(config?.ornaments || []);
   }, [config?.ornaments]);
 
+  const [customTrinkets, setCustomTrinkets] = useState<HolidayCustomTrinket[]>(config?.customTrinkets || []);
+  useEffect(() => {
+    setCustomTrinkets(config?.customTrinkets || []);
+  }, [config?.customTrinkets]);
+
+  const [includeDefaultTrinkets, setIncludeDefaultTrinkets] = useState<boolean>(
+    config?.includeDefaultTrinkets !== false
+  );
+  useEffect(() => {
+    setIncludeDefaultTrinkets(config?.includeDefaultTrinkets !== false);
+  }, [config?.includeDefaultTrinkets]);
+
+  const showBuiltInTrinkets = includeDefaultTrinkets || customTrinkets.length === 0;
+
+  // Sticker library store (owner-only trinket manager)
+  const libraryCustomStickers = useStickerBookStore((s) => s.customStickers);
+  const libraryAirdrops = useStickerBookStore((s) => s.airdrops);
+  const libraryLoading = useStickerBookStore((s) => s.loading);
+  const libraryUploading = useStickerBookStore((s) => s.uploading);
+  const hydrateStickerBook = useStickerBookStore((s) => s.hydrateForUser);
+  const uploadCustomSticker = useStickerBookStore((s) => s.uploadCustomSticker);
+
+  const [showTrinketManager, setShowTrinketManager] = useState(false);
+  const [managerTab, setManagerTab] = useState<'uploads' | 'classics'>('uploads');
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (showTrinketManager && isOwner) {
+      void hydrateStickerBook(authUser?.uid);
+    }
+  }, [showTrinketManager, isOwner, hydrateStickerBook, authUser?.uid]);
+
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -94,6 +175,7 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
   // Compose / hang trinket modal
   const [showComposer, setShowComposer] = useState(false);
   const [trinket, setTrinket] = useState<HolidayTrinketKind>('bauble-red');
+  const [selectedCustomUrl, setSelectedCustomUrl] = useState<string | null>(null);
   const [guestAuthor, setGuestAuthor] = useState('');
   const [message, setMessage] = useState('');
   const [spot, setSpot] = useState<{ x: number; y: number } | null>(null);
@@ -101,20 +183,128 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
+  // Keep selected trinket valid whenever the owner's custom trinket config changes
+  useEffect(() => {
+    if (trinket === 'custom') {
+      if (!selectedCustomUrl || !customTrinkets.some((t) => t.url === selectedCustomUrl)) {
+        if (customTrinkets.length > 0) {
+          setSelectedCustomUrl(customTrinkets[0].url);
+        } else {
+          setTrinket('bauble-red');
+          setSelectedCustomUrl(null);
+        }
+      }
+    } else if (!showBuiltInTrinkets && customTrinkets.length > 0) {
+      setTrinket('custom');
+      setSelectedCustomUrl(customTrinkets[0].url);
+    }
+  }, [trinket, selectedCustomUrl, customTrinkets, showBuiltInTrinkets]);
+
   const effectiveAuthor = signedInHandle ?? guestAuthor.trim();
 
-  const handleStyleChange = useCallback(
-    (nextStyle: HolidayTreeStyle) => {
+  const buildConfig = useCallback(
+    (overrides?: Partial<HolidayTreeConfig>): HolidayTreeConfig => ({
+      treeStyle,
+      unlockAt,
+      ornaments: localOrnaments,
+      ...(customTrinkets.length > 0 ? { customTrinkets } : {}),
+      includeDefaultTrinkets,
+      ...overrides,
+    }),
+    [treeStyle, unlockAt, localOrnaments, customTrinkets, includeDefaultTrinkets]
+  );
+
+  const persistTrinketSettings = useCallback(
+    (nextCustom: HolidayCustomTrinket[], nextIncludeDefault: boolean) => {
       if (!isOwner) return;
+      setCustomTrinkets(nextCustom);
+      setIncludeDefaultTrinkets(nextIncludeDefault);
       const nextConfig: HolidayTreeConfig = {
-        treeStyle: nextStyle,
+        treeStyle,
         unlockAt,
         ornaments: localOrnaments,
+        customTrinkets: nextCustom,
+        includeDefaultTrinkets: nextIncludeDefault,
       };
       void updateItem(itemId, { widgetConfig: nextConfig });
       onConfigUpdate?.(nextConfig);
     },
-    [isOwner, unlockAt, localOrnaments, updateItem, itemId, onConfigUpdate]
+    [isOwner, treeStyle, unlockAt, localOrnaments, updateItem, itemId, onConfigUpdate]
+  );
+
+  const toggleCustomTrinket = useCallback(
+    (entry: HolidayCustomTrinket) => {
+      setUploadError(null);
+      const exists = customTrinkets.some((t) => t.url === entry.url);
+      if (exists) {
+        persistTrinketSettings(
+          customTrinkets.filter((t) => t.url !== entry.url),
+          includeDefaultTrinkets
+        );
+        return;
+      }
+      if (customTrinkets.length >= MAX_CUSTOM_TREE_TRINKETS) {
+        setUploadError(`You can select up to ${MAX_CUSTOM_TREE_TRINKETS} custom trinkets per tree.`);
+        return;
+      }
+      persistTrinketSettings([entry, ...customTrinkets], includeDefaultTrinkets);
+    },
+    [customTrinkets, includeDefaultTrinkets, persistTrinketSettings]
+  );
+
+  const handleUploadCustomPng = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      setUploadError(null);
+      if (!/^image\/(png|gif|webp)$/i.test(file.type)) {
+        setUploadError('Please upload a PNG, GIF, or WebP image.');
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        setUploadError('Image must be 5 MB or smaller.');
+        return;
+      }
+      if (customTrinkets.length >= MAX_CUSTOM_TREE_TRINKETS) {
+        setUploadError(`Remove one first — max ${MAX_CUSTOM_TREE_TRINKETS} custom trinkets per tree.`);
+        return;
+      }
+      try {
+        const dims = await readImageDimensions(file);
+        const label = file.name.replace(/\.[^.]+$/, '').slice(0, 32) || 'Custom Trinket';
+        const created = await uploadCustomSticker(file, {
+          label,
+          width: dims.width,
+          height: dims.height,
+        });
+        const newEntry: HolidayCustomTrinket = {
+          id: created.id,
+          label: created.label,
+          url: created.url,
+        };
+        const nextCustom = [newEntry, ...customTrinkets.filter((t) => t.url !== newEntry.url)].slice(
+          0,
+          MAX_CUSTOM_TREE_TRINKETS
+        );
+        persistTrinketSettings(nextCustom, includeDefaultTrinkets);
+        setToast('✨ Added to your tree & Sticker Book!');
+        window.setTimeout(() => setToast(null), 2600);
+      } catch (err) {
+        setUploadError(err instanceof Error ? err.message : 'Upload failed. Try again.');
+      }
+    },
+    [customTrinkets, includeDefaultTrinkets, persistTrinketSettings, uploadCustomSticker]
+  );
+
+  const handleStyleChange = useCallback(
+    (nextStyle: HolidayTreeStyle) => {
+      if (!isOwner) return;
+      const nextConfig = buildConfig({ treeStyle: nextStyle });
+      void updateItem(itemId, { widgetConfig: nextConfig });
+      onConfigUpdate?.(nextConfig);
+    },
+    [isOwner, buildConfig, updateItem, itemId, onConfigUpdate]
   );
 
   const handleRemoveOrnament = useCallback(
@@ -123,15 +313,11 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
       const nextOrnaments = localOrnaments.filter((o) => o.id !== ornamentId);
       setLocalOrnaments(nextOrnaments);
       setSelectedOrnament(null);
-      const nextConfig: HolidayTreeConfig = {
-        treeStyle,
-        unlockAt,
-        ornaments: nextOrnaments,
-      };
+      const nextConfig = buildConfig({ ornaments: nextOrnaments });
       void updateItem(itemId, { widgetConfig: nextConfig });
       onConfigUpdate?.(nextConfig);
     },
-    [isOwner, localOrnaments, treeStyle, unlockAt, updateItem, itemId, onConfigUpdate]
+    [isOwner, localOrnaments, buildConfig, updateItem, itemId, onConfigUpdate]
   );
 
   const handleTreeStageClick = useCallback(
@@ -165,21 +351,24 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
           const row = (idx % 6) / 6;
           const halfSpread = 6 + row * 26;
           const wave = ((idx * 37) % 100) / 100;
+          const matchedCustom =
+            trinket === 'custom' && selectedCustomUrl
+              ? customTrinkets.find((t) => t.url === selectedCustomUrl)
+              : undefined;
           const newOrnament: HolidayTreeOrnament = {
             id: `orn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             author: author.slice(0, 40),
-            trinket,
+            trinket: matchedCustom ? 'custom' : trinket === 'custom' ? 'star' : trinket,
+            ...(matchedCustom
+              ? { customTrinketUrl: matchedCustom.url, customTrinketLabel: matchedCustom.label }
+              : {}),
             message: msg.slice(0, 300),
             x: spot?.x ?? Math.round(50 - halfSpread + wave * halfSpread * 2),
             y: spot?.y ?? Math.round(24 + row * 52),
             createdAt: Date.now(),
           };
           const nextOrnaments = [...localOrnaments, newOrnament].slice(-80);
-          const nextConfig: HolidayTreeConfig = {
-            treeStyle,
-            unlockAt,
-            ornaments: nextOrnaments,
-          };
+          const nextConfig = buildConfig({ ornaments: nextOrnaments });
           const ok = await updateItem(itemId, { widgetConfig: nextConfig });
           if (ok) {
             setLocalOrnaments(
@@ -206,13 +395,14 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
         const res = await hangHolidayTrinket(ownerUid, itemId, {
           author,
           trinket,
+          ...(trinket === 'custom' && selectedCustomUrl ? { customTrinketUrl: selectedCustomUrl } : {}),
           message: msg,
           ...(spot ? { x: spot.x, y: spot.y } : {}),
         });
         if (res.success) {
           if (res.ornaments) {
             setLocalOrnaments(res.ornaments);
-            onConfigUpdate?.({ treeStyle, unlockAt, ornaments: res.ornaments });
+            onConfigUpdate?.(buildConfig({ ornaments: res.ornaments }));
           }
           if (!signedInHandle) setGuestAuthor('');
           setMessage('');
@@ -236,9 +426,10 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
       isOwner,
       localOrnaments,
       trinket,
+      selectedCustomUrl,
+      customTrinkets,
       spot,
-      treeStyle,
-      unlockAt,
+      buildConfig,
       updateItem,
       itemId,
       isUnlocked,
@@ -267,18 +458,31 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
         </div>
 
         {isOwner && (
-          <div className={styles.styleSwatches} role="group" aria-label="Tree style">
-            {TREE_STYLES.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                className={`${styles.swatchBtn} ${treeStyle === s.id ? styles.swatchBtnActive : ''}`}
-                style={{ backgroundColor: s.swatch }}
-                title={`${s.label} tree`}
-                aria-label={`${s.label} tree`}
-                onClick={() => handleStyleChange(s.id)}
-              />
-            ))}
+          <div className={styles.headerRight}>
+            <button
+              type="button"
+              className={styles.trinketsBtn}
+              onClick={() => {
+                setUploadError(null);
+                setShowTrinketManager(true);
+              }}
+              title="Upload PNGs or pick stickers from your Sticker Book for this tree"
+            >
+              ✦ Trinkets{customTrinkets.length > 0 ? ` (${customTrinkets.length})` : ''}
+            </button>
+            <div className={styles.styleSwatches} role="group" aria-label="Tree style">
+              {TREE_STYLES.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`${styles.swatchBtn} ${treeStyle === s.id ? styles.swatchBtnActive : ''}`}
+                  style={{ backgroundColor: s.swatch }}
+                  title={`${s.label} tree`}
+                  aria-label={`${s.label} tree`}
+                  onClick={() => handleStyleChange(s.id)}
+                />
+              ))}
+            </div>
           </div>
         )}
       </header>
@@ -358,7 +562,7 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
             title={`From ${orn.author} — click to ${isUnlocked ? 'read' : 'inspect'}`}
             aria-label={`Trinket from ${orn.author}`}
           >
-            <HolidayTrinketSvg kind={orn.trinket} size={30} />
+            <OrnamentVisual ornament={orn} size={32} />
             <span className={styles.ornamentTag}>{orn.author}</span>
           </button>
         ))}
@@ -381,7 +585,7 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
             <div className={styles.modalCard} onClick={(e) => e.stopPropagation()}>
               <div className={styles.modalTop}>
                 <div className={styles.modalAuthorRow}>
-                  <HolidayTrinketSvg kind={selectedOrnament.trinket} size={26} />
+                  <OrnamentVisual ornament={selectedOrnament} size={28} />
                   <div>
                     <div className={styles.modalAuthor}>
                       {selectedHandle ? (
@@ -466,19 +670,50 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
               </div>
 
               <div className={styles.trinketGrid} role="radiogroup" aria-label="Choose a trinket">
-                {HOLIDAY_TRINKETS.map((t) => (
-                  <button
-                    key={t.kind}
-                    type="button"
-                    role="radio"
-                    aria-checked={trinket === t.kind}
-                    className={`${styles.trinketChoice} ${trinket === t.kind ? styles.trinketChoiceActive : ''}`}
-                    onClick={() => setTrinket(t.kind)}
-                    title={t.label}
-                  >
-                    <HolidayTrinketSvg kind={t.kind} size={24} />
-                  </button>
-                ))}
+                {customTrinkets.map((ct) => {
+                  const active = trinket === 'custom' && selectedCustomUrl === ct.url;
+                  return (
+                    <button
+                      key={`custom-${ct.id}`}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      className={`${styles.trinketChoice} ${active ? styles.trinketChoiceActive : ''}`}
+                      onClick={() => {
+                        setTrinket('custom');
+                        setSelectedCustomUrl(ct.url);
+                      }}
+                      title={ct.label}
+                    >
+                      <img
+                        src={resolveCustomTrinketSrc(ct.url)}
+                        alt={ct.label}
+                        className={styles.customChoiceImg}
+                        draggable={false}
+                      />
+                    </button>
+                  );
+                })}
+                {showBuiltInTrinkets &&
+                  HOLIDAY_TRINKETS.map((t) => {
+                    const active = trinket === t.kind;
+                    return (
+                      <button
+                        key={t.kind}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        className={`${styles.trinketChoice} ${active ? styles.trinketChoiceActive : ''}`}
+                        onClick={() => {
+                          setTrinket(t.kind);
+                          setSelectedCustomUrl(null);
+                        }}
+                        title={t.label}
+                      >
+                        <HolidayTrinketSvg kind={t.kind} size={24} />
+                      </button>
+                    );
+                  })}
               </div>
 
               {signedInHandle ? (
@@ -525,6 +760,177 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
                 </button>
               </div>
             </form>
+          </div>
+        )}
+        {/* Owner Trinket Manager Modal — Upload PNGs or pick from Sticker Library */}
+        {showTrinketManager && isOwner && (
+          <div className={styles.modalBackdrop} onClick={() => setShowTrinketManager(false)}>
+            <div className={`${styles.modalCard} ${styles.managerCard}`} onClick={(e) => e.stopPropagation()}>
+              <div className={styles.modalTop}>
+                <span className={styles.composerTitle}>Tree Trinkets ({customTrinkets.length}/{MAX_CUSTOM_TREE_TRINKETS})</span>
+                <button
+                  type="button"
+                  className={styles.closeBtn}
+                  onClick={() => setShowTrinketManager(false)}
+                  aria-label="Close"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className={styles.uploadRow}>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/gif,image/webp"
+                  className={styles.hiddenFileInput}
+                  onChange={handleUploadCustomPng}
+                />
+                <button
+                  type="button"
+                  className={styles.uploadBtn}
+                  disabled={libraryUploading}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {libraryUploading ? 'Uploading…' : '+ Upload PNG / GIF'}
+                </button>
+                <label className={styles.defaultToggle}>
+                  <input
+                    type="checkbox"
+                    checked={includeDefaultTrinkets}
+                    onChange={(e) => persistTrinketSettings(customTrinkets, e.target.checked)}
+                  />
+                  <span>Include built-in trinkets</span>
+                </label>
+              </div>
+
+              {uploadError && (
+                <div className={styles.error} role="alert">
+                  {uploadError}
+                </div>
+              )}
+
+              <div className={styles.managerTabs} role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={managerTab === 'uploads'}
+                  className={`${styles.managerTab} ${managerTab === 'uploads' ? styles.managerTabActive : ''}`}
+                  onClick={() => setManagerTab('uploads')}
+                >
+                  My Sticker Book ({libraryCustomStickers.length + libraryAirdrops.length})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={managerTab === 'classics'}
+                  className={`${styles.managerTab} ${managerTab === 'classics' ? styles.managerTabActive : ''}`}
+                  onClick={() => setManagerTab('classics')}
+                >
+                  Sticker Classics ({STARTER_STICKERS.length})
+                </button>
+              </div>
+
+              <div className={styles.libraryScroll}>
+                {managerTab === 'uploads' ? (
+                  libraryLoading && libraryCustomStickers.length === 0 ? (
+                    <div className={styles.libraryEmpty}>Loading your Sticker Book…</div>
+                  ) : libraryCustomStickers.length === 0 && libraryAirdrops.length === 0 ? (
+                    <div className={styles.libraryEmpty}>
+                      No custom stickers yet. Upload a PNG/GIF above or add stickers in your Sticker Book!
+                    </div>
+                  ) : (
+                    <div className={styles.libraryGrid}>
+                      {libraryCustomStickers.map((st) => {
+                        const selected = customTrinkets.some((t) => t.url === st.url);
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            className={`${styles.libraryTile} ${selected ? styles.libraryTileSelected : ''}`}
+                            onClick={() =>
+                              toggleCustomTrinket({ id: st.id, label: st.label, url: st.url })
+                            }
+                            title={`${selected ? 'Remove' : 'Add'} ${st.label}`}
+                          >
+                            <img
+                              src={resolveStickerBookSrc(st)}
+                              alt={st.label}
+                              className={styles.libraryImg}
+                              draggable={false}
+                            />
+                            <span className={styles.libraryLabel}>{st.label}</span>
+                            {selected && <span className={styles.libraryCheck} aria-hidden="true">✓</span>}
+                          </button>
+                        );
+                      })}
+                      {libraryAirdrops.map((drop) => {
+                        const selected = customTrinkets.some((t) => t.url === drop.artworkId);
+                        return (
+                          <button
+                            key={drop.id}
+                            type="button"
+                            className={`${styles.libraryTile} ${selected ? styles.libraryTileSelected : ''}`}
+                            onClick={() =>
+                              toggleCustomTrinket({ id: drop.id, label: drop.label, url: drop.artworkId })
+                            }
+                            title={`${selected ? 'Remove' : 'Add'} ${drop.label}`}
+                          >
+                            <img
+                              src={resolveCustomTrinketSrc(drop.artworkId)}
+                              alt={drop.label}
+                              className={styles.libraryImg}
+                              draggable={false}
+                            />
+                            <span className={styles.libraryLabel}>{drop.label}</span>
+                            {selected && <span className={styles.libraryCheck} aria-hidden="true">✓</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )
+                ) : (
+                  <div className={styles.libraryGrid}>
+                    {STARTER_STICKERS.map((st) => {
+                      const selected = customTrinkets.some((t) => t.url === st.id);
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          className={`${styles.libraryTile} ${selected ? styles.libraryTileSelected : ''}`}
+                          onClick={() =>
+                            toggleCustomTrinket({ id: st.id, label: st.label, url: st.id })
+                          }
+                          title={`${selected ? 'Remove' : 'Add'} ${st.label}`}
+                        >
+                          <img
+                            src={getStickerArtworkUrl(st.id) || ''}
+                            alt={st.label}
+                            className={styles.libraryImg}
+                            draggable={false}
+                          />
+                          <span className={styles.libraryLabel}>{st.label}</span>
+                          {selected && <span className={styles.libraryCheck} aria-hidden="true">✓</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className={styles.managerFooter}>
+                <span className={styles.managerHint}>
+                  Visitors can pick from these when decorating your tree.
+                </span>
+                <button
+                  type="button"
+                  className={styles.hangBtn}
+                  onClick={() => setShowTrinketManager(false)}
+                >
+                  Done
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </div>

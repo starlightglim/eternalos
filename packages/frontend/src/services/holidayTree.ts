@@ -4,6 +4,17 @@
 
 import type { HolidayTreeOrnament, HolidayTrinketKind } from '../types';
 import { ApiError, apiRequest } from './transport';
+import { getStickerBookAssetUrl } from './api';
+import { getStickerArtworkUrl } from '../utils/stickerCatalog';
+
+export const MAX_CUSTOM_TREE_TRINKETS = 24;
+
+export function resolveCustomTrinketSrc(url: string): string {
+  if (url.startsWith('builtin:')) {
+    return getStickerArtworkUrl(url) || '';
+  }
+  return getStickerBookAssetUrl(url);
+}
 
 export interface TrinketMeta {
   kind: HolidayTrinketKind;
@@ -33,6 +44,7 @@ export function defaultNextNewYearMs(): number {
 export interface HolidayOrnamentInput {
   author: string;
   trinket: HolidayTrinketKind;
+  customTrinketUrl?: string;
   message: string;
   x?: number;
   y?: number;

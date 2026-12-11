@@ -442,6 +442,9 @@
   display: grid;
   grid-template-columns: repeat(6, 1fr);
   gap: 4px;
+  max-height: 112px;
+  overflow-y: auto;
+  padding-right: 2px;
 }
 
 .trinketChoice {
@@ -584,4 +587,219 @@
 
 .ctaButton:hover {
   background: rgba(250, 204, 21, 0.26);
+}
+
+/* Header Trinkets Button & Custom Trinket Images */
+.headerRight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.trinketsBtn {
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(254, 240, 138, 0.45);
+  background: rgba(250, 204, 21, 0.16);
+  color: #fef08a;
+  font-family: var(--font-chicago);
+  font-size: 9.5px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease;
+}
+
+.trinketsBtn:hover {
+  background: rgba(250, 204, 21, 0.3);
+}
+
+.customTrinketImg {
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.48));
+  pointer-events: none;
+}
+
+.customChoiceImg {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+}
+
+/* Owner Trinket Manager Modal */
+.managerCard {
+  max-width: 310px;
+}
+
+.uploadRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hiddenFileInput {
+  display: none;
+}
+
+.uploadBtn {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(125, 211, 252, 0.5);
+  background: rgba(56, 189, 248, 0.18);
+  color: #e0f2fe;
+  font-family: var(--font-chicago);
+  font-size: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.uploadBtn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.3);
+}
+
+.uploadBtn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.defaultToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  color: rgba(248, 250, 252, 0.85);
+  cursor: pointer;
+  user-select: none;
+}
+
+.defaultToggle input {
+  margin: 0;
+  accent-color: #facc15;
+}
+
+.managerTabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 3px;
+  border-radius: 7px;
+}
+
+.managerTab {
+  padding: 4px 6px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: rgba(248, 250, 252, 0.72);
+  font-family: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.managerTabActive {
+  background: rgba(250, 204, 21, 0.22);
+  color: #fef08a;
+  font-weight: 600;
+}
+
+.libraryScroll {
+  max-height: 170px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.libraryGrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.libraryTile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 4px 5px;
+  border-radius: 7px;
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(248, 250, 252, 0.85);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease, transform 0.1s ease;
+}
+
+.libraryTile:hover {
+  background: rgba(255, 255, 255, 0.13);
+  transform: translateY(-1px);
+}
+
+.libraryTileSelected {
+  border-color: #fde047;
+  background: rgba(250, 204, 21, 0.18);
+}
+
+.libraryImg {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+}
+
+.libraryLabel {
+  width: 100%;
+  font-size: 8.5px;
+  line-height: 1.15;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.libraryCheck {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #facc15;
+  color: #1e1b4b;
+  font-size: 9px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.libraryEmpty {
+  padding: 20px 10px;
+  text-align: center;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: rgba(248, 250, 252, 0.65);
+}
+
+.managerFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.managerHint {
+  font-size: 9.5px;
+  color: rgba(248, 250, 252, 0.6);
+  line-height: 1.3;
 }

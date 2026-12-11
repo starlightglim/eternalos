@@ -19,6 +19,7 @@ export type {
   LinkBoardConfig,
   HolidayTrinketKind,
   HolidayTreeStyle,
+  HolidayCustomTrinket,
   HolidayTreeOrnament,
   HolidayTreeConfig,
   WidgetConfig,

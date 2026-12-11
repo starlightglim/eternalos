@@ -36,11 +36,21 @@ export const VALID_TRINKETS: ReadonlySet<HolidayTrinketKind> = new Set([
   'cat',
   'gingerbread',
   'stocking',
+  'custom',
 ]);
+
+export function isSafeCustomTrinketUrl(url: unknown): url is string {
+  if (typeof url !== 'string' || url.length === 0 || url.length > 512) return false;
+  if (url.includes('..') || url.includes('\\')) return false;
+  if (/^builtin:[a-z0-9_-]{1,40}$/i.test(url)) return true;
+  if (/^\/api\/sticker-book\/[A-Za-z0-9._~/%-]+$/.test(url)) return true;
+  return false;
+}
 
 type ValidOrnamentInput = {
   author: string;
   trinket: HolidayTrinketKind;
+  customTrinketUrl?: string;
   message: string;
   x?: number;
   y?: number;
@@ -50,7 +60,7 @@ export function validateHolidayOrnament(body: unknown): ValidOrnamentInput | { e
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return { error: 'Name, trinket, and secret message are required' };
   }
-  const { author, trinket, message, x, y } = body as Record<string, unknown>;
+  const { author, trinket, customTrinketUrl, message, x, y } = body as Record<string, unknown>;
   if (typeof author !== 'string' || typeof message !== 'string' || typeof trinket !== 'string') {
     return { error: 'Name, trinket, and secret message are required' };
   }
@@ -73,6 +83,12 @@ export function validateHolidayOrnament(body: unknown): ValidOrnamentInput | { e
     trinket: trinket as HolidayTrinketKind,
     message: trimmedMessage,
   };
+  if (trinket === 'custom') {
+    if (!isSafeCustomTrinketUrl(customTrinketUrl)) {
+      return { error: 'Invalid custom trinket selection' };
+    }
+    out.customTrinketUrl = customTrinketUrl;
+  }
   if (typeof x === 'number' && Number.isFinite(x)) out.x = x;
   if (typeof y === 'number' && Number.isFinite(y)) out.y = y;
   return out;

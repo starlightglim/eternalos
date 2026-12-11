@@ -109,14 +109,26 @@ export type HolidayTrinketKind =
   | 'bow'
   | 'cat'
   | 'gingerbread'
-  | 'stocking';
+  | 'stocking'
+  | 'custom';
 
 export type HolidayTreeStyle = 'classic' | 'snowy' | 'pink' | 'midnight';
+
+export interface HolidayCustomTrinket {
+  id: string;
+  label: string;
+  /** First-party sticker-book URL ('/api/sticker-book/...') or built-in sticker ID ('builtin:...'). */
+  url: string;
+}
 
 export interface HolidayTreeOrnament {
   id: string;
   author: string;
   trinket: HolidayTrinketKind;
+  /** Custom sticker URL ('/api/sticker-book/...' or 'builtin:...') when trinket === 'custom'. */
+  customTrinketUrl?: string;
+  /** Display label for custom trinkets. */
+  customTrinketLabel?: string;
   /** Secret message — redacted server-side until `unlockAt` is reached. */
   message?: string;
   /** Horizontal position across the tree canvas (15-85%). */
@@ -131,6 +143,10 @@ export interface HolidayTreeConfig {
   /** Epoch ms when secret messages unlock (defaults to next Jan 1st 00:00 UTC). */
   unlockAt: number;
   ornaments: HolidayTreeOrnament[];
+  /** Owner-selected custom PNG/GIF/WebP or Sticker Book trinkets allowed on this tree (max 24). */
+  customTrinkets?: HolidayCustomTrinket[];
+  /** Whether to also offer the 12 built-in SVG holiday trinkets (defaults to true). */
+  includeDefaultTrinkets?: boolean;
 }
 
 export type WidgetConfig =
