@@ -1,12 +1,12 @@
 /**
  * HolidayTree Widget — Decorate-My-Tree style secret trinket tree!
  *
- * Friends & visitors hang cute trinkets with secret messages onto your tree.
- * Secret messages stay sealed server-side until New Year's Day (Jan 1st),
- * when every trinket unlocks to read!
+ * Friends & visitors hang custom stickers or holiday trinkets with secret
+ * messages onto your tree. Messages stay sealed server-side until Jan 1st.
+ * Scales smoothly to unlimited trinkets via 16-slot tree pages + searchable All view.
  */
 
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef, useId } from 'react';
 import { Link } from 'react-router-dom';
 import type {
   HolidayCustomTrinket,
@@ -24,7 +24,9 @@ import {
   hangHolidayTrinket,
   HOLIDAY_TRINKETS,
   MAX_CUSTOM_TREE_TRINKETS,
+  ORNAMENTS_PER_PAGE,
   resolveCustomTrinketSrc,
+  TREE_BRANCH_SLOTS,
 } from '../../services/holidayTree';
 import { RichTextWithEmbeds } from '../ui/RichTextWithEmbeds';
 import { HolidayTrinketSvg } from './HolidayTrinketSvg';
@@ -39,11 +41,61 @@ interface HolidayTreeProps {
 }
 
 const TREE_STYLES: Array<{ id: HolidayTreeStyle; label: string; swatch: string }> = [
-  { id: 'classic', label: 'Classic', swatch: '#1e6b3a' },
-  { id: 'snowy', label: 'Snowy', swatch: '#3d7c89' },
+  { id: 'classic', label: 'Classic Pine', swatch: '#1c6b42' },
+  { id: 'snowy', label: 'Frost Spruce', swatch: '#528fa3' },
   { id: 'pink', label: 'Sakura', swatch: '#e57ca8' },
-  { id: 'midnight', label: 'Aurora', swatch: '#2e3a8c' },
+  { id: 'midnight', label: 'Aurora', swatch: '#3946a8' },
 ];
+
+const TREE_PALETTES: Record<
+  HolidayTreeStyle,
+  {
+    boughTop: string;
+    boughMid: string;
+    boughDark: string;
+    boughEdge: string;
+    frost: string;
+    garland: string;
+    halo: string;
+  }
+> = {
+  classic: {
+    boughTop: '#2e8f58',
+    boughMid: '#1f6e42',
+    boughDark: '#124a2b',
+    boughEdge: '#0b331d',
+    frost: 'rgba(232, 248, 238, 0.28)',
+    garland: '#f6c85f',
+    halo: 'rgba(255, 224, 130, 0.24)',
+  },
+  snowy: {
+    boughTop: '#64a3b5',
+    boughMid: '#457e91',
+    boughDark: '#2b596b',
+    boughEdge: '#1c3e4c',
+    frost: 'rgba(241, 250, 255, 0.62)',
+    garland: '#e2e8f0',
+    halo: 'rgba(186, 230, 253, 0.28)',
+  },
+  pink: {
+    boughTop: '#f3a4c7',
+    boughMid: '#db76a3',
+    boughDark: '#a84c78',
+    boughEdge: '#782f53',
+    frost: 'rgba(255, 241, 247, 0.5)',
+    garland: '#fde68a',
+    halo: 'rgba(251, 207, 232, 0.3)',
+  },
+  midnight: {
+    boughTop: '#3e7f91',
+    boughMid: '#2a587a',
+    boughDark: '#1c385c',
+    boughEdge: '#11223d',
+    frost: 'rgba(167, 243, 208, 0.35)',
+    garland: '#93c5fd',
+    halo: 'rgba(110, 231, 183, 0.24)',
+  },
+};
 
 function formatCountdown(msRemaining: number): string {
   if (msRemaining <= 0) return 'Unlocked!';
@@ -51,7 +103,7 @@ function formatCountdown(msRemaining: number): string {
   const days = Math.floor(totalSec / 86400);
   const hrs = Math.floor((totalSec % 86400) / 3600);
   const mins = Math.floor((totalSec % 3600) / 60);
-  if (days > 0) return `${days}d ${hrs}h ${mins}m`;
+  if (days > 0) return `${days}d ${hrs}h`;
   const secs = totalSec % 60;
   return `${hrs}h ${mins}m ${secs}s`;
 }
@@ -112,11 +164,13 @@ function OrnamentVisual({
 }
 
 export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate }: HolidayTreeProps) {
+  const svgId = useId().replace(/:/g, '');
   const updateItem = useDesktopStore((s) => s.updateItem);
   const authUser = useAuthStore((s) => s.user);
   const signedInHandle = authUser?.username ? `@${authUser.username}` : null;
 
   const treeStyle: HolidayTreeStyle = config?.treeStyle || 'classic';
+  const palette = TREE_PALETTES[treeStyle];
   const unlockAt = useMemo(
     () => (typeof config?.unlockAt === 'number' && Number.isFinite(config.unlockAt) ? config.unlockAt : defaultNextNewYearMs()),
     [config?.unlockAt]
@@ -140,6 +194,30 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
   }, [config?.includeDefaultTrinkets]);
 
   const showBuiltInTrinkets = includeDefaultTrinkets || customTrinkets.length === 0;
+
+  // Pagination & view mode for infinite scalability
+  const [viewMode, setViewMode] = useState<'tree' | 'list'>('tree');
+  const [page, setPage] = useState(0);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const totalPages = Math.max(1, Math.ceil(localOrnaments.length / ORNAMENTS_PER_PAGE));
+  const safePage = Math.min(page, totalPages - 1);
+
+  const visibleOrnaments = useMemo(() => {
+    const start = safePage * ORNAMENTS_PER_PAGE;
+    return localOrnaments.slice(start, start + ORNAMENTS_PER_PAGE);
+  }, [localOrnaments, safePage]);
+
+  const filteredOrnaments = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return localOrnaments;
+    return localOrnaments.filter(
+      (o) =>
+        o.author.toLowerCase().includes(q) ||
+        (o.customTrinketLabel && o.customTrinketLabel.toLowerCase().includes(q)) ||
+        (o.message && o.message.toLowerCase().includes(q))
+    );
+  }, [localOrnaments, searchQuery]);
 
   // Sticker library store (owner-only trinket manager)
   const libraryCustomStickers = useStickerBookStore((s) => s.customStickers);
@@ -288,7 +366,7 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
           MAX_CUSTOM_TREE_TRINKETS
         );
         persistTrinketSettings(nextCustom, includeDefaultTrinkets);
-        setToast('✨ Added to your tree & Sticker Book!');
+        setToast('Added to your tree & Sticker Book');
         window.setTimeout(() => setToast(null), 2600);
       } catch (err) {
         setUploadError(err instanceof Error ? err.message : 'Upload failed. Try again.');
@@ -320,18 +398,15 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
     [isOwner, localOrnaments, buildConfig, updateItem, itemId, onConfigUpdate]
   );
 
-  const handleTreeStageClick = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
-      if ((e.target as HTMLElement).closest('button')) return;
-      const rect = e.currentTarget.getBoundingClientRect();
-      const x = Math.max(18, Math.min(82, Math.round(((e.clientX - rect.left) / Math.max(1, rect.width)) * 100)));
-      const y = Math.max(20, Math.min(80, Math.round(((e.clientY - rect.top) / Math.max(1, rect.height)) * 100)));
-      setSpot({ x, y });
-      setError(null);
-      setShowComposer(true);
-    },
-    []
-  );
+  const handleTreeStageClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = Math.max(18, Math.min(82, Math.round(((e.clientX - rect.left) / Math.max(1, rect.width)) * 100)));
+    const y = Math.max(19, Math.min(78, Math.round(((e.clientY - rect.top) / Math.max(1, rect.height)) * 100)));
+    setSpot({ x, y });
+    setError(null);
+    setShowComposer(true);
+  }, []);
 
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
@@ -346,11 +421,7 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
       setSubmitting(true);
       try {
         if (isOwner) {
-          // Owner can hang a trinket directly via item update
-          const idx = localOrnaments.length;
-          const row = (idx % 6) / 6;
-          const halfSpread = 6 + row * 26;
-          const wave = ((idx * 37) % 100) / 100;
+          const slot = TREE_BRANCH_SLOTS[localOrnaments.length % TREE_BRANCH_SLOTS.length];
           const matchedCustom =
             trinket === 'custom' && selectedCustomUrl
               ? customTrinkets.find((t) => t.url === selectedCustomUrl)
@@ -363,11 +434,11 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
               ? { customTrinketUrl: matchedCustom.url, customTrinketLabel: matchedCustom.label }
               : {}),
             message: msg.slice(0, 300),
-            x: spot?.x ?? Math.round(50 - halfSpread + wave * halfSpread * 2),
-            y: spot?.y ?? Math.round(24 + row * 52),
+            x: spot?.x ?? slot.x,
+            y: spot?.y ?? slot.y,
             createdAt: Date.now(),
           };
-          const nextOrnaments = [...localOrnaments, newOrnament].slice(-80);
+          const nextOrnaments = [...localOrnaments, newOrnament];
           const nextConfig = buildConfig({ ornaments: nextOrnaments });
           const ok = await updateItem(itemId, { widgetConfig: nextConfig });
           if (ok) {
@@ -381,10 +452,12 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
                   })
             );
             onConfigUpdate?.(nextConfig);
+            setPage(Math.max(0, Math.ceil(nextOrnaments.length / ORNAMENTS_PER_PAGE) - 1));
+            setViewMode('tree');
             setMessage('');
             setSpot(null);
             setShowComposer(false);
-            setToast('✨ Trinket hung on your tree!');
+            setToast('Trinket hung on your tree');
             window.setTimeout(() => setToast(null), 2600);
           } else {
             setError('Could not save your trinket. Try again.');
@@ -403,12 +476,14 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
           if (res.ornaments) {
             setLocalOrnaments(res.ornaments);
             onConfigUpdate?.(buildConfig({ ornaments: res.ornaments }));
+            setPage(Math.max(0, Math.ceil(res.ornaments.length / ORNAMENTS_PER_PAGE) - 1));
+            setViewMode('tree');
           }
           if (!signedInHandle) setGuestAuthor('');
           setMessage('');
           setSpot(null);
           setShowComposer(false);
-          setToast('✨ Secret trinket hung! Unlocks Jan 1st');
+          setToast('Secret trinket hung — unlocks Jan 1st');
           window.setTimeout(() => setToast(null), 3000);
         } else {
           setError(res.error || 'Could not hang trinket.');
@@ -446,15 +521,20 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
       data-no-drag="true"
       data-theme-immune="true"
     >
-      {/* Header */}
+      {/* Top Frosted HUD */}
       <header className={styles.header}>
         <div className={styles.headerLeft}>
           <span className={styles.countdownBadge} title={`Unlocks ${formatUnlockLabel(unlockAt)}`}>
-            {isUnlocked ? '✨ Unlocked!' : `🔒 Jan 1 · ${countdown}`}
+            {isUnlocked ? '✨ Unlocked' : `🔒 Jan 1 · ${countdown}`}
           </span>
-          <span className={styles.countText}>
-            {localOrnaments.length} {localOrnaments.length === 1 ? 'trinket' : 'trinkets'}
-          </span>
+          <button
+            type="button"
+            className={`${styles.viewToggleBtn} ${viewMode === 'list' ? styles.viewToggleBtnActive : ''}`}
+            onClick={() => setViewMode((m) => (m === 'tree' ? 'list' : 'tree'))}
+            title={viewMode === 'tree' ? 'Browse all trinkets' : 'Back to tree view'}
+          >
+            {viewMode === 'tree' ? `All (${localOrnaments.length})` : 'Tree View'}
+          </button>
         </div>
 
         {isOwner && (
@@ -477,8 +557,8 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
                   type="button"
                   className={`${styles.swatchBtn} ${treeStyle === s.id ? styles.swatchBtnActive : ''}`}
                   style={{ backgroundColor: s.swatch }}
-                  title={`${s.label} tree`}
-                  aria-label={`${s.label} tree`}
+                  title={s.label}
+                  aria-label={s.label}
                   onClick={() => handleStyleChange(s.id)}
                 />
               ))}
@@ -487,89 +567,367 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
         )}
       </header>
 
-      {/* Interactive Tree Scene */}
-      <div
-        className={styles.scene}
-        onClick={handleTreeStageClick}
-        title="Click anywhere on the tree to hang a secret trinket!"
-      >
-        {/* Falling snow particles */}
-        <div className={styles.snowLayer} aria-hidden="true">
-          <span className={styles.flake} style={{ left: '12%', animationDelay: '0s' }} />
-          <span className={styles.flake} style={{ left: '28%', animationDelay: '1.4s' }} />
-          <span className={styles.flake} style={{ left: '46%', animationDelay: '0.6s' }} />
-          <span className={styles.flake} style={{ left: '65%', animationDelay: '2.1s' }} />
-          <span className={styles.flake} style={{ left: '84%', animationDelay: '0.9s' }} />
-          <span className={styles.flake} style={{ left: '92%', animationDelay: '1.8s' }} />
-        </div>
+      {/* Main Stage — Tree View or Scalable All-Trinkets List View */}
+      <div className={styles.stageWrap}>
+        {viewMode === 'list' ? (
+          <div className={styles.listView}>
+            <div className={styles.listToolbar}>
+              <input
+                type="search"
+                className={styles.searchInput}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={`Search ${localOrnaments.length} trinkets by name...`}
+                aria-label="Search trinkets"
+              />
+            </div>
 
-        {/* Layered Christmas Tree SVG */}
-        <svg className={styles.treeSvg} viewBox="0 0 240 270" aria-hidden="true">
-          {/* Snowy ground hill */}
-          <ellipse cx="120" cy="260" rx="115" ry="26" fill="rgba(241, 245, 249, 0.92)" />
-          {/* Trunk */}
-          <rect x="104" y="216" width="32" height="36" rx="4" fill="#6b3e26" stroke="#3e2212" strokeWidth="2" />
-          {/* Bottom tier */}
-          <path d="M120 120 L214 224 Q120 236 26 224 Z" className={styles.tierDark} />
-          {/* Middle tier */}
-          <path d="M120 74 L194 166 Q120 176 46 166 Z" className={styles.tierMid} />
-          {/* Top tier */}
-          <path d="M120 34 L172 114 Q120 122 68 114 Z" className={styles.tierLight} />
-
-          {/* Twinkling fairy light garlands */}
-          <path d="M78 106 Q120 124 162 106" fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="1.5" />
-          <path d="M56 158 Q120 180 184 158" fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="1.5" />
-          <path d="M38 214 Q120 238 202 214" fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="1.5" />
-
-          <circle cx="92" cy="113" r="3" className={`${styles.lightDot} ${styles.light1}`} />
-          <circle cx="120" cy="117" r="3" className={`${styles.lightDot} ${styles.light2}`} />
-          <circle cx="148" cy="113" r="3" className={`${styles.lightDot} ${styles.light3}`} />
-          <circle cx="78" cy="166" r="3" className={`${styles.lightDot} ${styles.light2}`} />
-          <circle cx="110" cy="172" r="3" className={`${styles.lightDot} ${styles.light3}`} />
-          <circle cx="142" cy="171" r="3" className={`${styles.lightDot} ${styles.light1}`} />
-          <circle cx="168" cy="164" r="3" className={`${styles.lightDot} ${styles.light2}`} />
-          <circle cx="62" cy="221" r="3" className={`${styles.lightDot} ${styles.light3}`} />
-          <circle cx="98" cy="227" r="3" className={`${styles.lightDot} ${styles.light1}`} />
-          <circle cx="138" cy="227" r="3" className={`${styles.lightDot} ${styles.light2}`} />
-          <circle cx="176" cy="221" r="3" className={`${styles.lightDot} ${styles.light3}`} />
-
-          {/* Glowing Star Topper */}
-          <path
-            d="M120 8 l4.5 9.6 10.5 1.2 -7.7 7.2 2 10.4 -9.3-5.2 -9.3 5.2 2-10.4 -7.7-7.2 10.5-1.2 Z"
-            fill="#ffe066"
-            stroke="#b45309"
-            strokeWidth="1.6"
-            strokeLinejoin="round"
-            className={styles.topperStar}
-          />
-        </svg>
-
-        {/* Hanging Ornaments */}
-        {localOrnaments.map((orn, idx) => (
-          <button
-            key={orn.id}
-            type="button"
-            className={styles.ornamentBtn}
-            style={{
-              left: `${orn.x}%`,
-              top: `${orn.y}%`,
-              animationDelay: `${(idx % 5) * 0.35}s`,
-            }}
-            onClick={(e) => {
-              e.stopPropagation();
-              setSelectedOrnament(orn);
-            }}
-            title={`From ${orn.author} — click to ${isUnlocked ? 'read' : 'inspect'}`}
-            aria-label={`Trinket from ${orn.author}`}
+            {filteredOrnaments.length === 0 ? (
+              <div className={styles.listEmpty}>
+                {localOrnaments.length === 0
+                  ? 'No trinkets hung yet. Be the first to decorate this tree!'
+                  : 'No trinkets match your search.'}
+              </div>
+            ) : (
+              <div className={styles.listGrid}>
+                {filteredOrnaments.map((orn) => (
+                  <button
+                    key={orn.id}
+                    type="button"
+                    className={styles.listCard}
+                    onClick={() => setSelectedOrnament(orn)}
+                  >
+                    <div className={styles.listCardVisual}>
+                      <OrnamentVisual ornament={orn} size={36} />
+                    </div>
+                    <div className={styles.listCardAuthor}>{orn.author}</div>
+                    <div className={styles.listCardStatus}>
+                      {isUnlocked && orn.message ? '✨ Read' : '🔒 Sealed'}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div
+            className={styles.scene}
+            onClick={handleTreeStageClick}
+            title="Click anywhere on the tree to hang a secret trinket"
           >
-            <OrnamentVisual ornament={orn} size={32} />
-            <span className={styles.ornamentTag}>{orn.author}</span>
-          </button>
-        ))}
+            {/* Ambient starry sky + snowfall */}
+            <div className={styles.skyDecor} aria-hidden="true">
+              <span className={styles.skyStar} style={{ left: '14%', top: '12%', animationDelay: '0.2s' }} />
+              <span className={styles.skyStar} style={{ left: '24%', top: '24%', animationDelay: '1.3s' }} />
+              <span className={styles.skyStar} style={{ left: '78%', top: '10%', animationDelay: '0.7s' }} />
+              <span className={styles.skyStar} style={{ left: '88%', top: '22%', animationDelay: '1.9s' }} />
+              <span className={styles.skyStar} style={{ left: '66%', top: '6%', animationDelay: '2.4s' }} />
+              <span className={styles.skyStar} style={{ left: '34%', top: '7%', animationDelay: '1.1s' }} />
+            </div>
 
-        {localOrnaments.length === 0 && !showComposer && (
-          <div className={styles.emptyHint}>
-            Tap the tree to hang the first secret trinket!
+            <div className={styles.snowLayer} aria-hidden="true">
+              <span className={styles.flake} style={{ left: '8%', animationDelay: '0s', animationDuration: '9s' }} />
+              <span className={styles.flake} style={{ left: '21%', animationDelay: '2.2s', animationDuration: '11s' }} />
+              <span className={styles.flake} style={{ left: '37%', animationDelay: '1.1s', animationDuration: '8.5s' }} />
+              <span className={styles.flake} style={{ left: '54%', animationDelay: '3.4s', animationDuration: '10.5s' }} />
+              <span className={styles.flake} style={{ left: '72%', animationDelay: '0.7s', animationDuration: '9.5s' }} />
+              <span className={styles.flake} style={{ left: '86%', animationDelay: '2.8s', animationDuration: '12s' }} />
+              <span className={styles.flake} style={{ left: '94%', animationDelay: '1.6s', animationDuration: '8s' }} />
+            </div>
+
+            {/* Responsive Tree Canvas — keeps ornaments locked accurately to branches at any window size */}
+            <div className={styles.treeCanvas}>
+              <svg
+                className={styles.treeSvg}
+                viewBox="0 0 300 360"
+                preserveAspectRatio="xMidYMid meet"
+                aria-hidden="true"
+              >
+                <defs>
+                  <radialGradient id={`${svgId}-halo`} cx="50%" cy="44%" r="48%">
+                    <stop offset="0%" stopColor={palette.halo} />
+                    <stop offset="100%" stopColor="rgba(0,0,0,0)" />
+                  </radialGradient>
+                  <radialGradient id={`${svgId}-starGlow`} cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="#fff7cc" stopOpacity="0.95" />
+                    <stop offset="45%" stopColor="#fde047" stopOpacity="0.45" />
+                    <stop offset="100%" stopColor="#fde047" stopOpacity="0" />
+                  </radialGradient>
+                  <linearGradient id={`${svgId}-boughA`} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={palette.boughTop} />
+                    <stop offset="65%" stopColor={palette.boughMid} />
+                    <stop offset="100%" stopColor={palette.boughDark} />
+                  </linearGradient>
+                  <linearGradient id={`${svgId}-boughB`} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={palette.boughMid} />
+                    <stop offset="100%" stopColor={palette.boughDark} />
+                  </linearGradient>
+                  <linearGradient id={`${svgId}-snow`} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#f8fafc" />
+                    <stop offset="100%" stopColor="#cbd5e1" />
+                  </linearGradient>
+                  <linearGradient id={`${svgId}-trunk`} x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stopColor="#4a2818" />
+                    <stop offset="45%" stopColor="#754328" />
+                    <stop offset="100%" stopColor="#3b1f12" />
+                  </linearGradient>
+                  <radialGradient id={`${svgId}-lightWarm`} cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="#fffbeb" stopOpacity="1" />
+                    <stop offset="45%" stopColor="#fde047" stopOpacity="0.85" />
+                    <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
+                  </radialGradient>
+                  <radialGradient id={`${svgId}-lightRose`} cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="#fff1f2" stopOpacity="1" />
+                    <stop offset="45%" stopColor="#fda4af" stopOpacity="0.85" />
+                    <stop offset="100%" stopColor="#f43f5e" stopOpacity="0" />
+                  </radialGradient>
+                  <radialGradient id={`${svgId}-lightIce`} cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="#f0f9ff" stopOpacity="1" />
+                    <stop offset="45%" stopColor="#7dd3fc" stopOpacity="0.85" />
+                    <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
+                  </radialGradient>
+                </defs>
+
+                {/* Soft ambient glow behind tree */}
+                <ellipse cx="150" cy="170" rx="132" ry="138" fill={`url(#${svgId}-halo)`} />
+
+                {/* Layered snowdrifts */}
+                <ellipse cx="150" cy="346" rx="146" ry="34" fill={`url(#${svgId}-snow)`} opacity="0.96" />
+                <ellipse cx="150" cy="322" rx="78" ry="11" fill="rgba(15, 23, 42, 0.22)" />
+
+                {/* Trunk & cozy wooden planter */}
+                <rect x="135" y="282" width="30" height="36" rx="4" fill={`url(#${svgId}-trunk)`} />
+                <path
+                  d="M122 308 L178 308 L172 332 Q150 337 128 332 Z"
+                  fill="#991b1b"
+                  stroke="#450a0a"
+                  strokeWidth="1.5"
+                />
+                <rect x="119" y="303" width="62" height="8" rx="3" fill="#b91c1c" stroke="#450a0a" strokeWidth="1.2" />
+                <line x1="126" y1="319" x2="174" y2="319" stroke="#facc15" strokeWidth="2" opacity="0.8" />
+
+                {/* Cozy wrapped presents under the tree */}
+                <g>
+                  {/* Left gift */}
+                  <rect x="78" y="308" width="30" height="23" rx="3" fill="#dc2626" stroke="#7f1d1d" strokeWidth="1.2" />
+                  <rect x="90" y="308" width="6" height="23" fill="#fde047" />
+                  <rect x="78" y="317" width="30" height="5" fill="#fde047" />
+                  <path d="M93 308 C87 301 82 305 88 308 M93 308 C99 301 104 305 98 308" fill="none" stroke="#fde047" strokeWidth="2" strokeLinecap="round" />
+                  {/* Right gift */}
+                  <rect x="192" y="311" width="28" height="20" rx="3" fill="#0d9488" stroke="#115e59" strokeWidth="1.2" />
+                  <rect x="203" y="311" width="5" height="20" fill="#fbcfe8" />
+                  <rect x="192" y="319" width="28" height="4" fill="#fbcfe8" />
+                  {/* Small front gift */}
+                  <rect x="172" y="320" width="20" height="15" rx="2.5" fill="#fef3c7" stroke="#b45309" strokeWidth="1.1" />
+                  <rect x="180" y="320" width="4" height="15" fill="#e11d48" />
+                </g>
+
+                {/* Tier 5 (bottom scalloped boughs) */}
+                <path
+                  d="M150 202 C188 228 226 254 252 280 C236 290 218 286 206 280 C196 294 172 296 150 288 C128 296 104 294 94 280 C82 286 64 290 48 280 C74 254 112 228 150 202 Z"
+                  fill={`url(#${svgId}-boughB)`}
+                  stroke={palette.boughEdge}
+                  strokeWidth="1.6"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M54 278 C66 286 82 283 94 277 C106 289 128 291 150 284 C172 291 194 289 206 277 C218 283 234 286 246 278"
+                  fill="none"
+                  stroke={palette.frost}
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                />
+
+                {/* Tier 4 */}
+                <path
+                  d="M150 156 C182 180 214 206 236 232 C222 242 204 238 194 232 C184 246 168 248 150 241 C132 248 116 246 106 232 C96 238 78 242 64 232 C86 206 118 180 150 156 Z"
+                  fill={`url(#${svgId}-boughA)`}
+                  stroke={palette.boughEdge}
+                  strokeWidth="1.6"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M70 230 C80 237 95 235 106 229 C116 241 133 243 150 237 C167 243 184 241 194 229 C205 235 220 237 230 230"
+                  fill="none"
+                  stroke={palette.frost}
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                />
+
+                {/* Tier 3 */}
+                <path
+                  d="M150 116 C176 138 202 162 220 186 C208 195 192 192 183 186 C175 198 164 200 150 194 C136 200 125 198 117 186 C108 192 92 195 80 186 C98 162 124 138 150 116 Z"
+                  fill={`url(#${svgId}-boughA)`}
+                  stroke={palette.boughEdge}
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M86 184 C95 190 108 188 117 183 C126 193 137 195 150 190 C163 195 174 193 183 183 C192 188 205 190 214 184"
+                  fill="none"
+                  stroke={palette.frost}
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                />
+
+                {/* Tier 2 */}
+                <path
+                  d="M150 80 C170 100 188 120 202 142 C192 150 179 148 172 143 C166 152 158 154 150 149 C142 154 134 152 128 143 C121 148 108 150 98 142 C112 120 130 100 150 80 Z"
+                  fill={`url(#${svgId}-boughA)`}
+                  stroke={palette.boughEdge}
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M104 140 C112 145 121 144 128 140 C135 148 143 149 150 145 C157 149 165 148 172 140 C179 144 188 145 196 140"
+                  fill="none"
+                  stroke={palette.frost}
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                />
+
+                {/* Tier 1 (top crown) */}
+                <path
+                  d="M150 48 C163 65 174 82 184 102 C175 109 166 107 160 103 C156 109 144 109 140 103 C134 107 125 109 116 102 C126 82 137 65 150 48 Z"
+                  fill={`url(#${svgId}-boughA)`}
+                  stroke={palette.boughEdge}
+                  strokeWidth="1.4"
+                  strokeLinejoin="round"
+                />
+
+                {/* Draped golden bead garlands */}
+                <path
+                  d="M122 100 Q150 116 178 100"
+                  fill="none"
+                  stroke={palette.garland}
+                  strokeWidth="2.2"
+                  strokeDasharray="1 5"
+                  strokeLinecap="round"
+                  opacity="0.82"
+                />
+                <path
+                  d="M104 142 Q150 164 196 142"
+                  fill="none"
+                  stroke={palette.garland}
+                  strokeWidth="2.4"
+                  strokeDasharray="1 5.5"
+                  strokeLinecap="round"
+                  opacity="0.82"
+                />
+                <path
+                  d="M86 186 Q150 214 214 186"
+                  fill="none"
+                  stroke={palette.garland}
+                  strokeWidth="2.6"
+                  strokeDasharray="1 6"
+                  strokeLinecap="round"
+                  opacity="0.82"
+                />
+                <path
+                  d="M68 234 Q150 266 232 234"
+                  fill="none"
+                  stroke={palette.garland}
+                  strokeWidth="2.8"
+                  strokeDasharray="1 6.5"
+                  strokeLinecap="round"
+                  opacity="0.82"
+                />
+
+                {/* Warm glowing fairy light bokeh */}
+                <g className={styles.lightsGroup}>
+                  <circle cx="136" cy="106" r="8" fill={`url(#${svgId}-lightWarm)`} className={styles.lightPulse1} />
+                  <circle cx="164" cy="105" r="7.5" fill={`url(#${svgId}-lightRose)`} className={styles.lightPulse2} />
+                  <circle cx="122" cy="150" r="8" fill={`url(#${svgId}-lightIce)`} className={styles.lightPulse3} />
+                  <circle cx="150" cy="155" r="9" fill={`url(#${svgId}-lightWarm)`} className={styles.lightPulse1} />
+                  <circle cx="179" cy="149" r="8" fill={`url(#${svgId}-lightRose)`} className={styles.lightPulse2} />
+                  <circle cx="105" cy="196" r="8.5" fill={`url(#${svgId}-lightWarm)`} className={styles.lightPulse2} />
+                  <circle cx="138" cy="202" r="8" fill={`url(#${svgId}-lightIce)`} className={styles.lightPulse3} />
+                  <circle cx="168" cy="201" r="8.5" fill={`url(#${svgId}-lightWarm)`} className={styles.lightPulse1} />
+                  <circle cx="198" cy="194" r="8" fill={`url(#${svgId}-lightRose)`} className={styles.lightPulse3} />
+                  <circle cx="88" cy="246" r="9" fill={`url(#${svgId}-lightIce)`} className={styles.lightPulse1} />
+                  <circle cx="124" cy="254" r="9" fill={`url(#${svgId}-lightWarm)`} className={styles.lightPulse2} />
+                  <circle cx="160" cy="256" r="8.5" fill={`url(#${svgId}-lightRose)`} className={styles.lightPulse3} />
+                  <circle cx="195" cy="251" r="9" fill={`url(#${svgId}-lightWarm)`} className={styles.lightPulse1} />
+                  <circle cx="222" cy="242" r="8" fill={`url(#${svgId}-lightIce)`} className={styles.lightPulse2} />
+                </g>
+
+                {/* Radiant Star Topper */}
+                <circle cx="150" cy="36" r="28" fill={`url(#${svgId}-starGlow)`} className={styles.topperGlow} />
+                <path
+                  d="M150 16 L154.8 29.2 L168.8 30.2 L157.8 39 L161.4 52.6 L150 44.8 L138.6 52.6 L142.2 39 L131.2 30.2 L145.2 29.2 Z"
+                  fill="#fef08a"
+                  stroke="#d97706"
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                  className={styles.topperStar}
+                />
+                <circle cx="150" cy="35" r="4" fill="#ffffff" opacity="0.85" />
+              </svg>
+
+              {/* Hanging Ornaments (current page of up to 16 well-spaced trinkets) */}
+              {visibleOrnaments.map((orn, idx) => (
+                <button
+                  key={orn.id}
+                  type="button"
+                  className={styles.ornamentBtn}
+                  style={{
+                    left: `${orn.x}%`,
+                    top: `${orn.y}%`,
+                    animationDelay: `${(idx % 6) * 0.4}s`,
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedOrnament(orn);
+                  }}
+                  title={`From ${orn.author} — click to ${isUnlocked ? 'read' : 'inspect'}`}
+                  aria-label={`Trinket from ${orn.author}`}
+                >
+                  <span className={styles.ornamentHook} aria-hidden="true" />
+                  <span className={styles.ornamentBody}>
+                    <OrnamentVisual ornament={orn} size={36} />
+                  </span>
+                  <span className={styles.ornamentTag}>{orn.author}</span>
+                </button>
+              ))}
+            </div>
+
+            {/* Left / Right Page Arrows when tree has >16 trinkets */}
+            {totalPages > 1 && (
+              <>
+                <button
+                  type="button"
+                  className={`${styles.pageArrow} ${styles.pageArrowLeft}`}
+                  disabled={safePage === 0}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPage((p) => Math.max(0, p - 1));
+                  }}
+                  aria-label="Previous tree page"
+                  title="Previous branch page"
+                >
+                  ‹
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.pageArrow} ${styles.pageArrowRight}`}
+                  disabled={safePage >= totalPages - 1}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPage((p) => Math.min(totalPages - 1, p + 1));
+                  }}
+                  aria-label="Next tree page"
+                  title="Next branch page"
+                >
+                  ›
+                </button>
+              </>
+            )}
+
+            {localOrnaments.length === 0 && !showComposer && (
+              <div className={styles.emptyHint}>
+                Tap anywhere on the tree to hang the first secret trinket
+              </div>
+            )}
           </div>
         )}
 
@@ -585,7 +943,7 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
             <div className={styles.modalCard} onClick={(e) => e.stopPropagation()}>
               <div className={styles.modalTop}>
                 <div className={styles.modalAuthorRow}>
-                  <OrnamentVisual ornament={selectedOrnament} size={28} />
+                  <OrnamentVisual ornament={selectedOrnament} size={34} />
                   <div>
                     <div className={styles.modalAuthor}>
                       {selectedHandle ? (
@@ -629,7 +987,7 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
                   <span className={styles.sealedIcon} aria-hidden="true">🔒</span>
                   <div className={styles.sealedTitle}>Sealed until {formatUnlockLabel(unlockAt)}</div>
                   <div className={styles.sealedSub}>
-                    Come back on New Year&apos;s Day ({countdown}) to open this secret message!
+                    Unlocks on New Year&apos;s Day ({countdown}) to reveal this secret note.
                   </div>
                 </div>
               )}
@@ -710,7 +1068,7 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
                         }}
                         title={t.label}
                       >
-                        <HolidayTrinketSvg kind={t.kind} size={24} />
+                        <HolidayTrinketSvg kind={t.kind} size={26} />
                       </button>
                     );
                   })}
@@ -740,7 +1098,7 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
                 className={styles.textarea}
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                placeholder="Write a secret message (stays locked until Jan 1st)..."
+                placeholder="Write a secret message (stays sealed until Jan 1st)..."
                 maxLength={300}
                 rows={3}
                 disabled={submitting}
@@ -762,6 +1120,7 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
             </form>
           </div>
         )}
+
         {/* Owner Trinket Manager Modal — Upload PNGs or pick from Sticker Library */}
         {showTrinketManager && isOwner && (
           <div className={styles.modalBackdrop} onClick={() => setShowTrinketManager(false)}>
@@ -920,7 +1279,7 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
 
               <div className={styles.managerFooter}>
                 <span className={styles.managerHint}>
-                  Visitors can pick from these when decorating your tree.
+                  Visitors pick from these when decorating your tree.
                 </span>
                 <button
                   type="button"
@@ -935,8 +1294,33 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
         )}
       </div>
 
-      {/* Bottom CTA Bar */}
+      {/* Bottom CTA + Pagination Bar */}
       <footer className={styles.footer}>
+        {viewMode === 'tree' && totalPages > 1 && (
+          <div className={styles.pagePill} aria-label="Tree page">
+            <button
+              type="button"
+              className={styles.pageMiniBtn}
+              disabled={safePage === 0}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              aria-label="Previous page"
+            >
+              ‹
+            </button>
+            <span>
+              {safePage + 1} / {totalPages}
+            </span>
+            <button
+              type="button"
+              className={styles.pageMiniBtn}
+              disabled={safePage >= totalPages - 1}
+              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+              aria-label="Next page"
+            >
+              ›
+            </button>
+          </div>
+        )}
         <button
           type="button"
           className={styles.ctaButton}

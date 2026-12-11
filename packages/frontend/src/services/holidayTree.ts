@@ -8,6 +8,31 @@ import { getStickerBookAssetUrl } from './api';
 import { getStickerArtworkUrl } from '../utils/stickerCatalog';
 
 export const MAX_CUSTOM_TREE_TRINKETS = 24;
+export const ORNAMENTS_PER_PAGE = 16;
+
+/**
+ * 16 hand-spaced, non-overlapping branch slots per tree page (percentages
+ * inside the tree's 5 scalloped pine tiers), so even trees with hundreds or
+ * thousands of trinkets stay balanced and readable across pages.
+ */
+export const TREE_BRANCH_SLOTS: ReadonlyArray<{ x: number; y: number }> = [
+  { x: 50, y: 23 },
+  { x: 42, y: 33 },
+  { x: 58, y: 33 },
+  { x: 36, y: 44 },
+  { x: 50, y: 42 },
+  { x: 64, y: 44 },
+  { x: 30, y: 56 },
+  { x: 43, y: 54 },
+  { x: 57, y: 54 },
+  { x: 70, y: 56 },
+  { x: 25, y: 68 },
+  { x: 36, y: 66 },
+  { x: 47, y: 68 },
+  { x: 58, y: 66 },
+  { x: 69, y: 68 },
+  { x: 76, y: 75 },
+];
 
 export function resolveCustomTrinketSrc(url: string): string {
   if (url.startsWith('builtin:')) {

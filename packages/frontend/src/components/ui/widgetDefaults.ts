@@ -6,7 +6,7 @@ const WIDGET_DEFAULT_SIZES: Record<WidgetType, { width: number; height: number }
   'music-player': { width: 250, height: 300 },
   'pixel-canvas': { width: 280, height: 320 },
   'link-board': { width: 280, height: 250 },
-  'holiday-tree': { width: 320, height: 430 },
+  'holiday-tree': { width: 380, height: 500 },
 };
 
 export function getWidgetDefaultSize(widgetType: WidgetType): { width: number; height: number } {

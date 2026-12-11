@@ -2361,8 +2361,8 @@ export class UserDesktop {
       ornaments: [],
     }) as HolidayTreeConfig;
     const existing = Array.isArray(currentCfg.ornaments) ? currentCfg.ornaments : [];
-    if (existing.length >= 80) {
-      return { success: false, error: 'This tree is completely full of trinkets (80 max)!' };
+    if (existing.length >= 5000) {
+      return { success: false, error: 'This tree has reached its maximum capacity (5,000 trinkets)!' };
     }
 
     const customTrinkets = Array.isArray(currentCfg.customTrinkets) ? currentCfg.customTrinkets : [];
@@ -2380,13 +2380,15 @@ export class UserDesktop {
       ? currentCfg.unlockAt
       : this.defaultHolidayUnlockAt();
 
-    // Auto-place neatly inside the tree triangle if no spot was picked
-    const idx = existing.length;
-    const defaultRow = (idx % 6) / 6; // 0..1 down the tree
-    const defaultY = Math.round(24 + defaultRow * 52);
-    const halfSpread = 6 + defaultRow * 26;
-    const wave = ((idx * 37) % 100) / 100; // 0..1
-    const defaultX = Math.round(50 - halfSpread + wave * halfSpread * 2);
+    // 16 curated non-overlapping branch slots per tree page
+    const branchSlots: ReadonlyArray<[number, number]> = [
+      [50, 23],
+      [42, 33], [58, 33],
+      [36, 44], [50, 42], [64, 44],
+      [30, 56], [43, 54], [57, 54], [70, 56],
+      [25, 68], [36, 66], [47, 68], [58, 66], [69, 68], [76, 75],
+    ];
+    const [slotX, slotY] = branchSlots[existing.length % branchSlots.length];
 
     const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, Math.round(v)));
     const newOrnament: HolidayTreeOrnament = {
@@ -2397,8 +2399,8 @@ export class UserDesktop {
         ? { customTrinketUrl: matchedCustom.url, customTrinketLabel: matchedCustom.label }
         : {}),
       message: sanitizePlainText(input.message, 300),
-      x: typeof input.x === 'number' && Number.isFinite(input.x) ? clamp(input.x, 15, 85) : clamp(defaultX, 18, 82),
-      y: typeof input.y === 'number' && Number.isFinite(input.y) ? clamp(input.y, 18, 82) : clamp(defaultY, 20, 80),
+      x: typeof input.x === 'number' && Number.isFinite(input.x) ? clamp(input.x, 16, 84) : slotX,
+      y: typeof input.y === 'number' && Number.isFinite(input.y) ? clamp(input.y, 18, 80) : slotY,
       createdAt: Date.now(),
     };
 
