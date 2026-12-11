@@ -316,19 +316,24 @@ export async function handleBazaarPublish(
     //   - values: string/number/bool, strings <= 500 chars, no `{};` (CSS
     //     rule-terminators would enable CSS breakout) and no URLs outside
     //     first-party asset paths / the API's own origin
+    const failPublish = async (error: string) => {
+      await deleteR2Keys(env, uploadedR2Keys);
+      return Response.json({ error }, { status: 400 });
+    };
+
     for (const [cKey, cVal] of Object.entries(config)) {
       if (!/^[a-zA-Z][a-zA-Z0-9.\-]*$/.test(cKey) || cKey.length > 100) {
-        return Response.json({ error: `Invalid config key: ${cKey}` }, { status: 400 });
+        return failPublish(`Invalid config key: ${cKey}`);
       }
       if (typeof cVal !== 'string' && typeof cVal !== 'number' && typeof cVal !== 'boolean') {
-        return Response.json({ error: `Invalid config value type for ${cKey}` }, { status: 400 });
+        return failPublish(`Invalid config value type for ${cKey}`);
       }
       if (typeof cVal === 'string') {
         if (cVal.length > 500) {
-          return Response.json({ error: `config value too long for ${cKey}` }, { status: 400 });
+          return failPublish(`config value too long for ${cKey}`);
         }
         if (/[{};]/.test(cVal)) {
-          return Response.json({ error: `config value contains disallowed CSS punctuation for ${cKey}` }, { status: 400 });
+          return failPublish(`config value contains disallowed CSS punctuation for ${cKey}`);
         }
         if (
           (
@@ -346,7 +351,7 @@ export async function handleBazaarPublish(
           // isFirstPartyAssetUrl in utils/sanitize.ts.
           const bareUrl = cVal.split('|')[0].trim();
           if (!isFirstPartyAssetUrl(bareUrl, new URL(request.url).origin)) {
-            return Response.json({ error: `config ${cKey}: URL must reference first-party assets` }, { status: 400 });
+            return failPublish(`config ${cKey}: URL must reference first-party assets`);
           }
         }
       }
@@ -472,6 +477,7 @@ export async function handleBazaarPublishGame(
       if (preview && typeof preview !== 'string') {
         const previewBlob = preview as File;
         if (previewBlob.size > MAX_PREVIEW_SIZE) {
+          await deleteR2Keys(env, uploadedR2Keys);
           return Response.json({ error: 'Preview too large (max 1MB)' }, { status: 400 });
         }
         const previewName = `${crypto.randomUUID()}-${sanitizeFilename(previewBlob.name || 'cover.png')}`;

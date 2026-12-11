@@ -612,6 +612,25 @@ export class EternalService extends WorkerEntrypoint<Env> {
       const err = await response.text();
       throw new Error(`Failed to delete item: ${err}`);
     }
+
+    // Clean up any owned R2 objects returned by UserDesktop (including folder descendants).
+    try {
+      const result = (await response.json()) as { r2Key?: string; r2Keys?: string[] };
+      const keys = new Set<string>();
+      if (typeof result.r2Key === 'string') keys.add(result.r2Key);
+      if (Array.isArray(result.r2Keys)) {
+        for (const k of result.r2Keys) {
+          if (typeof k === 'string') keys.add(k);
+        }
+      }
+      const prefix = `${this.props.uid}/`;
+      const ownedKeys = Array.from(keys).filter((k) => k.startsWith(prefix));
+      for (let i = 0; i < ownedKeys.length; i += 1000) {
+        await this.env.ETERNALOS_FILES.delete(ownedKeys.slice(i, i + 1000));
+      }
+    } catch {
+      // Deletion already succeeded in DO; ignore R2 response parse errors.
+    }
   }
 
   /**

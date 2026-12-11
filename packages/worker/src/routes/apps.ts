@@ -253,7 +253,10 @@ export async function handleAppCapability(
   try {
     // Empty or invalid body is fine — issue a no-permissions token (useful
     // for smoke-testing the bridge loop without exposing any data).
-    body = (await request.json()) as CapabilityRequest;
+    const parsed = await request.json();
+    body = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as CapabilityRequest)
+      : {};
   } catch {
     body = {};
   }
@@ -262,7 +265,10 @@ export async function handleAppCapability(
   const granted = body.granted === undefined
     ? storedGranted
     : intersectGranted(storedGranted, sanitizeGranted(body.granted));
-  const ttl = Math.max(60, Math.min(900, body.ttlSeconds ?? 300));
+  const rawTtl = typeof body.ttlSeconds === 'number' && Number.isFinite(body.ttlSeconds)
+    ? body.ttlSeconds
+    : 300;
+  const ttl = Math.max(60, Math.min(900, Math.floor(rawTtl)));
 
   if (!env.JWT_SECRET) {
     console.error('JWT_SECRET not configured');
@@ -634,7 +640,7 @@ export async function handleAppDevDeploy(
       return Response.json({ error: 'App deployment payload is too large' }, { status: 413 });
     }
 
-    const body = JSON.parse(rawBody) as {
+    let body: {
       appId?: string; // present if updating
       manifest: {
         name: string;
@@ -646,6 +652,11 @@ export async function handleAppDevDeploy(
       };
       files: Record<string, string>;
     };
+    try {
+      body = JSON.parse(rawBody) as typeof body;
+    } catch {
+      return Response.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
 
     if (
       !body ||

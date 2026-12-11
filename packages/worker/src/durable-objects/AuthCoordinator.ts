@@ -110,6 +110,16 @@ export class AuthCoordinator {
   }
 
   async alarm(): Promise<void> {
+    const now = Date.now();
     await this.state.storage.delete('refresh-claim');
+    const lock = await this.state.storage.get<{ claimedAt: number; ttlMs: number }>('lock');
+    if (lock) {
+      const expiresAt = lock.claimedAt + lock.ttlMs;
+      if (expiresAt <= now) {
+        await this.state.storage.delete('lock');
+      } else {
+        await this.state.storage.setAlarm(expiresAt);
+      }
+    }
   }
 }

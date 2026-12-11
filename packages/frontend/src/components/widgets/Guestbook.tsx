@@ -9,7 +9,7 @@
  * - Theme-derived styling via `color-mix()` so it adapts cleanly to every desktop theme
  */
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import type { GuestbookConfig, GuestbookEntry } from '../../types';
 import { useAuthStore } from '../../stores/authStore';
@@ -111,6 +111,13 @@ export function Guestbook({ itemId, ownerUid, config, isOwner, onConfigUpdate }:
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const successTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (successTimerRef.current) window.clearTimeout(successTimerRef.current);
+    };
+  }, []);
 
   const effectiveName = signedInHandle ?? guestName.trim();
 
@@ -153,7 +160,8 @@ export function Guestbook({ itemId, ownerUid, config, isOwner, onConfigUpdate }:
           onConfigUpdate?.({ entries: nextEntries });
           setMessage('');
           setSuccess(true);
-          window.setTimeout(() => setSuccess(false), 2600);
+          if (successTimerRef.current) window.clearTimeout(successTimerRef.current);
+          successTimerRef.current = window.setTimeout(() => setSuccess(false), 2600);
         } else {
           setError('Could not save your note. Please try again.');
         }
@@ -169,7 +177,8 @@ export function Guestbook({ itemId, ownerUid, config, isOwner, onConfigUpdate }:
         if (!signedInHandle) setGuestName('');
         setMessage('');
         setSuccess(true);
-        window.setTimeout(() => setSuccess(false), 3000);
+        if (successTimerRef.current) window.clearTimeout(successTimerRef.current);
+        successTimerRef.current = window.setTimeout(() => setSuccess(false), 3000);
 
         if (result.entries) {
           setLocalEntries(result.entries);

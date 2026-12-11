@@ -43,18 +43,21 @@ export function useRiceInfo(options: { tickSeconds?: boolean; clockFormat?: Rice
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     let manager: BatteryLike | null = null;
-    const update = () => { if (manager) setBattery({ level: manager.level, charging: manager.charging }); };
+    const update = () => { if (!cancelled && manager) setBattery({ level: manager.level, charging: manager.charging }); };
     if (typeof navigator === 'undefined') return;
     const getBattery = (navigator as Navigator & { getBattery?: () => Promise<BatteryLike> }).getBattery;
     if (!getBattery) return;
     getBattery.call(navigator).then((m) => {
+      if (cancelled) return;
       manager = m;
       update();
       m.addEventListener('levelchange', update);
       m.addEventListener('chargingchange', update);
     }).catch(() => {});
     return () => {
+      cancelled = true;
       manager?.removeEventListener('levelchange', update);
       manager?.removeEventListener('chargingchange', update);
     };

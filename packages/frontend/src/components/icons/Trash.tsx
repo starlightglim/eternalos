@@ -214,7 +214,16 @@ export const Trash = forwardRef<HTMLDivElement, TrashProps>(function Trash(
   const petTimerRef = useRef<number | null>(null);
   const bounceTimerRef = useRef<number | null>(null);
   const particleIdRef = useRef(1);
+  const particleTimersRef = useRef<Set<number>>(new Set());
   const prevEatTriggerRef = useRef(eatTrigger);
+
+  useEffect(() => {
+    const timers = particleTimersRef.current;
+    return () => {
+      timers.forEach((t) => window.clearTimeout(t));
+      timers.clear();
+    };
+  }, []);
 
   // Drag & physics refs
   const pointerDownRef = useRef(false);
@@ -259,9 +268,11 @@ export const Trash = forwardRef<HTMLDivElement, TrashProps>(function Trash(
       color,
     };
     setParticles((prev) => [...prev.slice(-8), p]);
-    window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
+      particleTimersRef.current.delete(timer);
       setParticles((prev) => prev.filter((item) => item.id !== id));
     }, 1000);
+    particleTimersRef.current.add(timer);
   }, []);
 
   const triggerBounce = useCallback((kind: 'pet' | 'land') => {

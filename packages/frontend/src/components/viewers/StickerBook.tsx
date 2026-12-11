@@ -329,9 +329,20 @@ export function StickerBook() {
     [flashStatus]
   );
 
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
+
   const beginStickerPointerDrag = useCallback(
     (e: React.PointerEvent, payload: DraggingStickerPayload) => {
       if (e.button !== 0) return;
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
       if (activeDesktopStickers.length >= MAX_DESKTOP_STICKERS) {
         flashStatus(`Desktop sticker limit reached (${MAX_DESKTOP_STICKERS} max).`);
         return;
@@ -373,8 +384,12 @@ export function StickerBook() {
         window.removeEventListener('pointermove', onMove, true);
         window.removeEventListener('pointerup', onUp, true);
         window.removeEventListener('pointercancel', onCancel, true);
+        if (dragCleanupRef.current === cleanup) {
+          dragCleanupRef.current = null;
+        }
       };
 
+      dragCleanupRef.current = cleanup;
       window.addEventListener('pointermove', onMove, true);
       window.addEventListener('pointerup', onUp, true);
       window.addEventListener('pointercancel', onCancel, true);

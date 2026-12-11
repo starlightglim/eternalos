@@ -1894,10 +1894,35 @@ export class UserDesktop {
   }
 
   /**
-   * Empty trash - permanently delete all trashed items and return r2Keys for cleanup
+   * Collect all descendants of any folder in `seedIds` so permanently removing
+   * trashed folders never leaves orphaned children or leaked R2 keys.
+   */
+  private collectWithDescendants(seedItems: DesktopItem[]): DesktopItem[] {
+    const ids = new Set(seedItems.map((item) => item.id));
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const item of this.items.values()) {
+        if (item.parentId && ids.has(item.parentId) && !ids.has(item.id)) {
+          ids.add(item.id);
+          grew = true;
+        }
+      }
+    }
+    const collected: DesktopItem[] = [];
+    for (const id of ids) {
+      const item = this.items.get(id);
+      if (item) collected.push(item);
+    }
+    return collected;
+  }
+
+  /**
+   * Empty trash - permanently delete all trashed items (and folder descendants) and return r2Keys for cleanup
    */
   private async emptyTrash(): Promise<{ deleted: number; r2Keys: string[] }> {
-    const trashedItems = Array.from(this.items.values()).filter((item) => item.isTrashed === true);
+    const trashedSeeds = Array.from(this.items.values()).filter((item) => item.isTrashed === true);
+    const trashedItems = this.collectWithDescendants(trashedSeeds);
     const r2Keys: string[] = [];
     let deletedCount = 0;
 
@@ -1952,9 +1977,10 @@ export class UserDesktop {
 
   private async cleanupOldTrash(): Promise<{ deleted: number; r2Keys: string[] }> {
     const thirtyDaysAgo = Date.now() - (30 * 24 * 60 * 60 * 1000);
-    const oldTrashedItems = Array.from(this.items.values()).filter(
+    const oldTrashedSeeds = Array.from(this.items.values()).filter(
       (item) => item.isTrashed === true && item.trashedAt && item.trashedAt < thirtyDaysAgo
     );
+    const oldTrashedItems = this.collectWithDescendants(oldTrashedSeeds);
 
     const r2Keys: string[] = [];
     let deletedCount = 0;
@@ -2164,7 +2190,7 @@ export class UserDesktop {
       return { success: false, error: 'Item is not a guestbook widget' };
     }
 
-    if (!item.isPublic) {
+    if (!item.isPublic || item.isTrashed) {
       return { success: false, error: 'Guestbook is not public' };
     }
 

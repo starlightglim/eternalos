@@ -109,7 +109,7 @@ export function DesktopDock({ isVisitorMode = false }: DesktopDockProps) {
 
   const handlePreviewVisitor = () => {
     if (profile?.username) {
-      window.open(`/@${profile.username}`, '_blank', 'noopener,noreferrer');
+      window.open(`/@${encodeURIComponent(profile.username)}`, '_blank', 'noopener,noreferrer');
     }
   };
 

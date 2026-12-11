@@ -77,35 +77,49 @@ export function PreferencesWindow() {
     setHideWatermark(profile?.hideWatermark || false);
   }, [profile?.hideWatermark]);
 
-  // Load quota when account tab is active
+  // Load quota when account tab is active (don't loop infinitely on error)
   useEffect(() => {
-    if (activeTab === 'account' && isApiConfigured && !quota && !quotaLoading) {
-      setQuotaLoading(true);
-      setQuotaError(null);
-      fetchQuota()
-        .then(setQuota)
-        .catch((error) => {
-          console.error(error);
-          setQuotaError('Unable to load storage details. Try again later.');
-        })
-        .finally(() => setQuotaLoading(false));
-    }
-  }, [activeTab, quota, quotaLoading]);
+    if (activeTab !== 'account' || !isApiConfigured || quota || quotaError) return;
+    let cancelled = false;
+    setQuotaLoading(true);
+    fetchQuota()
+      .then((data) => {
+        if (!cancelled) setQuota(data);
+      })
+      .catch((error) => {
+        console.error(error);
+        if (!cancelled) setQuotaError('Unable to load storage details. Try again later.');
+      })
+      .finally(() => {
+        if (!cancelled) setQuotaLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, quota, quotaError]);
 
-  // Fetch analytics when enabled and on account tab
+  // Fetch analytics when enabled and on account tab (don't loop infinitely on error)
   useEffect(() => {
-    if (activeTab === 'account' && profile?.analyticsEnabled && isApiConfigured && !analyticsData && !analyticsLoading) {
-      setAnalyticsLoading(true);
-      setAnalyticsError(null);
-      fetchAnalytics()
-        .then(setAnalyticsData)
-        .catch((error) => {
-          console.error(error);
-          setAnalyticsError('Unable to load visitor analytics.');
-        })
-        .finally(() => setAnalyticsLoading(false));
+    if (activeTab !== 'account' || !profile?.analyticsEnabled || !isApiConfigured || analyticsData || analyticsError) {
+      return;
     }
-  }, [activeTab, profile?.analyticsEnabled, analyticsData, analyticsLoading]);
+    let cancelled = false;
+    setAnalyticsLoading(true);
+    fetchAnalytics()
+      .then((data) => {
+        if (!cancelled) setAnalyticsData(data);
+      })
+      .catch((error) => {
+        console.error(error);
+        if (!cancelled) setAnalyticsError('Unable to load visitor analytics.');
+      })
+      .finally(() => {
+        if (!cancelled) setAnalyticsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, profile?.analyticsEnabled, analyticsData, analyticsError]);
 
   // Load sound assets when sound tab is active
   const loadSoundAssets = useCallback(() => {
@@ -191,6 +205,10 @@ export function PreferencesWindow() {
     setWatermarkSaving(true);
     try {
       await updateProfile({ hideWatermark: newValue });
+      const currentProfile = useAuthStore.getState().profile;
+      if (currentProfile) {
+        useAuthStore.setState({ profile: { ...currentProfile, hideWatermark: newValue } });
+      }
     } catch (error) {
       console.error('Failed to save watermark setting:', error);
       setWatermarkError('Watermark setting could not be saved.');

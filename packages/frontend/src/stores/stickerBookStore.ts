@@ -127,6 +127,7 @@ interface StickerBookState {
   startDrag: (payload: DraggingStickerPayload, x: number, y: number) => void;
   updateDrag: (x: number, y: number, overDesktop: boolean) => void;
   endDrag: () => void;
+  reset: () => void;
 }
 
 const initial = readCache(undefined);
@@ -270,6 +271,16 @@ export const useStickerBookStore = create<StickerBookState>((set, get) => ({
 
   endDrag: () =>
     set({
+      dragging: null,
+      dragOverDesktop: false,
+    }),
+
+  reset: () =>
+    set({
+      ownerUid: undefined,
+      loading: false,
+      customStickers: [],
+      airdrops: [],
       dragging: null,
       dragOverDesktop: false,
     }),

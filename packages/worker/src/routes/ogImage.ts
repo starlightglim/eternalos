@@ -19,6 +19,7 @@
 import { initWasm, Resvg } from '@resvg/resvg-wasm';
 import resvgWasm from '@resvg/resvg-wasm/index_bg.wasm';
 import type { Env } from '../index';
+import { isAccountSoftDeleted } from './visit';
 import type { DesktopItem, UserProfile } from '../types';
 import { OG_FONT_BASE64 } from '../assets/ogFont';
 
@@ -519,6 +520,10 @@ export async function handleOgImage(
     }
 
     const { uid } = usernameData;
+
+    if (await isAccountSoftDeleted(env, uid)) {
+      return imageResponse(await fixedImage('not-found', format), 404, 'public, max-age=60');
+    }
 
     // Try KV cache first (one entry per format)
     const cacheKey = `og:${format}:${uid}`;

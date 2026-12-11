@@ -137,6 +137,9 @@ export function AudioPlayer({ itemId, r2Key: propR2Key, name: propName }: AudioP
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+        return;
+      }
       // Only handle if this container or its children are focused
       if (!containerRef.current?.contains(document.activeElement) &&
           document.activeElement !== containerRef.current) {
@@ -183,7 +186,7 @@ export function AudioPlayer({ itemId, r2Key: propR2Key, name: propName }: AudioP
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [togglePlay, toggleMute, toggleLoop, seek, adjustVolume]);
 
-  // Audio event handlers
+  // Audio event handlers — re-bind when audioUrl changes and sync readyState immediately
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -191,14 +194,14 @@ export function AudioPlayer({ itemId, r2Key: propR2Key, name: propName }: AudioP
     const handlePlay = () => setIsPlaying(true);
     const handlePause = () => setIsPlaying(false);
     const handleTimeUpdate = () => setCurrentTime(audio.currentTime);
-    const handleDurationChange = () => setDuration(audio.duration);
+    const handleDurationChange = () => setDuration(audio.duration || 0);
     const handleLoadedData = () => setIsLoading(false);
     const handleError = () => {
       setError('Failed to load audio file');
       setIsLoading(false);
     };
     const handleEnded = () => {
-      if (!isLooping) {
+      if (!audio.loop) {
         setIsPlaying(false);
         setCurrentTime(0);
         audio.currentTime = 0;
@@ -209,20 +212,31 @@ export function AudioPlayer({ itemId, r2Key: propR2Key, name: propName }: AudioP
     audio.addEventListener('pause', handlePause);
     audio.addEventListener('timeupdate', handleTimeUpdate);
     audio.addEventListener('durationchange', handleDurationChange);
+    audio.addEventListener('loadedmetadata', handleDurationChange);
     audio.addEventListener('loadeddata', handleLoadedData);
+    audio.addEventListener('canplay', handleLoadedData);
     audio.addEventListener('error', handleError);
     audio.addEventListener('ended', handleEnded);
+
+    if (audio.readyState >= 1) {
+      handleDurationChange();
+    }
+    if (audio.readyState >= 2) {
+      handleLoadedData();
+    }
 
     return () => {
       audio.removeEventListener('play', handlePlay);
       audio.removeEventListener('pause', handlePause);
       audio.removeEventListener('timeupdate', handleTimeUpdate);
       audio.removeEventListener('durationchange', handleDurationChange);
+      audio.removeEventListener('loadedmetadata', handleDurationChange);
       audio.removeEventListener('loadeddata', handleLoadedData);
+      audio.removeEventListener('canplay', handleLoadedData);
       audio.removeEventListener('error', handleError);
       audio.removeEventListener('ended', handleEnded);
     };
-  }, [isLooping]);
+  }, [audioUrl]);
 
   // Show error if no r2Key available (item not found in store AND no prop passed)
   if (!r2Key && !item) {
@@ -256,7 +270,7 @@ export function AudioPlayer({ itemId, r2Key: propR2Key, name: propName }: AudioP
   if (error) {
     return (
       <div className={styles.container}>
-        <div className={styles.error}>{error}</div>
+        <div className={styles.error} role="alert">{error}</div>
       </div>
     );
   }

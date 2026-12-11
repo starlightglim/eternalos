@@ -23,6 +23,9 @@ import {
 import { useWindowStore } from './windowStore';
 import { useDesktopStore } from './desktopStore';
 import { clearAppearance, useAppearanceStore } from './appearanceStore';
+import { useSocialStore } from './socialStore';
+import { useStickerBookStore } from './stickerBookStore';
+import { useClipboardStore } from './clipboardStore';
 
 interface AuthState {
   user: AuthUser | null;
@@ -154,6 +157,9 @@ function resetPerUserState(): void {
   useWindowStore.getState().resetOnLogout();
   useDesktopStore.getState().reset();
   useAppearanceStore.getState().reset();
+  useSocialStore.getState().reset();
+  useStickerBookStore.getState().reset();
+  useClipboardStore.getState().clear();
   clearFileToken();
 }
 
@@ -612,6 +618,7 @@ export const useAuthStore = create<AuthStore>()(
             clearFileToken();
             useWindowStore.getState().resetOnLogout();
             useDesktopStore.getState().reset();
+            useSocialStore.getState().reset();
             window.location.reload();
             return;
           }

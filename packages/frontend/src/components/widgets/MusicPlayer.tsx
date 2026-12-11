@@ -48,8 +48,10 @@ export function MusicPlayer({ itemId, config, isOwner, onConfigUpdate }: MusicPl
 
   const handlePlay = useCallback(() => {
     if (audioRef.current && currentTrack) {
-      audioRef.current.play();
       setIsPlaying(true);
+      audioRef.current.play().catch(() => {
+        setIsPlaying(false);
+      });
     }
   }, [currentTrack]);
 
@@ -99,20 +101,28 @@ export function MusicPlayer({ itemId, config, isOwner, onConfigUpdate }: MusicPl
   }, []);
 
   const formatTime = (seconds: number) => {
+    if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
     const mins = Math.floor(seconds / 60);
     const secs = Math.floor(seconds % 60);
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  // Play when track changes
+  const isPlayingRef = useRef(isPlaying);
   useEffect(() => {
-    if (audioRef.current && currentTrack && isPlaying) {
-      audioRef.current.load();
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
+
+  // Reload & auto-play ONLY when the active track URL actually changes (not on pause → resume)
+  const activeUrl = currentTrack?.url;
+  useEffect(() => {
+    if (!audioRef.current || !activeUrl) return;
+    audioRef.current.load();
+    if (isPlayingRef.current) {
       audioRef.current.play().catch(() => {
         setIsPlaying(false);
       });
     }
-  }, [currentTrackIndex, currentTrack, isPlaying]);
+  }, [activeUrl, currentTrackIndex]);
 
   const addTrack = useCallback(() => {
     if (!editTitle.trim() || !editUrl.trim()) return;
@@ -145,11 +155,8 @@ export function MusicPlayer({ itemId, config, isOwner, onConfigUpdate }: MusicPl
     (index: number) => {
       setCurrentTrackIndex(index);
       setProgress(0);
-      if (audioRef.current) {
-        audioRef.current.load();
-        audioRef.current.play().catch(() => {});
-        setIsPlaying(true);
-      }
+      isPlayingRef.current = true;
+      setIsPlaying(true);
     },
     []
   );

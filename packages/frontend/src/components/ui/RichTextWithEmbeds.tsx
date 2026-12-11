@@ -18,24 +18,43 @@ interface RichTextWithEmbedsProps {
   maxEmbeds?: number;
 }
 
-const previewCache = new Map<string, LinkPreview | null>();
+const MAX_PREVIEW_CACHE = 200;
+const FAILED_PREVIEW_TTL_MS = 60_000;
+const previewCache = new Map<string, { data: LinkPreview | null; cachedAt: number }>();
 const inflightPreviews = new Map<string, Promise<LinkPreview | null>>();
 
-function loadPreviewCached(url: string): Promise<LinkPreview | null> {
-  if (previewCache.has(url)) {
-    return Promise.resolve(previewCache.get(url) ?? null);
+function getCachedPreview(url: string): { hit: true; data: LinkPreview | null } | { hit: false } {
+  const entry = previewCache.get(url);
+  if (!entry) return { hit: false };
+  if (entry.data === null && Date.now() - entry.cachedAt > FAILED_PREVIEW_TTL_MS) {
+    previewCache.delete(url);
+    return { hit: false };
   }
+  return { hit: true, data: entry.data };
+}
+
+function setCachedPreview(url: string, data: LinkPreview | null): void {
+  if (previewCache.size >= MAX_PREVIEW_CACHE) {
+    const oldestKey = previewCache.keys().next().value;
+    if (oldestKey !== undefined) previewCache.delete(oldestKey);
+  }
+  previewCache.set(url, { data, cachedAt: Date.now() });
+}
+
+function loadPreviewCached(url: string): Promise<LinkPreview | null> {
+  const cached = getCachedPreview(url);
+  if (cached.hit) return Promise.resolve(cached.data);
   const existing = inflightPreviews.get(url);
   if (existing) return existing;
 
   const req = fetchLinkPreview(url)
     .then((data) => {
-      previewCache.set(url, data);
+      setCachedPreview(url, data);
       inflightPreviews.delete(url);
       return data;
     })
     .catch(() => {
-      previewCache.set(url, null);
+      setCachedPreview(url, null);
       inflightPreviews.delete(url);
       return null;
     });
@@ -103,9 +122,10 @@ function ImageEmbed({ url }: { url: string }) {
 }
 
 function WebPreviewCard({ url, domain }: { url: string; domain: string }) {
-  const [preview, setPreview] = useState<LinkPreview | null | undefined>(() =>
-    previewCache.has(url) ? previewCache.get(url) : undefined
-  );
+  const [preview, setPreview] = useState<LinkPreview | null | undefined>(() => {
+    const cached = getCachedPreview(url);
+    return cached.hit ? cached.data : undefined;
+  });
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {

@@ -255,14 +255,28 @@ export async function handleGetProfile(c: RouteContext): Promise<Response> {
 /** PATCH /api/profile */
 export async function handlePatchProfile(c: RouteContext): Promise<Response> {
   const auth = requireAuthContext(c);
-  const body = await c.request.text();
+  const rawBody = await c.request.text();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawBody);
+  } catch {
+    return Response.json({ error: 'Invalid JSON body' }, { status: 400 });
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return Response.json({ error: 'Invalid profile update payload' }, { status: 400 });
+  }
+  // Never allow client PATCH /api/profile to mutate `username` directly —
+  // username changes must go through POST /api/auth/change-username so AUTH_KV stays in sync.
+  const sanitized = { ...(parsed as Record<string, unknown>) };
+  delete sanitized.username;
+
   // Forward the API's own origin so the DO's appearance URL validation can
   // accept same-origin absolute URLs (CursorEditor stores those). The DO
   // never sees the real request. See isFirstPartyAssetUrl in utils/sanitize.ts.
   return userDesktopStub(c.env, auth.uid).fetch(new Request('http://internal/profile', {
     method: 'PATCH',
     headers: { 'X-API-Origin': new URL(c.request.url).origin },
-    body,
+    body: JSON.stringify(sanitized),
   }));
 }
 

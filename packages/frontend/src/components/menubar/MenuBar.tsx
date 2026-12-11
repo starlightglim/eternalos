@@ -224,7 +224,7 @@ export function MenuBar() {
     if (profile?.username) {
       // Open visitor view in new tab with ?visitor flag to force visitor mode
       // even when logged in as the same user
-      window.open(`/@${profile.username}?visitor=true`, '_blank');
+      window.open(`/@${encodeURIComponent(profile.username)}?visitor=true`, '_blank', 'noopener,noreferrer');
     }
     setActiveMenu(null);
   }, [profile]);

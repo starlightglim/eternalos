@@ -67,7 +67,7 @@ export default function CursorEditor({ cursorAssets, onAssetsChange }: Props) {
       const result = await uploadCursor(file, state, 0, 0);
       // Store the cursor URL in design tokens (format: url|hotspotX|hotspotY)
       const cursorValue = `${getCursorUrl(result.asset.url)}|${result.asset.hotspotX || 0}|${result.asset.hotspotY || 0}`;
-      const tokenUpdate = buildTokenUpdate(tokenPath, cursorValue, appearance);
+      const tokenUpdate = buildTokenUpdate(tokenPath, cursorValue, useAppearanceStore.getState().appearance);
       updateAppearance(tokenUpdate);
       onAssetsChange();
     } catch (err) {

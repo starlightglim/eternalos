@@ -62,10 +62,15 @@ function loadTurnstileScript(): Promise<void> {
   if (window._turnstileLoader) return window._turnstileLoader;
 
   window._turnstileLoader = new Promise<void>((resolve, reject) => {
+    const fail = (el?: HTMLScriptElement) => {
+      delete window._turnstileLoader;
+      el?.remove();
+      reject(new Error('Turnstile script failed to load'));
+    };
     const existing = document.querySelector<HTMLScriptElement>(`script[src^="${SCRIPT_URL}"]`);
     if (existing) {
-      existing.addEventListener('load', () => resolve());
-      existing.addEventListener('error', () => reject(new Error('Turnstile script failed to load')));
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener('error', () => fail(existing), { once: true });
       return;
     }
     const script = document.createElement('script');
@@ -73,7 +78,7 @@ function loadTurnstileScript(): Promise<void> {
     script.async = true;
     script.defer = true;
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error('Turnstile script failed to load'));
+    script.onerror = () => fail(script);
     document.head.appendChild(script);
   });
 

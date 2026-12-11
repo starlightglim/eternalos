@@ -50,6 +50,7 @@ export function CursorCreator() {
 
   // Load existing cursors on mount
   useEffect(() => {
+    let cancelled = false;
     const tokens = appearance?.designTokens;
     const updated = { ...slots };
     for (const s of SLOTS) {
@@ -64,16 +65,22 @@ export function CursorCreator() {
         };
       }
     }
+    setSlots(updated);
     // Also load cursorIds from API
     listCursors().then(assets => {
-      for (const a of assets) {
-        const state = a.cursorState as CursorState;
-        if (updated[state]) {
-          updated[state] = { ...updated[state], cursorId: a.cursorId };
+      if (cancelled) return;
+      setSlots((prev) => {
+        const merged = { ...prev };
+        for (const a of assets) {
+          const state = a.cursorState as CursorState;
+          if (merged[state]) {
+            merged[state] = { ...merged[state], cursorId: a.cursorId };
+          }
         }
-      }
-      setSlots({ ...updated });
+        return merged;
+      });
     }).catch(() => {});
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -125,9 +132,10 @@ export function CursorCreator() {
   }, [selected]);
 
   // Apply to desktop
-  const handleApply = useCallback(() => {
+  const handleApply = useCallback(async () => {
     // Build a merged designTokens blob with all cursor values at once
-    const dt = { ...(appearance.designTokens || {}) };
+    const latestAppearance = useAppearanceStore.getState().appearance;
+    const dt = { ...(latestAppearance.designTokens || {}) };
     for (const s of SLOTS) {
       const slot = slots[s.state];
       if (slot.url) {
@@ -137,9 +145,13 @@ export function CursorCreator() {
       }
     }
     updateAppearance({ designTokens: Object.keys(dt).length > 0 ? dt : undefined });
-    saveAppearance();
-    setMessage({ type: 'success', text: 'Cursors applied!' });
-  }, [slots, appearance, updateAppearance, saveAppearance]);
+    try {
+      await saveAppearance();
+      setMessage({ type: 'success', text: 'Cursors applied!' });
+    } catch {
+      setMessage({ type: 'error', text: 'Failed to save cursors' });
+    }
+  }, [slots, updateAppearance, saveAppearance]);
 
   // Publish to Bazaar
   const handlePublish = useCallback(async () => {

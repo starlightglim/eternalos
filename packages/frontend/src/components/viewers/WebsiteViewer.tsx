@@ -170,16 +170,24 @@ export function WebsiteViewer({ itemId, url: propUrl, name: propName }: WebsiteV
           </div>
         )}
 
-        <iframe
-          ref={iframeRef}
-          src={url}
-          className={styles.iframe}
-          title={siteName}
-          sandbox="allow-scripts allow-forms allow-popups"
-          onLoad={handleLoad}
-          onError={handleError}
-          style={{ display: error ? 'none' : 'block' }}
-        />
+        {isHttpUrl(url) ? (
+          <iframe
+            ref={iframeRef}
+            src={url}
+            className={styles.iframe}
+            title={siteName}
+            sandbox="allow-scripts allow-forms allow-popups"
+            onLoad={handleLoad}
+            onError={handleError}
+            style={{ display: error ? 'none' : 'block' }}
+          />
+        ) : (
+          !error && (
+            <div className={styles.errorOverlay}>
+              <p className={styles.errorText}>Unsupported URL scheme. Only http:// and https:// links can be embedded.</p>
+            </div>
+          )
+        )}
       </div>
     </div>
   );

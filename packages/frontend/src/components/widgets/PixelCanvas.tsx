@@ -122,6 +122,10 @@ export function PixelCanvas({ itemId, config, isOwner, onConfigUpdate }: PixelCa
   }, []);
 
   const clearCanvas = useCallback(() => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
     const emptyGrid = createEmptyGrid();
     setLocalGrid(emptyGrid);
     // Save immediately for clear/fill (intentional user action)
@@ -132,6 +136,10 @@ export function PixelCanvas({ itemId, config, isOwner, onConfigUpdate }: PixelCa
   }, [itemId, palette, updateItem, onConfigUpdate]);
 
   const fillCanvas = useCallback(() => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
     const filledGrid = Array(GRID_SIZE)
       .fill(null)
       .map(() => Array(GRID_SIZE).fill(selectedColor));

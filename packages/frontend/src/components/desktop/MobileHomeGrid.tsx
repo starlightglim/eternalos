@@ -9,7 +9,7 @@
  * not couple to the Zustand store. The parent (MobileShell) composes it.
  */
 
-import { useMemo, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import type { DesktopItem } from '../../types';
 import {
   FolderIcon,
@@ -164,6 +164,10 @@ export function MobileHomeGrid({
   const handleItemPointerEnd = () => {
     cancelLongPress();
   };
+
+  useEffect(() => {
+    return () => cancelLongPress();
+  }, []);
 
   const renderIcon = (item: DesktopItem) => {
     if (item.customIcon) {

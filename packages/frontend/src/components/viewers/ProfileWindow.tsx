@@ -11,6 +11,7 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useAuthStore } from '../../stores/authStore';
 import { useDesktopStore } from '../../stores/desktopStore';
+import { safeHref } from '../../utils/safeUrl';
 import type { ProfileLink } from '../../types';
 import styles from './ProfileWindow.module.css';
 
@@ -147,14 +148,18 @@ export function ProfileWindow({ isOwner = true, visitorProfile }: ProfileWindowP
             {links.map((link, i) => (
               <div key={i} className={styles.linkItem}>
                 <span className={styles.linkTitle}>{link.title}</span>
-                <a
-                  href={link.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={styles.linkUrl}
-                >
-                  {link.url}
-                </a>
+                {safeHref(link.url) ? (
+                  <a
+                    href={safeHref(link.url)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={styles.linkUrl}
+                  >
+                    {link.url}
+                  </a>
+                ) : (
+                  <span className={styles.linkUrl}>{link.url}</span>
+                )}
                 {isOwner && (
                   <button
                     className={styles.linkRemoveBtn}

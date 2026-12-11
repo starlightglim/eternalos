@@ -382,12 +382,25 @@ Try saying:
       // Desk Assistant widget is already handled separately
     ];
 
-    // Create each default item
+    // Create each default item, remapping parentId to the server-assigned folder ID
+    const idRemap = new Map<string, string>();
     for (const item of defaultItems) {
-      await stub.fetch(new Request('http://internal/items', {
+      const remappedParentId = item.parentId ? (idRemap.get(item.parentId) ?? item.parentId) : null;
+      const createRes = await stub.fetch(new Request('http://internal/items', {
         method: 'POST',
-        body: JSON.stringify(item),
+        body: JSON.stringify({ ...item, parentId: remappedParentId }),
       }));
+      if (createRes.ok) {
+        try {
+          const data = (await createRes.json()) as { id?: string; item?: { id?: string } };
+          const createdId = data.id ?? data.item?.id;
+          if (createdId && item.id) {
+            idRemap.set(item.id, createdId);
+          }
+        } catch {
+          // Ignore non-JSON responses
+        }
+      }
     }
   } catch (e) {
     console.error('Signup: init durable object failed:', e);

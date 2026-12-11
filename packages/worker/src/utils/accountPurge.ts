@@ -315,6 +315,40 @@ export async function purgeAccount(env: Env, pending: PendingDeletion): Promise<
     // record is uid-named and unreachable without an account.
   }
 
+  // 6b. SocialHub DO: remove friendships, DMs, and read cursors for this user.
+  try {
+    const socialStub = env.SOCIAL_HUB.get(env.SOCIAL_HUB.idFromName('global'));
+    await socialStub.fetch(
+      new Request('http://internal/purge-user', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uid }),
+      })
+    );
+  } catch {
+    // Best-effort cleanup; user's AUTH_KV records are still purged below.
+  }
+
+  // 6c. Game drafts in DESKTOP_KV (`cart-index:{uid}` + `cart:draft:{id}`).
+  try {
+    const rawDraftIndex = await env.DESKTOP_KV.get(`cart-index:${uid}`);
+    if (rawDraftIndex) {
+      const draftIds = JSON.parse(rawDraftIndex) as unknown;
+      if (Array.isArray(draftIds)) {
+        for (const id of draftIds) {
+          if (typeof id === 'string' && id) {
+            await env.DESKTOP_KV.delete(`cart:draft:${id}`).catch(() => {});
+            kvDeleted++;
+          }
+        }
+      }
+      await env.DESKTOP_KV.delete(`cart-index:${uid}`).catch(() => {});
+      kvDeleted++;
+    }
+  } catch {
+    // Ignore malformed draft index
+  }
+
   // 7. R2: every uid-scoped prefix.
   r2Deleted += await deleteR2Prefix(env, `${uid}/`);
   r2Deleted += await deleteR2Prefix(env, `apps/${uid}/`);

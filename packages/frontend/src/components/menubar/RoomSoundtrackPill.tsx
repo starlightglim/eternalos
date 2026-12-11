@@ -44,11 +44,12 @@ function ActiveSoundtrackButton({ name, r2Key }: { name: string; r2Key: string }
   }, [playing]);
 
   useEffect(() => {
-    const el = audioRef.current;
     return () => {
+      const el = audioRef.current;
       if (el) {
         el.pause();
         el.src = '';
+        audioRef.current = null;
       }
       setExternalAudioPlaying('room-soundtrack', false);
     };

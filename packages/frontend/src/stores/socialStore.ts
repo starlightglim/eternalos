@@ -140,10 +140,13 @@ export const useSocialStore = create<SocialState>((set, get) => ({
             : f
         )
         .sort((a, b) => (b.lastMessageAt ?? b.since) - (a.lastMessageAt ?? a.since));
+      const nextMessages = existing.some((m) => m.id === message.id)
+        ? existing
+        : [...existing, message];
       return {
         messagesByFriend: {
           ...state.messagesByFriend,
-          [friendUid]: [...existing, message],
+          [friendUid]: nextMessages,
         },
         friends: nextFriends,
       };

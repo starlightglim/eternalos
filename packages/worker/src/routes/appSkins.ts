@@ -12,6 +12,7 @@
  */
 
 import type { Env } from '../index';
+import { isAccountSoftDeleted } from './visit';
 import type { AuthContext } from '../middleware/auth';
 import { acquireAiRequest, legibleAiErrorMessage } from '../middleware/aiUsage';
 import { readTextWithLimit } from '../utils/limitedBody';
@@ -185,6 +186,7 @@ export async function handlePublicAppSkin(env: Env, appId: string): Promise<Resp
   if (!appId || appId.length > 100) return notFound();
   const meta = await env.DESKTOP_KV.get<{ uid: string }>(`app:${appId}`, 'json');
   if (!meta?.uid) return notFound();
+  if (await isAccountSoftDeleted(env, meta.uid)) return notFound();
   const stub = env.USER_DESKTOP.get(env.USER_DESKTOP.idFromName(meta.uid));
   const itemsResponse = await stub.fetch(new Request('http://internal/items'));
   if (!itemsResponse.ok) return notFound();

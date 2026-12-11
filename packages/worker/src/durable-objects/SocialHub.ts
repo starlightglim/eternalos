@@ -181,6 +181,10 @@ export class SocialHub {
         const body = (await request.json()) as { id: string };
         return this.deleteAnnouncement(body.id);
       }
+      if (path === '/purge-user' && request.method === 'POST') {
+        const body = (await request.json()) as { uid: string };
+        return this.purgeUser(body.uid);
+      }
 
       return Response.json({ error: 'Not found' }, { status: 404 });
     } catch (err) {
@@ -406,6 +410,13 @@ export class SocialHub {
       return Response.json({ error: 'Cannot block yourself.' }, { status: 400 });
     }
     const [pairKey, uidA, uidB] = makePairKey(uid, targetUid);
+    const existing = this.sql
+      .exec(`SELECT status, blocked_by FROM friendships WHERE pair_key = ?`, pairKey)
+      .toArray()[0];
+    if (existing && String(existing.status) === 'blocked' && String(existing.blocked_by) !== uid) {
+      // Never let a blocked user overwrite `blocked_by` to later unblock themselves.
+      return Response.json({ error: 'Unable to modify block status for this user.' }, { status: 403 });
+    }
     const usernameA = uidA === uid ? username : targetUsername;
     const usernameB = uidB === uid ? username : targetUsername;
     const now = Date.now();
@@ -598,6 +609,15 @@ export class SocialHub {
 
   private deleteAnnouncement(id: string): Response {
     this.sql.exec(`DELETE FROM announcements WHERE id = ?`, id);
+    return Response.json({ success: true });
+  }
+
+  private purgeUser(uid: string): Response {
+    if (!uid) return Response.json({ success: true });
+    this.sql.exec(`DELETE FROM dm_messages WHERE sender_uid = ?`, uid);
+    this.sql.exec(`DELETE FROM dm_reads WHERE uid = ?`, uid);
+    this.sql.exec(`DELETE FROM friendships WHERE uid_a = ? OR uid_b = ?`, uid, uid);
+    this.sql.exec(`DELETE FROM announcement_reads WHERE uid = ?`, uid);
     return Response.json({ success: true });
   }
 }

@@ -82,7 +82,7 @@ export default function SpriteEditor({ showChrome, showTitleBar, showButtons, sh
     try {
       const result = await uploadCSSAsset(file);
       // Store the URL in the design token
-      const update = buildTokenUpdate(tokenPath, result.asset.url, appearance);
+      const update = buildTokenUpdate(tokenPath, result.asset.url, useAppearanceStore.getState().appearance);
       updateAppearance(update);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Upload failed');

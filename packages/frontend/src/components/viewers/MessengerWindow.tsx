@@ -595,6 +595,14 @@ export function MessengerWindow() {
           </>
         ) : (
           <div className={styles.emptyMain}>
+            <button
+              type="button"
+              className={styles.mobileBackBtn}
+              onClick={() => setMobileView('list')}
+              aria-label="Back to chats"
+            >
+              ←
+            </button>
             <div className={styles.emptyTitle}>Select a friend or EternalOS Updates</div>
           </div>
         )}

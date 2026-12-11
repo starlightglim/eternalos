@@ -117,19 +117,9 @@ export async function handleCursorUpload(
 
     const { assets } = await listResponse.json() as { assets: CursorAssetMeta[] };
 
-    // If assigning to a cursor state, replace existing one for that state
-    if (cursorState) {
-      const existingForState = assets.find(a => a.cursorState === cursorState);
-      if (existingForState) {
-        // Delete the old one from R2
-        const oldR2Key = `${auth.uid}/cursors/${existingForState.cursorId}/${existingForState.filename}`;
-        await env.ETERNALOS_FILES.delete(oldR2Key);
-        // Remove metadata
-        await stub.fetch(
-          new Request(`http://internal/cursors/${existingForState.cursorId}`, { method: 'DELETE' })
-        );
-      }
-    } else if (assets.length >= MAX_CURSORS_PER_USER) {
+    // Identify any existing cursor for this state (replaced only AFTER quota & upload succeed).
+    const existingForState = cursorState ? assets.find(a => a.cursorState === cursorState) : undefined;
+    if (!existingForState && assets.length >= MAX_CURSORS_PER_USER) {
       return Response.json(
         { error: `Maximum ${MAX_CURSORS_PER_USER} cursor images allowed. Delete some to upload more.` },
         { status: 400 }
@@ -173,6 +163,15 @@ export async function handleCursorUpload(
         type: 'cursor',
       },
     });
+
+    // Safe to remove the replaced cursor now that the new one is stored in R2.
+    if (existingForState) {
+      const oldR2Key = `${auth.uid}/cursors/${existingForState.cursorId}/${existingForState.filename}`;
+      await env.ETERNALOS_FILES.delete(oldR2Key).catch(() => {});
+      await stub.fetch(
+        new Request(`http://internal/cursors/${existingForState.cursorId}`, { method: 'DELETE' })
+      ).catch(() => {});
+    }
 
     // Store metadata in Durable Object
     const meta: CursorAssetMeta = {

@@ -60,6 +60,16 @@ async function resolveUserByUsername(
   }
 }
 
+async function readJsonObject(request: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const parsed = await request.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
 async function hubPost(env: Env, path: string, payload: Record<string, unknown>): Promise<Response> {
   const stub = getHub(env);
   return stub.fetch(
@@ -92,10 +102,8 @@ export async function handleFriendRequest(
   env: Env,
   auth: AuthContext
 ): Promise<Response> {
-  let body: { username?: unknown };
-  try {
-    body = (await request.json()) as { username?: unknown };
-  } catch {
+  const body = await readJsonObject(request);
+  if (!body) {
     return Response.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
   if (typeof body.username !== 'string' || !body.username.trim()) {
@@ -227,10 +235,8 @@ export async function handleSendMessage(
   if (!friendUid || friendUid.includes('/')) {
     return Response.json({ error: 'Invalid friend id.' }, { status: 400 });
   }
-  let body: { body?: unknown };
-  try {
-    body = (await request.json()) as { body?: unknown };
-  } catch {
+  const body = await readJsonObject(request);
+  if (!body) {
     return Response.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
   if (typeof body.body !== 'string' || !body.body.trim()) {
@@ -266,10 +272,8 @@ export async function handleCreateAnnouncement(
   if (!isSocialAdmin(env, auth.username)) {
     return Response.json({ error: 'Only EternalOS admins can post updates.' }, { status: 403 });
   }
-  let body: { title?: unknown; body?: unknown; tag?: unknown; pinned?: unknown };
-  try {
-    body = (await request.json()) as { title?: unknown; body?: unknown; tag?: unknown; pinned?: unknown };
-  } catch {
+  const body = await readJsonObject(request);
+  if (!body) {
     return Response.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
   if (typeof body.title !== 'string' || typeof body.body !== 'string') {
