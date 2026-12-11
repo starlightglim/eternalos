@@ -2382,11 +2382,11 @@ export class UserDesktop {
 
     // 16 curated non-overlapping branch slots per tree page
     const branchSlots: ReadonlyArray<[number, number]> = [
-      [50, 23],
-      [42, 33], [58, 33],
-      [36, 44], [50, 42], [64, 44],
-      [30, 56], [43, 54], [57, 54], [70, 56],
-      [25, 68], [36, 66], [47, 68], [58, 66], [69, 68], [76, 75],
+      [50, 25],
+      [43, 35], [57, 35],
+      [36, 45], [50, 44], [64, 45],
+      [30, 55], [43, 54], [57, 54], [70, 55],
+      [24, 66], [35, 65], [45, 67], [56, 65], [66, 67], [76, 66],
     ];
     const [slotX, slotY] = branchSlots[existing.length % branchSlots.length];
 

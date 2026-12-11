@@ -12,26 +12,26 @@ export const ORNAMENTS_PER_PAGE = 16;
 
 /**
  * 16 hand-spaced, non-overlapping branch slots per tree page (percentages
- * inside the tree's 5 scalloped pine tiers), so even trees with hundreds or
- * thousands of trinkets stay balanced and readable across pages.
+ * calibrated to the 3:4 illustrated tree silhouettes), so even trees with
+ * hundreds or thousands of trinkets stay balanced and never overlap the gifts.
  */
 export const TREE_BRANCH_SLOTS: ReadonlyArray<{ x: number; y: number }> = [
-  { x: 50, y: 23 },
-  { x: 42, y: 33 },
-  { x: 58, y: 33 },
-  { x: 36, y: 44 },
-  { x: 50, y: 42 },
-  { x: 64, y: 44 },
-  { x: 30, y: 56 },
+  { x: 50, y: 25 },
+  { x: 43, y: 35 },
+  { x: 57, y: 35 },
+  { x: 36, y: 45 },
+  { x: 50, y: 44 },
+  { x: 64, y: 45 },
+  { x: 30, y: 55 },
   { x: 43, y: 54 },
   { x: 57, y: 54 },
-  { x: 70, y: 56 },
-  { x: 25, y: 68 },
-  { x: 36, y: 66 },
-  { x: 47, y: 68 },
-  { x: 58, y: 66 },
-  { x: 69, y: 68 },
-  { x: 76, y: 75 },
+  { x: 70, y: 55 },
+  { x: 24, y: 66 },
+  { x: 35, y: 65 },
+  { x: 45, y: 67 },
+  { x: 56, y: 65 },
+  { x: 66, y: 67 },
+  { x: 76, y: 66 },
 ];
 
 export function resolveCustomTrinketSrc(url: string): string {
