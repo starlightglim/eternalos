@@ -18,6 +18,13 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import type { DesktopItem, UserProfile } from '../../types';
 import type { OrchestratorState } from '../state';
+import {
+  bestMatchPerItem,
+  fuseRankings,
+  passageExcerpt,
+  type SemanticMatch,
+  type SemanticSearchResult,
+} from '../../utils/semanticIndex';
 
 interface DesktopSnapshot {
   items: DesktopItem[];
@@ -71,14 +78,18 @@ function formatTextFileResult(item: DesktopItem, items: DesktopItem[]) {
   };
 }
 
-function searchItems(items: DesktopItem[], query: string): Array<{
+export interface SearchResultItem {
   id: string;
   name: string;
   type: DesktopItem['type'];
   location: string;
   summary: string;
   matchedIn: string[];
-}> {
+  /** The passage that matched by meaning (long text), when there is one. */
+  excerpt?: string;
+}
+
+export function searchItems(items: DesktopItem[], query: string): SearchResultItem[] {
   const terms = query
     .toLowerCase()
     .split(/\s+/)
@@ -142,6 +153,64 @@ function searchItems(items: DesktopItem[], query: string): Array<{
     .map(({ score: _score, ...rest }) => rest);
 }
 
+/**
+ * Fuse keyword results with semantic matches (reciprocal rank fusion).
+ * Semantic-only hits are marked "meaning"; hits on a text passage carry it
+ * as `excerpt`. Without semantic matches this is the keyword list unchanged.
+ */
+export function hybridResults(
+  items: DesktopItem[],
+  keyword: SearchResultItem[],
+  semanticMatches: SemanticMatch[],
+  limit = 20,
+): SearchResultItem[] {
+  const semantic = bestMatchPerItem(semanticMatches);
+  if (semantic.length === 0) return keyword.slice(0, limit);
+
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const keywordById = new Map(keyword.map((result) => [result.id, result]));
+  const semanticById = new Map(semantic.map((match) => [match.itemId, match]));
+  const order = fuseRankings(keyword.map((r) => r.id), semantic.map((m) => m.itemId));
+
+  const results: SearchResultItem[] = [];
+  for (const id of order) {
+    const item = byId.get(id);
+    if (!item || item.isTrashed) continue;
+    const match = semanticById.get(id);
+    const base = keywordById.get(id) ?? {
+      id: item.id,
+      name: item.name,
+      type: item.type,
+      location: getItemLocation(item, items),
+      summary: getItemSummary(item),
+      matchedIn: [],
+    };
+    const result: SearchResultItem = { ...base, matchedIn: [...base.matchedIn] };
+    if (match) {
+      result.matchedIn.push('meaning');
+      const excerpt = passageExcerpt(item, match.chunk, byId);
+      if (excerpt) result.excerpt = excerpt;
+    }
+    results.push(result);
+    if (results.length >= limit) break;
+  }
+  return results;
+}
+
+async function semanticSearch(ctx: DesktopToolsContext, query: string): Promise<SemanticSearchResult> {
+  try {
+    const response = await ctx.getUserDesktopStub().fetch(new Request('http://internal/semantic/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query }),
+    }));
+    if (!response.ok) return { available: false, matches: [], pending: 0 };
+    return await response.json<SemanticSearchResult>();
+  } catch {
+    return { available: false, matches: [], pending: 0 };
+  }
+}
+
 export function createDesktopTools(ctx: DesktopToolsContext) {
   return {
     getDesktopOverview: tool({
@@ -177,13 +246,16 @@ export function createDesktopTools(ctx: DesktopToolsContext) {
     }),
 
     searchDesktop: tool({
-      description: 'Search the desktop by name, tags, captions, OCR text, colors, URLs, or text content. Returns matching items with where they matched.',
+      description: 'Search the desktop by meaning and by keyword: names, tags, captions, OCR text, colors, URLs, and the text inside notes. Finds related items even when the words differ (e.g. "receipts" finds "Expenses March"). Returns matching items with where they matched; for long notes, `excerpt` is the passage that matched.',
       inputSchema: z.object({
         query: z.string().min(1).describe('The search query in plain language.'),
       }),
       execute: async (input) => {
-        const snapshot = await loadSnapshot(ctx);
-        const results = searchItems(snapshot.items, input.query);
+        const [snapshot, semantic] = await Promise.all([
+          loadSnapshot(ctx),
+          semanticSearch(ctx, input.query),
+        ]);
+        const results = hybridResults(snapshot.items, searchItems(snapshot.items, input.query), semantic.matches);
         const matchedIds = results.map((r) => r.id);
         ctx.setState({
           ...ctx.getState(),
@@ -195,6 +267,10 @@ export function createDesktopTools(ctx: DesktopToolsContext) {
           query: input.query,
           totalMatches: results.length,
           items: results.slice(0, 10),
+          searchMode: semantic.available ? 'meaning + keywords' : 'keywords only',
+          ...(semantic.pending > 0
+            ? { note: `${semantic.pending} recently changed item(s) are still being indexed for search by meaning; keyword matches cover them meanwhile.` }
+            : {}),
         };
       },
     }),
