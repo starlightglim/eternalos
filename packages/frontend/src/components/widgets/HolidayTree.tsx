@@ -31,6 +31,7 @@ import {
 } from '../../services/holidayTree';
 import { RichTextWithEmbeds } from '../ui/RichTextWithEmbeds';
 import { HolidayTrinketSvg } from './HolidayTrinketSvg';
+import { HolidayTreeCanvas } from './HolidayTreeCanvas';
 import styles from './HolidayTree.module.css';
 
 interface HolidayTreeProps {
@@ -47,13 +48,6 @@ const TREE_STYLES: Array<{ id: HolidayTreeStyle; code: string; label: string; sw
   { id: 'pink', code: '99', label: 'KAWAII99.WSZ (Pink)', swatch: '#e888b0' },
   { id: 'midnight', code: 'FX', label: 'AMP_CRT.WSZ (Aurora)', swatch: '#00d964' },
 ];
-
-const TREE_ART_BY_STYLE: Record<HolidayTreeStyle, string> = {
-  classic: '/holiday-tree/classic-px.webp',
-  snowy: '/holiday-tree/snowy-px.webp',
-  pink: '/holiday-tree/pink-px.webp',
-  midnight: '/holiday-tree/midnight-px.webp',
-};
 
 const TRINKET_LABEL_BY_KIND = new Map<string, string>(
   HOLIDAY_TRINKETS.map((t) => [t.kind, t.label])
@@ -138,7 +132,6 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
   const signedInHandle = authUser?.username ? `@${authUser.username}` : null;
 
   const treeStyle: HolidayTreeStyle = config?.treeStyle || 'classic';
-  const artSrc = TREE_ART_BY_STYLE[treeStyle] || TREE_ART_BY_STYLE.classic;
   const unlockAt = useMemo(
     () =>
       typeof config?.unlockAt === 'number' && Number.isFinite(config.unlockAt)
@@ -632,23 +625,13 @@ export function HolidayTree({ itemId, ownerUid, config, isOwner, onConfigUpdate 
           </div>
         ) : (
           <div className={styles.treeViewport}>
-            {/* Crisp pixel snowfall */}
-            <div className={styles.snowLayer} aria-hidden="true">
-              <span className={styles.pixelFlake} style={{ left: '10%', animationDelay: '0s', animationDuration: '9s' }} />
-              <span className={styles.pixelFlake} style={{ left: '25%', animationDelay: '2.1s', animationDuration: '11s' }} />
-              <span className={styles.pixelFlake} style={{ left: '43%', animationDelay: '0.9s', animationDuration: '8.5s' }} />
-              <span className={styles.pixelFlake} style={{ left: '61%', animationDelay: '3.1s', animationDuration: '10.5s' }} />
-              <span className={styles.pixelFlake} style={{ left: '78%', animationDelay: '1.5s', animationDuration: '9.5s' }} />
-              <span className={styles.pixelFlake} style={{ left: '91%', animationDelay: '2.7s', animationDuration: '11.5s' }} />
-            </div>
-
-            {/* Edge-to-edge full-viewport pixel tree canvas */}
+            {/* Edge-to-edge procedural 16-bit pixel-art tree canvas */}
             <div
               className={styles.treeCanvas}
               onClick={handleTreeCanvasClick}
               title="Click on the tree to hang a secret trinket"
             >
-              <img src={artSrc} alt="Pixel Holiday Tree" className={styles.treeArt} draggable={false} />
+              <HolidayTreeCanvas style={treeStyle} seed={itemId} className={styles.treeArt} />
 
               {visibleOrnaments.map((orn, idx) => (
                 <button
