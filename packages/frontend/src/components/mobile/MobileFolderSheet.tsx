@@ -67,8 +67,13 @@ export function MobileFolderSheet({
     [children]
   );
 
+  const folderMediaCount = useMemo(
+    () => children.filter((c) => (c.type === 'image' || c.type === 'video') && Boolean(c.r2Key)).length,
+    [children]
+  );
+
   const isGalleryMode =
-    children.length > 0 && folderImages.length / children.length >= 0.5;
+    children.length > 0 && folderMediaCount / children.length >= 0.5;
 
   const handleBack = () => {
     if (stack.length > 1) {
@@ -181,6 +186,30 @@ export function MobileFolderSheet({
                     </button>
                   );
                 }
+                if (item.type === 'video' && item.r2Key) {
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={styles.galleryTile}
+                      onClick={() => handleTap(item)}
+                      aria-label={item.name}
+                    >
+                      <video
+                        src={`${getFileUrl(item.r2Key)}#t=0.1`}
+                        className={styles.galleryImg}
+                        muted
+                        playsInline
+                        preload="metadata"
+                      />
+                      <span className={styles.galleryVideoBadge} aria-hidden="true">
+                        <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor">
+                          <path d="M3 1.8v8.4L10.2 6 3 1.8Z" />
+                        </svg>
+                      </span>
+                    </button>
+                  );
+                }
                 return (
                   <button
                     key={item.id}
@@ -210,6 +239,14 @@ export function MobileFolderSheet({
                         alt={item.name}
                         className={styles.cardThumbImg}
                         loading="lazy"
+                      />
+                    ) : item.type === 'video' && item.r2Key ? (
+                      <video
+                        src={`${getFileUrl(item.r2Key)}#t=0.1`}
+                        className={styles.cardThumbImg}
+                        muted
+                        playsInline
+                        preload="metadata"
                       />
                     ) : item.type === 'folder' ? (
                       <FolderIcon size={26} />

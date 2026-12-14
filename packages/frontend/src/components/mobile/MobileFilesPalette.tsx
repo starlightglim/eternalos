@@ -66,6 +66,17 @@ function ItemThumb({ item }: { item: DesktopItem }) {
       />
     );
   }
+  if (item.type === 'video' && item.r2Key) {
+    return (
+      <video
+        src={`${getFileUrl(item.r2Key)}#t=0.1`}
+        className={styles.thumbImg}
+        muted
+        playsInline
+        preload="metadata"
+      />
+    );
+  }
   switch (item.type) {
     case 'folder':
       return <FolderIcon size={22} />;

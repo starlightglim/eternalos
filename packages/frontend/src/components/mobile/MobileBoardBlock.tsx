@@ -6,7 +6,7 @@
  * scrapbook tilt, live inline media/music/tree/note/folder previews, and Edit Mode.
  */
 
-import { useMemo } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type {
   DesktopItem,
   GuestbookConfig,
@@ -72,6 +72,21 @@ export function MobileBoardBlock({
   onDragPointerDown,
   onResizePointerDown,
 }: MobileBoardBlockProps) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [videoPlaying, setVideoPlaying] = useState(false);
+
+  const toggleInlineVideo = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const el = videoRef.current;
+    if (!el || editMode) return;
+    if (el.paused) {
+      el.play().then(() => setVideoPlaying(true)).catch(() => setVideoPlaying(false));
+    } else {
+      el.pause();
+      setVideoPlaying(false);
+    }
+  };
+
   const effectiveStyle: MobileBlockStyle =
     block.frameStyle && block.frameStyle !== 'inherit' ? block.frameStyle : globalStyle;
 
@@ -190,6 +205,51 @@ export function MobileBoardBlock({
             loading="lazy"
             draggable={false}
           />
+          {block.caption && !showPolaroidFoot && !showWindowBar && (
+            <span className={styles.imageCaptionPill}>{block.caption}</span>
+          )}
+        </div>
+      );
+    }
+
+    // 3b. Video block — full-bleed real video preview with inline play/pause toggle!
+    if (item.type === 'video' && item.r2Key) {
+      const videoSrc = `${getFileUrl(item.r2Key)}#t=0.1`;
+      return (
+        <div className={styles.videoWrap}>
+          <video
+            ref={videoRef}
+            src={videoSrc}
+            className={styles.fullVideo}
+            muted
+            playsInline
+            loop
+            preload="metadata"
+            onPlay={() => setVideoPlaying(true)}
+            onPause={() => setVideoPlaying(false)}
+          />
+          {!editMode && (
+            <div className={styles.videoPlayWrap} data-theme-immune="true">
+              <button
+                type="button"
+                className={styles.videoPlayBtn}
+                aria-label={videoPlaying ? `Pause ${label}` : `Play ${label} inline`}
+                title={videoPlaying ? 'Pause' : 'Play preview'}
+                onClick={toggleInlineVideo}
+              >
+                {videoPlaying ? (
+                  <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                    <rect x="2" y="1.5" width="3" height="9" rx="0.6" />
+                    <rect x="7" y="1.5" width="3" height="9" rx="0.6" />
+                  </svg>
+                ) : (
+                  <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                    <path d="M3 1.8v8.4L10.2 6 3 1.8Z" />
+                  </svg>
+                )}
+              </button>
+            </div>
+          )}
           {block.caption && !showPolaroidFoot && !showWindowBar && (
             <span className={styles.imageCaptionPill}>{block.caption}</span>
           )}

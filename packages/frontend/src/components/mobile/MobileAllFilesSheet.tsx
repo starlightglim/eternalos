@@ -143,6 +143,14 @@ export function MobileAllFilesSheet({
                     <div className={styles.thumb}>
                       {item.type === 'image' && item.r2Key ? (
                         <img src={getFileUrl(item.r2Key)} alt="" className={styles.thumbImg} loading="lazy" />
+                      ) : item.type === 'video' && item.r2Key ? (
+                        <video
+                          src={`${getFileUrl(item.r2Key)}#t=0.1`}
+                          className={styles.thumbImg}
+                          muted
+                          playsInline
+                          preload="metadata"
+                        />
                       ) : item.type === 'folder' ? (
                         <FolderIcon size={22} />
                       ) : item.type === 'audio' ? (
