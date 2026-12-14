@@ -23,6 +23,15 @@ import {
   VideoFileIcon,
   WidgetIcon,
 } from '../icons/PixelIcons';
+import {
+  IconFolder,
+  IconGuestbook,
+  IconLink,
+  IconMusic,
+  IconNote,
+  IconStatus,
+  IconTree,
+} from './MobileIcons';
 import { defaultBlockForItem, resolveMobileStickerSrc } from './mobileLayout';
 import {
   startPalettePointerGesture,
@@ -77,50 +86,71 @@ function ItemThumb({ item }: { item: DesktopItem }) {
   }
 }
 
+type ModuleIconId = 'music' | 'status' | 'folder' | 'note' | 'link' | 'tree' | 'guestbook';
+
+function ModuleIconSvg({ id }: { id: ModuleIconId }) {
+  switch (id) {
+    case 'music':
+      return <IconMusic size={15} />;
+    case 'status':
+      return <IconStatus size={15} />;
+    case 'folder':
+      return <IconFolder size={15} />;
+    case 'note':
+      return <IconNote size={15} />;
+    case 'link':
+      return <IconLink size={15} />;
+    case 'tree':
+      return <IconTree size={15} />;
+    case 'guestbook':
+      return <IconGuestbook size={15} />;
+  }
+}
+
 const MODULE_ITEMS: ReadonlyArray<{
-  icon: string;
+  icon: ModuleIconId;
   title: string;
   size: string;
   payload: MobilePaletteDragPayload;
 }> = [
   {
-    icon: '📻',
+    icon: 'music',
     title: 'Music Deck',
     size: '3×2',
     payload: { kind: 'music-deck', colSpan: 3, rowSpan: 2, label: 'Music Deck' },
   },
   {
-    icon: '✦',
+    icon: 'status',
     title: 'Status / Blurb',
     size: '1×2',
     payload: { kind: 'status', colSpan: 1, rowSpan: 2, label: 'Status' },
   },
   {
-    icon: '📁',
+    icon: 'folder',
     title: 'New Folder',
     size: '2×2',
     payload: { kind: 'new-folder', colSpan: 2, rowSpan: 2, label: 'Folder' },
   },
   {
-    icon: '📝',
+    icon: 'note',
     title: 'Sticky Note',
     size: '2×2',
     payload: { kind: 'new-note', colSpan: 2, rowSpan: 2, label: 'Sticky Note' },
   },
   {
-    icon: '🔗',
+    icon: 'link',
     title: 'Link Tile',
     size: '2×1',
     payload: { kind: 'new-link', colSpan: 2, rowSpan: 1, label: 'Link' },
   },
   {
-    icon: '🎄',
+    icon: 'tree',
     title: 'Holiday Tree',
     size: '2×2',
     payload: { kind: 'new-tree', colSpan: 2, rowSpan: 2, label: 'Holiday Tree' },
   },
   {
-    icon: '📖',
+    icon: 'guestbook',
     title: 'Guestbook',
     size: '4×2',
     payload: { kind: 'new-guestbook', colSpan: 4, rowSpan: 2, label: 'Guestbook' },
@@ -391,7 +421,9 @@ export function MobileFilesPalette({
                   }
                 }}
               >
-                <span className={styles.moduleIcon} aria-hidden="true">{m.icon}</span>
+                <span className={styles.moduleIcon} aria-hidden="true">
+                  <ModuleIconSvg id={m.icon} />
+                </span>
                 <div className={styles.tileMeta}>
                   <span className={styles.tileName}>{m.title}</span>
                   <span className={styles.tileSub}>{m.size} grid</span>

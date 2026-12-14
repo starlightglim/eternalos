@@ -58,6 +58,16 @@ import {
   type ActivePaletteDrag,
   type MobilePaletteDragPayload,
 } from './mobileDragState';
+import {
+  IconAi,
+  IconBazaar,
+  IconChat,
+  IconEdit,
+  IconFolder,
+  IconMore,
+  IconProfile,
+  IconSticker,
+} from './MobileIcons';
 import { MobileBoardBlock } from './MobileBoardBlock';
 import { MobileFilesPalette } from './MobileFilesPalette';
 import { MobileLightbox } from './MobileLightbox';
@@ -1557,7 +1567,7 @@ export function MobileBoard({
                     setShowAllFiles(true);
                   }}
                 >
-                  <span aria-hidden="true">📁</span>
+                  <IconFolder size={14} />
                   <span>Files</span>
                 </button>
                 {!embeddedPreview && (
@@ -1574,7 +1584,7 @@ export function MobileBoard({
                       });
                     }}
                   >
-                    <span aria-hidden="true">★</span>
+                    <IconBazaar size={14} />
                     <span>Bazaar</span>
                   </button>
                 )}
@@ -1592,7 +1602,7 @@ export function MobileBoard({
                       });
                     }}
                   >
-                    <span aria-hidden="true">💬</span>
+                    <IconChat size={14} />
                     <span>
                       Chat
                       {socialUnread > 0 ? ` (${socialUnread > 99 ? '99+' : socialUnread})` : ''}
@@ -1613,7 +1623,7 @@ export function MobileBoard({
                       });
                     }}
                   >
-                    <span aria-hidden="true">✦</span>
+                    <IconSticker size={14} />
                     <span>Stickers</span>
                   </button>
                 )}
@@ -1631,7 +1641,7 @@ export function MobileBoard({
                       });
                     }}
                   >
-                    <span aria-hidden="true">🤖</span>
+                    <IconAi size={14} />
                     <span>Ask AI</span>
                   </button>
                 )}
@@ -1649,7 +1659,7 @@ export function MobileBoard({
                       });
                     }}
                   >
-                    <span aria-hidden="true">👤</span>
+                    <IconProfile size={14} />
                     <span>Profile</span>
                   </button>
                 )}
@@ -1729,7 +1739,7 @@ export function MobileBoard({
                 setEditMode(true);
               }}
             >
-              ✎
+              <IconEdit size={15} />
             </button>
             <button
               type="button"
@@ -1742,7 +1752,7 @@ export function MobileBoard({
                 setShowMenu((v) => !v);
               }}
             >
-              ···
+              <IconMore size={15} />
               {!embeddedPreview && socialUnread > 0 && <span className={styles.unreadDot} />}
             </button>
           </div>

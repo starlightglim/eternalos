@@ -14,6 +14,7 @@ import {
   type ActivePaletteDrag,
   type MobilePaletteDragPayload,
 } from './mobileDragState';
+import { IconEdit, IconEye } from './MobileIcons';
 import { MobileBoard } from './MobileBoard';
 import { MobileFilesPalette } from './MobileFilesPalette';
 import styles from './MobileLayoutStudio.module.css';
@@ -84,7 +85,8 @@ export function MobileLayoutStudio() {
             className={`${styles.modeBtn} ${!previewAsVisitor ? styles.modeBtnActive : ''}`}
             onClick={() => setPreviewAsVisitor(false)}
           >
-            ✎ Edit Board
+            <IconEdit size={13} />
+            <span>Edit Board</span>
           </button>
           <button
             type="button"
@@ -93,7 +95,8 @@ export function MobileLayoutStudio() {
             className={`${styles.modeBtn} ${previewAsVisitor ? styles.modeBtnActive : ''}`}
             onClick={() => setPreviewAsVisitor(true)}
           >
-            👁 Visitor View
+            <IconEye size={13} />
+            <span>Visitor View</span>
           </button>
         </div>
 
