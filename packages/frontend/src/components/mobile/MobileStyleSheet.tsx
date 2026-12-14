@@ -10,6 +10,8 @@ import styles from './MobileSheets.module.css';
 
 interface MobileStyleSheetProps {
   layout: MobileLayoutConfig;
+  canvasColor?: string;
+  onChangeCanvasColor: (hex: string) => void;
   onUpdateLayoutStyle: (patch: Partial<Pick<MobileLayoutConfig, 'themeStyle' | 'gap'>>) => void;
   onApplyThemePreset: (preset: ThemePreset) => Promise<void>;
   onUploadWallpaper: (file: File) => Promise<void>;
@@ -18,8 +20,23 @@ interface MobileStyleSheetProps {
   onClose: () => void;
 }
 
+const CANVAS_SWATCHES: readonly string[] = [
+  '#6699cc',
+  '#c0c0c0',
+  '#1a1a2e',
+  '#0f172a',
+  '#ffe4f1',
+  '#f5efe6',
+  '#d8f3dc',
+  '#dbeafe',
+  '#2d1b69',
+  '#3d1c2e',
+];
+
 export function MobileStyleSheet({
   layout,
+  canvasColor,
+  onChangeCanvasColor,
   onUpdateLayoutStyle,
   onApplyThemePreset,
   onUploadWallpaper,
@@ -89,6 +106,33 @@ export function MobileStyleSheet({
                 >
                   {g === 'tight' ? 'Tight' : g === 'normal' ? 'Balanced' : 'Airy'}
                 </button>
+              ))}
+            </div>
+          </div>
+
+          <div className={styles.section}>
+            <span className={styles.label}>Canvas Background Color</span>
+            <div className={styles.swatchRow}>
+              <label className={styles.colorPickerBtn} title="Pick any canvas color">
+                <input
+                  type="color"
+                  className={styles.nativeColorInput}
+                  value={canvasColor && /^#[0-9a-fA-F]{6}$/.test(canvasColor) ? canvasColor : '#6699cc'}
+                  onChange={(e) => onChangeCanvasColor(e.target.value)}
+                  aria-label="Custom canvas background color"
+                />
+                <span className={styles.colorWheelIcon} aria-hidden="true" />
+              </label>
+              {CANVAS_SWATCHES.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  className={`${styles.swatchBtn} ${canvasColor?.toLowerCase() === hex ? styles.swatchActive : ''}`}
+                  style={{ background: hex }}
+                  title={hex}
+                  aria-label={`Set canvas color to ${hex}`}
+                  onClick={() => onChangeCanvasColor(hex)}
+                />
               ))}
             </div>
           </div>

@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { DesktopItem } from '../../types';
+import type { DesktopItem, MobileBlockPreset } from '../../types';
 import { getFileUrl, getStickerBookAssetUrl } from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
 import { useStickerBookStore } from '../../stores/stickerBookStore';
@@ -36,6 +36,9 @@ interface MobileFilesPaletteProps {
   mode: 'sidebar' | 'tray';
   items: DesktopItem[];
   pinnedItemIds: Set<string>;
+  presets?: MobileBlockPreset[];
+  defaultPresetId?: string;
+  onSelectDefaultPreset?: (presetId: string | undefined) => void;
   targetCellLabel?: string;
   onQuickAddPayload: (payload: MobilePaletteDragPayload) => void;
   onUploadFiles: (files: FileList) => Promise<void>;
@@ -128,6 +131,9 @@ export function MobileFilesPalette({
   mode,
   items,
   pinnedItemIds,
+  presets = [],
+  defaultPresetId,
+  onSelectDefaultPreset,
   targetCellLabel,
   onQuickAddPayload,
   onUploadFiles,
@@ -258,6 +264,37 @@ export function MobileFilesPalette({
           >
             {uploading ? 'Uploading…' : '+ Upload Photo, Music, or File'}
           </button>
+        </div>
+      )}
+
+      {presets.length > 0 && onSelectDefaultPreset && (
+        <div className={styles.presetStrip} aria-label="Auto-apply style preset for new blocks">
+          <span className={styles.presetStripLabel}>New style:</span>
+          <button
+            type="button"
+            className={`${styles.presetPill} ${!defaultPresetId ? styles.presetPillActive : ''}`}
+            onClick={() => onSelectDefaultPreset(undefined)}
+          >
+            Auto
+          </button>
+          {presets.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`${styles.presetPill} ${defaultPresetId === p.id ? styles.presetPillActive : ''}`}
+              onClick={() => onSelectDefaultPreset(defaultPresetId === p.id ? undefined : p.id)}
+              title={`Automatically style new dropped items with "${p.name}"`}
+            >
+              <span
+                className={styles.presetPillDot}
+                style={{
+                  background: p.bgColor || '#f1f5f9',
+                  borderColor: p.borderColor || p.accentColor || '#64748b',
+                }}
+              />
+              <span>{p.name}</span>
+            </button>
+          ))}
         </div>
       )}
 

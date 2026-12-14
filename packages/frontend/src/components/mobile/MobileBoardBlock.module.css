@@ -656,3 +656,53 @@
   background: #2563eb;
   transform: scale(1.08);
 }
+
+/* Keep text centered inside the safe inscribed box of circles & ovals */
+.shape_circle .stickyBody,
+.shape_oval .stickyBody,
+.shape_circle .textBody,
+.shape_oval .textBody {
+  padding: 18% 16%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.shape_circle .statusBody,
+.shape_oval .statusBody {
+  padding: 16%;
+}
+
+/* ============ USER-PICKED PER-BLOCK COLORS ============ */
+.hasCustomBg {
+  background: var(--blk-bg) !important;
+}
+
+.shape_polaroid.hasCustomBg .inner {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.hasCustomText,
+.hasCustomText .polaroidCaption,
+.hasCustomText .statusText,
+.hasCustomText .folderName,
+.hasCustomText .folderCount,
+.hasCustomText .fallbackLabel {
+  color: var(--blk-text) !important;
+}
+
+.hasCustomBorder {
+  border-color: var(--blk-border) !important;
+}
+
+.hasCustomAccent .winBar {
+  background: var(--blk-accent) !important;
+  color: var(--blk-text, #ffffff) !important;
+}
+
+.hasCustomAccent .statusPin {
+  color: var(--blk-accent);
+  opacity: 1;
+}

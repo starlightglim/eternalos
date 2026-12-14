@@ -561,6 +561,26 @@ export interface MobileLayoutBlock {
   caption?: string;
   /** Optional per-block visual style override */
   frameStyle?: MobileBlockStyle;
+  /** Optional custom background/fill color (hex/rgba/transparent) */
+  bgColor?: string;
+  /** Optional custom text color */
+  textColor?: string;
+  /** Optional custom border/frame color */
+  borderColor?: string;
+  /** Optional custom titlebar/accent color */
+  accentColor?: string;
+}
+
+export interface MobileBlockPreset {
+  id: string;
+  name: string;
+  shape?: MobileBlockShape;
+  frameStyle?: MobileBlockStyle;
+  tilt?: number;
+  bgColor?: string;
+  textColor?: string;
+  borderColor?: string;
+  accentColor?: string;
 }
 
 export interface MobileStickerOverlay {
@@ -588,6 +608,10 @@ export interface MobileLayoutConfig {
   blocks: MobileLayoutBlock[];
   /** Freeform sticker overlay layer on top of the mobile board (max 24) */
   stickers?: MobileStickerOverlay[];
+  /** User-saved style/color/shape presets for quick reuse (max 16) */
+  presets?: MobileBlockPreset[];
+  /** Optional saved preset ID auto-applied when dropping/adding new blocks */
+  defaultPresetId?: string;
 }
 
 // ---------------------------------------------------------------------------

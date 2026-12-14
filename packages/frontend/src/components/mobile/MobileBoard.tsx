@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type {
   DesktopItem,
+  MobileBlockPreset,
   MobileLayoutBlock,
   MobileLayoutConfig,
   MobileStickerOverlay,
@@ -36,11 +37,13 @@ import type { ThemePreset } from '../../utils/onboardingPresets';
 import { EffectsOverlay } from '../../effects/EffectsOverlay';
 import { RoomSoundtrackPill } from '../menubar/RoomSoundtrackPill';
 import {
+  applyPresetToBlock,
   assignBlockCoordinates,
   buildAutoMobileLayout,
   clampBlockRect,
   collectPlayableTracks,
   computeBoardRows,
+  createPresetFromBlock,
   defaultBlockForItem,
   insertBlockAt,
   MOBILE_GRID_COLS,
@@ -83,6 +86,7 @@ export interface MobileBoardProps {
   onRegisterBoardActions?: (actions: {
     placePayload: (payload: MobilePaletteDragPayload, cell?: { col: number; row: number }) => Promise<void>;
     uploadFiles: (files: FileList, cell?: { col: number; row: number }) => Promise<void>;
+    setDefaultPreset: (presetId: string | undefined) => void;
   } | null) => void;
 }
 
@@ -319,16 +323,93 @@ export function MobileBoard({
         : {
             ...buildAutoMobileLayout(items, activeProfile, false),
             customized: true,
+            ...(layout.presets?.length ? { presets: layout.presets } : {}),
+            ...(layout.defaultPresetId ? { defaultPresetId: layout.defaultPresetId } : {}),
           };
       const next = updater({
         ...base,
         customized: true,
         blocks: [...base.blocks],
         stickers: [...(base.stickers ?? [])],
+        ...(base.presets ? { presets: [...base.presets] } : {}),
       });
       commitMobileLayout(next);
     },
     [layout, items, activeProfile, commitMobileLayout]
+  );
+
+  const savedPresets = useMemo<MobileBlockPreset[]>(
+    () => layout.presets ?? [],
+    [layout.presets]
+  );
+
+  const activeDefaultPreset = useMemo<MobileBlockPreset | undefined>(
+    () =>
+      layout.defaultPresetId
+        ? savedPresets.find((p) => p.id === layout.defaultPresetId)
+        : undefined,
+    [layout.defaultPresetId, savedPresets]
+  );
+
+  const withDefaultPreset = useCallback(
+    (block: MobileLayoutBlock): MobileLayoutBlock =>
+      activeDefaultPreset ? applyPresetToBlock(block, activeDefaultPreset) : block,
+    [activeDefaultPreset]
+  );
+
+  const handleSetDefaultPreset = useCallback(
+    (presetId: string | undefined) => {
+      mutateLayout((cur) => {
+        const next = { ...cur };
+        if (presetId) {
+          next.defaultPresetId = presetId;
+        } else {
+          delete next.defaultPresetId;
+        }
+        return next;
+      });
+      if (presetId) {
+        const found = savedPresets.find((p) => p.id === presetId);
+        if (found) showToast(`New items will use "${found.name}"`);
+      } else {
+        showToast('New items set to Auto style');
+      }
+    },
+    [mutateLayout, savedPresets, showToast]
+  );
+
+  const handleSaveBlockPreset = useCallback(
+    (name: string, block: MobileLayoutBlock, setAsDefault: boolean) => {
+      const created = createPresetFromBlock(name, block);
+      mutateLayout((cur) => {
+        const nextPresets = [...(cur.presets ?? []).slice(0, 15), created];
+        return {
+          ...cur,
+          presets: nextPresets,
+          ...(setAsDefault ? { defaultPresetId: created.id } : {}),
+        };
+      });
+      showToast(
+        setAsDefault
+          ? `Saved "${created.name}" & set as default for new items`
+          : `Saved preset "${created.name}"`
+      );
+    },
+    [mutateLayout, showToast]
+  );
+
+  const handleDeleteBlockPreset = useCallback(
+    (presetId: string) => {
+      mutateLayout((cur) => {
+        const nextPresets = (cur.presets ?? []).filter((p) => p.id !== presetId);
+        const next = { ...cur, presets: nextPresets };
+        if (next.defaultPresetId === presetId) {
+          delete next.defaultPresetId;
+        }
+        return next;
+      });
+    },
+    [mutateLayout]
   );
 
   // Wallpaper styling matching desktop identically
@@ -476,7 +557,7 @@ export function MobileBoard({
           showToast(`"${payload.item.name}" is already on your board`);
           return;
         }
-        const def = defaultBlockForItem(payload.item, placedBlocks.length);
+        const def = withDefaultPreset(defaultBlockForItem(payload.item, placedBlocks.length));
         mutateLayout((cur) => ({
           ...cur,
           blocks: insertBlockAt(cur.blocks, def, dropCell?.col, dropCell?.row),
@@ -487,13 +568,13 @@ export function MobileBoard({
       }
 
       if (payload.kind === 'music-deck') {
-        const newBlock: MobileLayoutBlock = {
+        const newBlock = withDefaultPreset({
           id: `music-${Date.now()}`,
           kind: 'music-deck',
           colSpan: 3,
           rowSpan: 2,
           shape: 'window',
-        };
+        });
         mutateLayout((cur) => ({
           ...cur,
           blocks: insertBlockAt(cur.blocks, newBlock, dropCell?.col, dropCell?.row),
@@ -505,14 +586,14 @@ export function MobileBoard({
 
       if (payload.kind === 'status') {
         const newId = `status-${Date.now()}`;
-        const newBlock: MobileLayoutBlock = {
+        const newBlock = withDefaultPreset({
           id: newId,
           kind: 'status',
           colSpan: 1,
           rowSpan: 2,
           shape: 'rect',
           caption: `@${displayUsername} ✦`,
-        };
+        });
         mutateLayout((cur) => ({
           ...cur,
           blocks: insertBlockAt(cur.blocks, newBlock, dropCell?.col, dropCell?.row),
@@ -535,14 +616,14 @@ export function MobileBoard({
           updatedAt: now,
         });
         if (!created) return;
-        const newBlock: MobileLayoutBlock = {
+        const newBlock = withDefaultPreset({
           id: `blk-${created.id}`,
           kind: 'item',
           itemId: created.id,
           colSpan: 2,
           rowSpan: 2,
           shape: 'circle',
-        };
+        });
         mutateLayout((cur) => ({
           ...cur,
           blocks: insertBlockAt(cur.blocks, newBlock, dropCell?.col, dropCell?.row),
@@ -566,7 +647,7 @@ export function MobileBoard({
           updatedAt: now,
         });
         if (!created) return;
-        const newBlock: MobileLayoutBlock = {
+        const newBlock = withDefaultPreset({
           id: `blk-${created.id}`,
           kind: 'item',
           itemId: created.id,
@@ -574,7 +655,7 @@ export function MobileBoard({
           rowSpan: 2,
           shape: 'rect',
           tilt: -1,
-        };
+        });
         mutateLayout((cur) => ({
           ...cur,
           blocks: insertBlockAt(cur.blocks, newBlock, dropCell?.col, dropCell?.row),
@@ -597,14 +678,14 @@ export function MobileBoard({
           updatedAt: now,
         });
         if (!created) return;
-        const newBlock: MobileLayoutBlock = {
+        const newBlock = withDefaultPreset({
           id: `blk-${created.id}`,
           kind: 'item',
           itemId: created.id,
           colSpan: 2,
           rowSpan: 1,
           shape: 'rounded',
-        };
+        });
         mutateLayout((cur) => ({
           ...cur,
           blocks: insertBlockAt(cur.blocks, newBlock, dropCell?.col, dropCell?.row),
@@ -631,14 +712,14 @@ export function MobileBoard({
           updatedAt: now,
         });
         if (!created) return;
-        const newBlock: MobileLayoutBlock = {
+        const newBlock = withDefaultPreset({
           id: `blk-${created.id}`,
           kind: 'item',
           itemId: created.id,
           colSpan: isTree ? 2 : 4,
           rowSpan: 2,
           shape: 'window',
-        };
+        });
         mutateLayout((cur) => ({
           ...cur,
           blocks: insertBlockAt(cur.blocks, newBlock, dropCell?.col, dropCell?.row),
@@ -647,7 +728,7 @@ export function MobileBoard({
         showToast(isTree ? 'Holiday Tree placed' : 'Guestbook placed');
       }
     },
-    [isVisitorMode, targetCell, mutateLayout, placedBlocks, displayUsername, addItem, showToast]
+    [isVisitorMode, targetCell, mutateLayout, placedBlocks, displayUsername, addItem, showToast, withDefaultPreset]
   );
 
   // Upload one or more device files directly into a specific cell (or open slot)
@@ -660,7 +741,7 @@ export function MobileBoard({
       for (const file of list) {
         const created = await handleUploadFileToDesktop(file, null);
         if (!created) continue;
-        const def = defaultBlockForItem(created, placedBlocks.length);
+        const def = withDefaultPreset(defaultBlockForItem(created, placedBlocks.length));
         mutateLayout((cur) => ({
           ...cur,
           blocks: insertBlockAt(cur.blocks, def, curCol, curRow),
@@ -674,7 +755,7 @@ export function MobileBoard({
         showToast(list.length === 1 ? `Added "${list[0].name}"` : `Added ${list.length} files`);
       }
     },
-    [isVisitorMode, handleUploadFileToDesktop, placedBlocks.length, mutateLayout, showToast]
+    [isVisitorMode, handleUploadFileToDesktop, placedBlocks.length, mutateLayout, showToast, withDefaultPreset]
   );
 
   // Register actions for Desktop Studio sidebar
@@ -687,9 +768,10 @@ export function MobileBoard({
     onRegisterBoardActions({
       placePayload: (payload, cell) => placePayloadAt(payload, cell),
       uploadFiles: (files, cell) => handleUploadFilesToBoard(files, cell),
+      setDefaultPreset: (id) => handleSetDefaultPreset(id),
     });
     return () => onRegisterBoardActions(null);
-  }, [onRegisterBoardActions, isVisitorMode, placePayloadAt, handleUploadFilesToBoard]);
+  }, [onRegisterBoardActions, isVisitorMode, placePayloadAt, handleUploadFilesToBoard, handleSetDefaultPreset]);
 
   // Subscribe to pointer drags from MobileFilesPalette (Desktop Studio sidebar OR Phone tray)
   const placePayloadRef = useRef(placePayloadAt);
@@ -1024,6 +1106,27 @@ export function MobileBoard({
       : undefined;
     void handleUploadFilesToBoard(e.dataTransfer.files, cell);
   };
+
+  const canvasColorTimerRef = useRef<number | null>(null);
+  const handleChangeCanvasColor = useCallback(
+    (hex: string) => {
+      updateAppearance({ desktopColor: hex });
+      if (canvasColorTimerRef.current !== null) {
+        window.clearTimeout(canvasColorTimerRef.current);
+      }
+      canvasColorTimerRef.current = window.setTimeout(() => {
+        canvasColorTimerRef.current = null;
+        void saveAppearance();
+      }, 280);
+    },
+    [updateAppearance, saveAppearance]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (canvasColorTimerRef.current !== null) window.clearTimeout(canvasColorTimerRef.current);
+    };
+  }, []);
 
   const handleApplyThemePreset = useCallback(
     async (preset: ThemePreset) => {
@@ -1443,40 +1546,117 @@ export function MobileBoard({
         <div className={styles.cornerControls} data-theme-immune="true">
           {showMenu && (
             <div className={styles.floatingMenu} role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                className={styles.menuItem}
-                onClick={() => {
-                  setShowMenu(false);
-                  setShowAllFiles(true);
-                }}
-              >
-                <span>All Files</span>
-                <span className={styles.menuBadge}>{items.filter((i) => !i.isTrashed).length}</span>
-              </button>
-              {!embeddedPreview && (
+              {/* Compact 2-col App Launcher for all EternalOS features */}
+              <div className={styles.menuGrid}>
                 <button
                   type="button"
                   role="menuitem"
-                  className={styles.menuItem}
+                  className={styles.menuGridBtn}
                   onClick={() => {
                     setShowMenu(false);
-                    setViewerSheet({
-                      windowId: 'mobile-messenger',
-                      title: 'Messages',
-                      contentType: 'messenger',
-                    });
+                    setShowAllFiles(true);
                   }}
                 >
-                  <span>Messages</span>
-                  {socialUnread > 0 && (
-                    <span className={styles.menuBadgeAlert}>
-                      {socialUnread > 99 ? '99+' : socialUnread}
-                    </span>
-                  )}
+                  <span aria-hidden="true">📁</span>
+                  <span>Files</span>
                 </button>
-              )}
+                {!embeddedPreview && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.menuGridBtn}
+                    onClick={() => {
+                      setShowMenu(false);
+                      setViewerSheet({
+                        windowId: 'mobile-bazaar',
+                        title: 'Bazaar',
+                        contentType: 'bazaar',
+                      });
+                    }}
+                  >
+                    <span aria-hidden="true">★</span>
+                    <span>Bazaar</span>
+                  </button>
+                )}
+                {!embeddedPreview && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.menuGridBtn}
+                    onClick={() => {
+                      setShowMenu(false);
+                      setViewerSheet({
+                        windowId: 'mobile-messenger',
+                        title: 'Messages',
+                        contentType: 'messenger',
+                      });
+                    }}
+                  >
+                    <span aria-hidden="true">💬</span>
+                    <span>
+                      Chat
+                      {socialUnread > 0 ? ` (${socialUnread > 99 ? '99+' : socialUnread})` : ''}
+                    </span>
+                  </button>
+                )}
+                {!embeddedPreview && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.menuGridBtn}
+                    onClick={() => {
+                      setShowMenu(false);
+                      setViewerSheet({
+                        windowId: 'mobile-stickers',
+                        title: 'Sticker Book',
+                        contentType: 'sticker-book',
+                      });
+                    }}
+                  >
+                    <span aria-hidden="true">✦</span>
+                    <span>Stickers</span>
+                  </button>
+                )}
+                {!embeddedPreview && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.menuGridBtn}
+                    onClick={() => {
+                      setShowMenu(false);
+                      setViewerSheet({
+                        windowId: 'mobile-agent-chat',
+                        title: 'Ask Eternal',
+                        contentType: 'agent-chat',
+                      });
+                    }}
+                  >
+                    <span aria-hidden="true">🤖</span>
+                    <span>Ask AI</span>
+                  </button>
+                )}
+                {!embeddedPreview && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.menuGridBtn}
+                    onClick={() => {
+                      setShowMenu(false);
+                      setViewerSheet({
+                        windowId: 'mobile-profile',
+                        title: 'Profile & Bio',
+                        contentType: 'profile',
+                      });
+                    }}
+                  >
+                    <span aria-hidden="true">👤</span>
+                    <span>Profile</span>
+                  </button>
+                )}
+              </div>
+
+              <div className={styles.menuDivider} />
+
               <button
                 type="button"
                 role="menuitem"
@@ -1504,6 +1684,21 @@ export function MobileBoard({
                     }}
                   >
                     <span>Share Link</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.menuItem}
+                    onClick={() => {
+                      setShowMenu(false);
+                      setViewerSheet({
+                        windowId: 'mobile-prefs',
+                        title: 'Preferences',
+                        contentType: 'preferences',
+                      });
+                    }}
+                  >
+                    <span>Preferences</span>
                   </button>
                   <div className={styles.menuDivider} />
                   <button
@@ -1560,6 +1755,9 @@ export function MobileBoard({
           mode="tray"
           items={items}
           pinnedItemIds={pinnedItemIds}
+          presets={savedPresets}
+          defaultPresetId={layout.defaultPresetId}
+          onSelectDefaultPreset={handleSetDefaultPreset}
           targetCellLabel={targetCell ? `col ${targetCell.col}, row ${targetCell.row}` : undefined}
           onQuickAddPayload={(payload) => {
             void placePayloadAt(payload);
@@ -1689,6 +1887,24 @@ export function MobileBoard({
           block={selectedBlock}
           linkedItem={selectedBlock?.itemId ? itemById.get(selectedBlock.itemId) : undefined}
           sticker={selectedSticker}
+          presets={savedPresets}
+          defaultPresetId={layout.defaultPresetId}
+          onSavePreset={handleSaveBlockPreset}
+          onDeletePreset={handleDeleteBlockPreset}
+          onSetDefaultPreset={handleSetDefaultPreset}
+          onApplyPreset={
+            selectedBlock
+              ? (preset) => {
+                  mutateLayout((cur) => ({
+                    ...cur,
+                    blocks: cur.blocks.map((b) =>
+                      b.id === selectedBlock.id ? applyPresetToBlock(b, preset) : b
+                    ),
+                  }));
+                  showToast(`Applied "${preset.name}"`);
+                }
+              : undefined
+          }
           onUpdateBlock={
             selectedBlock
               ? (patch) =>
@@ -1774,6 +1990,8 @@ export function MobileBoard({
       {showStyleSheet && !isVisitorMode && (
         <MobileStyleSheet
           layout={layout}
+          canvasColor={appearance.desktopColor ?? activeProfile?.desktopColor}
+          onChangeCanvasColor={handleChangeCanvasColor}
           onUpdateLayoutStyle={(patch) => mutateLayout((cur) => ({ ...cur, ...patch }))}
           onApplyThemePreset={handleApplyThemePreset}
           onUploadWallpaper={handleUploadWallpaper}

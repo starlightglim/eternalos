@@ -163,6 +163,9 @@ export function MobileBoardBlock({
           frameStyle={effectiveStyle}
           compact={block.colSpan <= 2 || block.rowSpan === 1}
           disabled={editMode}
+          bgColor={block.bgColor}
+          textColor={block.textColor}
+          accentColor={block.accentColor}
         />
       );
     }
@@ -234,7 +237,10 @@ export function MobileBoardBlock({
         return (
           <div
             className={styles.stickyBody}
-            style={{ backgroundColor: cfg?.color || '#fff49c' }}
+            style={{
+              backgroundColor: block.bgColor || cfg?.color || '#fff49c',
+              ...(block.textColor ? { color: block.textColor } : {}),
+            }}
           >
             <p className={styles.stickyText}>{cfg?.text || 'Sticky note…'}</p>
           </div>
@@ -352,6 +358,17 @@ export function MobileBoardBlock({
     );
   };
 
+  const surfaceStyle: React.CSSProperties = {
+    ...(block.bgColor ? ({ '--blk-bg': block.bgColor } as React.CSSProperties) : {}),
+    ...(block.textColor ? ({ '--blk-text': block.textColor } as React.CSSProperties) : {}),
+    ...(block.borderColor ? ({ '--blk-border': block.borderColor } as React.CSSProperties) : {}),
+    ...(block.accentColor ? ({ '--blk-accent': block.accentColor } as React.CSSProperties) : {}),
+  };
+
+  const hasCustomColor = Boolean(
+    block.bgColor || block.textColor || block.borderColor || block.accentColor
+  );
+
   return (
     <div
       role="button"
@@ -376,11 +393,17 @@ export function MobileBoardBlock({
       aria-label={editMode ? `Move or edit ${label} block` : `Open ${label}`}
     >
       <div
+        style={surfaceStyle}
         className={[
           styles.surface,
           styles[`shape_${block.shape}`],
           isStatusPolaroid ? styles.shape_polaroidStatus : '',
           styles[`style_${effectiveStyle}`],
+          hasCustomColor ? styles.customColored : '',
+          block.bgColor ? styles.hasCustomBg : '',
+          block.textColor ? styles.hasCustomText : '',
+          block.borderColor ? styles.hasCustomBorder : '',
+          block.accentColor ? styles.hasCustomAccent : '',
         ]
           .filter(Boolean)
           .join(' ')}
@@ -388,7 +411,7 @@ export function MobileBoardBlock({
         {showWindowBar && (
           <div
             className={styles.winBar}
-            {...(effectiveStyle === 'inherit' ? { 'eos-part': 'titlebar' } : {})}
+            {...(effectiveStyle === 'inherit' && !block.accentColor ? { 'eos-part': 'titlebar' } : {})}
           >
             <span className={styles.winBarDot} aria-hidden="true" />
             <span className={styles.winBarTitle}>{label}</span>

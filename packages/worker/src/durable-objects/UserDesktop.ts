@@ -14,6 +14,7 @@ import type {
   UserProfile,
   MobileLayoutConfig,
   MobileLayoutBlock,
+  MobileBlockPreset,
   MobileBlockShape,
   MobileBlockStyle,
   MobileBlockKind,
@@ -1684,6 +1685,19 @@ export class UserDesktop {
       ]);
       const validKinds = new Set<MobileBlockKind>(['item', 'profile', 'music-deck', 'status']);
       const validGaps = new Set(['tight', 'normal', 'airy']);
+      const sanitizeMobileColor = (val: unknown): string | undefined => {
+        if (typeof val !== 'string') return undefined;
+        const trimmed = val.trim();
+        if (trimmed.length === 0 || trimmed.length > 48) return undefined;
+        if (
+          trimmed === 'transparent' ||
+          /^#[0-9a-fA-F]{3,8}$/.test(trimmed) ||
+          /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$/.test(trimmed)
+        ) {
+          return trimmed;
+        }
+        return undefined;
+      };
 
       const rawBlocks = Array.isArray(cfg.blocks) ? cfg.blocks : [];
       const blocks: MobileLayoutBlock[] = [];
@@ -1727,8 +1741,50 @@ export class UserDesktop {
         if (typeof br.frameStyle === 'string' && validStyles.has(br.frameStyle as MobileBlockStyle)) {
           block.frameStyle = br.frameStyle as MobileBlockStyle;
         }
+        const bgColor = sanitizeMobileColor(br.bgColor);
+        if (bgColor) block.bgColor = bgColor;
+        const textColor = sanitizeMobileColor(br.textColor);
+        if (textColor) block.textColor = textColor;
+        const borderColor = sanitizeMobileColor(br.borderColor);
+        if (borderColor) block.borderColor = borderColor;
+        const accentColor = sanitizeMobileColor(br.accentColor);
+        if (accentColor) block.accentColor = accentColor;
         blocks.push(block);
       }
+
+      const rawPresets = Array.isArray(cfg.presets) ? cfg.presets : [];
+      const presets: MobileBlockPreset[] = [];
+      for (const p of rawPresets.slice(0, 16)) {
+        if (!p || typeof p !== 'object' || Array.isArray(p)) continue;
+        const pr = p as Record<string, unknown>;
+        if (typeof pr.id !== 'string' || pr.id.length === 0 || pr.id.length > 80) continue;
+        const name = typeof pr.name === 'string' ? sanitizePlainText(pr.name, 40) : '';
+        if (!name) continue;
+        const preset: MobileBlockPreset = { id: pr.id, name };
+        if (typeof pr.shape === 'string' && validShapes.has(pr.shape as MobileBlockShape)) {
+          preset.shape = pr.shape as MobileBlockShape;
+        }
+        if (typeof pr.frameStyle === 'string' && validStyles.has(pr.frameStyle as MobileBlockStyle)) {
+          preset.frameStyle = pr.frameStyle as MobileBlockStyle;
+        }
+        if (typeof pr.tilt === 'number' && Number.isFinite(pr.tilt)) {
+          preset.tilt = Math.max(-6, Math.min(6, Math.round(pr.tilt * 10) / 10));
+        }
+        const pBg = sanitizeMobileColor(pr.bgColor);
+        if (pBg) preset.bgColor = pBg;
+        const pText = sanitizeMobileColor(pr.textColor);
+        if (pText) preset.textColor = pText;
+        const pBorder = sanitizeMobileColor(pr.borderColor);
+        if (pBorder) preset.borderColor = pBorder;
+        const pAccent = sanitizeMobileColor(pr.accentColor);
+        if (pAccent) preset.accentColor = pAccent;
+        presets.push(preset);
+      }
+      const presetIds = new Set(presets.map((p) => p.id));
+      const defaultPresetId =
+        typeof cfg.defaultPresetId === 'string' && presetIds.has(cfg.defaultPresetId)
+          ? cfg.defaultPresetId
+          : undefined;
 
       const rawStickers = Array.isArray(cfg.stickers) ? cfg.stickers : [];
       const stickers: MobileStickerOverlay[] = [];
@@ -1762,6 +1818,8 @@ export class UserDesktop {
             : 'normal',
         blocks,
         ...(stickers.length > 0 ? { stickers } : {}),
+        ...(presets.length > 0 ? { presets } : {}),
+        ...(defaultPresetId ? { defaultPresetId } : {}),
       };
       filteredUpdates.mobileLayout = sanitizedLayout;
     }

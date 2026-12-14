@@ -17,6 +17,9 @@ interface MobileMusicModuleProps {
   frameStyle: MobileBlockStyle;
   compact?: boolean;
   disabled?: boolean;
+  bgColor?: string;
+  textColor?: string;
+  accentColor?: string;
 }
 
 function fmtTime(sec: number): string {
@@ -32,6 +35,9 @@ export function MobileMusicModule({
   frameStyle,
   compact = false,
   disabled = false,
+  bgColor,
+  textColor,
+  accentColor,
 }: MobileMusicModuleProps) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [index, setIndex] = useState(0);
@@ -87,10 +93,15 @@ export function MobileMusicModule({
   };
 
   const isRetro = frameStyle === 'retro' || frameStyle === 'inherit';
+  const deckStyle: React.CSSProperties = {
+    ...(bgColor ? { background: bgColor } : {}),
+    ...(textColor ? { color: textColor } : {}),
+  };
 
   return (
     <div
       className={`${styles.deck} ${styles[`style_${frameStyle}`]} ${compact ? styles.compact : ''}`}
+      style={deckStyle}
       data-theme-immune="true"
     >
       <audio
@@ -152,6 +163,7 @@ export function MobileMusicModule({
         onClick={(e) => e.stopPropagation()}
         disabled={disabled || !current || duration <= 0}
         className={styles.scrubber}
+        style={accentColor ? { accentColor } : undefined}
         aria-label="Seek track"
       />
 
@@ -169,6 +181,7 @@ export function MobileMusicModule({
         <button
           type="button"
           className={`${styles.ctrlBtn} ${styles.playBtn}`}
+          style={accentColor ? { background: accentColor, borderColor: accentColor, color: '#ffffff' } : undefined}
           disabled={disabled || !current}
           onClick={togglePlay}
           aria-label={isPlaying ? 'Pause' : 'Play'}

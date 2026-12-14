@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import type { DesktopItem, MobileLayoutBlock, UserProfile } from '../../types';
 import {
+  applyPresetToBlock,
   buildAutoMobileLayout,
+  createPresetFromBlock,
   insertBlockAt,
   placeBlockAt,
   pointerToGridCell,
@@ -117,5 +119,60 @@ describe('mobileLayout auto-translation and resolution', () => {
     const cell = pointerToGridCell(380, 180, { left: 0, top: 0, width: 360 }, 8, 3, 2, 10);
     expect(cell.col).toBe(2);
     expect(cell.row).toBeGreaterThanOrEqual(1);
+  });
+
+  test('presets capture block colors/shape/tilt and apply cleanly to new blocks', () => {
+    const source: MobileLayoutBlock = {
+      id: 'src',
+      kind: 'status',
+      col: 1,
+      row: 1,
+      colSpan: 2,
+      rowSpan: 2,
+      shape: 'polaroid',
+      frameStyle: 'scrapbook',
+      tilt: -3,
+      bgColor: '#ffe4f1',
+      textColor: '#4a1530',
+      borderColor: '#f472b6',
+      accentColor: '#ec4899',
+    };
+    const preset = createPresetFromBlock('Pink Polaroid', source, 'p1');
+    expect(preset).toMatchObject({
+      id: 'p1',
+      name: 'Pink Polaroid',
+      shape: 'polaroid',
+      frameStyle: 'scrapbook',
+      tilt: -3,
+      bgColor: '#ffe4f1',
+      textColor: '#4a1530',
+      borderColor: '#f472b6',
+      accentColor: '#ec4899',
+    });
+
+    const target: MobileLayoutBlock = {
+      id: 'tgt',
+      kind: 'item',
+      itemId: 'img-1',
+      col: 3,
+      row: 1,
+      colSpan: 2,
+      rowSpan: 2,
+      shape: 'rect',
+    };
+    const styled = applyPresetToBlock(target, preset);
+    expect(styled).toMatchObject({
+      id: 'tgt',
+      itemId: 'img-1',
+      col: 3,
+      row: 1,
+      shape: 'polaroid',
+      frameStyle: 'scrapbook',
+      tilt: -3,
+      bgColor: '#ffe4f1',
+      textColor: '#4a1530',
+      borderColor: '#f472b6',
+      accentColor: '#ec4899',
+    });
   });
 });

@@ -8,6 +8,7 @@
 
 import type {
   DesktopItem,
+  MobileBlockPreset,
   MobileBlockShape,
   MobileBlockStyle,
   MobileLayoutBlock,
@@ -578,6 +579,62 @@ export function pointerToGridCell(
   return { col: clamped.col, row: clamped.row };
 }
 
+/** Create a reusable style preset from any block's current visual settings. */
+export function createPresetFromBlock(
+  name: string,
+  block: MobileLayoutBlock,
+  id = `preset-${Date.now()}`
+): MobileBlockPreset {
+  const cleanName = name.trim().slice(0, 40) || 'Custom Preset';
+  return {
+    id,
+    name: cleanName,
+    shape: block.shape,
+    frameStyle: block.frameStyle || 'inherit',
+    ...(block.tilt ? { tilt: block.tilt } : {}),
+    ...(block.bgColor ? { bgColor: block.bgColor } : {}),
+    ...(block.textColor ? { textColor: block.textColor } : {}),
+    ...(block.borderColor ? { borderColor: block.borderColor } : {}),
+    ...(block.accentColor ? { accentColor: block.accentColor } : {}),
+  };
+}
+
+/** Apply a saved preset's shape, frameStyle, tilt, and colors onto a block (preserving its content/position/size). */
+export function applyPresetToBlock<T extends MobileLayoutBlock>(
+  block: T,
+  preset: MobileBlockPreset
+): T {
+  const next: T = { ...block };
+  if (preset.shape) next.shape = preset.shape;
+  next.frameStyle = preset.frameStyle ?? 'inherit';
+  if (typeof preset.tilt === 'number') {
+    next.tilt = preset.tilt;
+  } else {
+    delete next.tilt;
+  }
+  if (preset.bgColor) {
+    next.bgColor = preset.bgColor;
+  } else {
+    delete next.bgColor;
+  }
+  if (preset.textColor) {
+    next.textColor = preset.textColor;
+  } else {
+    delete next.textColor;
+  }
+  if (preset.borderColor) {
+    next.borderColor = preset.borderColor;
+  } else {
+    delete next.borderColor;
+  }
+  if (preset.accentColor) {
+    next.accentColor = preset.accentColor;
+  } else {
+    delete next.accentColor;
+  }
+  return next;
+}
+
 /**
  * Resolve the active MobileLayoutConfig for rendering:
  * - Uses saved `profile.mobileLayout` when `customized === true`, filtering out any
@@ -591,7 +648,12 @@ export function resolveMobileLayout(
 ): MobileLayoutConfig {
   const saved = profile?.mobileLayout;
   if (!saved || !saved.customized) {
-    return buildAutoMobileLayout(items, profile, isVisitorMode);
+    const auto = buildAutoMobileLayout(items, profile, isVisitorMode);
+    return {
+      ...auto,
+      ...(saved?.presets?.length ? { presets: saved.presets } : {}),
+      ...(saved?.defaultPresetId ? { defaultPresetId: saved.defaultPresetId } : {}),
+    };
   }
 
   const itemById = new Map<string, DesktopItem>();
@@ -612,5 +674,7 @@ export function resolveMobileLayout(
     gap: saved.gap || 'normal',
     blocks: assignBlockCoordinates(filtered),
     stickers: saved.stickers ?? [],
+    ...(saved.presets?.length ? { presets: saved.presets } : {}),
+    ...(saved.defaultPresetId ? { defaultPresetId: saved.defaultPresetId } : {}),
   };
 }

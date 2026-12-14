@@ -44,6 +44,7 @@ export type {
   MobileBlockStyle,
   MobileBlockKind,
   MobileLayoutBlock,
+  MobileBlockPreset,
   MobileStickerOverlay,
   MobileLayoutConfig,
   SoundType,

@@ -28,6 +28,7 @@ export function MobileLayoutStudio() {
   const boardActionsRef = useRef<{
     placePayload: (payload: MobilePaletteDragPayload, cell?: { col: number; row: number }) => Promise<void>;
     uploadFiles: (files: FileList, cell?: { col: number; row: number }) => Promise<void>;
+    setDefaultPreset: (presetId: string | undefined) => void;
   } | null>(null);
 
   const registerActions = useCallback(
@@ -35,6 +36,7 @@ export function MobileLayoutStudio() {
       actions: {
         placePayload: (payload: MobilePaletteDragPayload, cell?: { col: number; row: number }) => Promise<void>;
         uploadFiles: (files: FileList, cell?: { col: number; row: number }) => Promise<void>;
+        setDefaultPreset: (presetId: string | undefined) => void;
       } | null
     ) => {
       boardActionsRef.current = actions;
@@ -49,14 +51,18 @@ export function MobileLayoutStudio() {
   const username = profile?.username || '';
   const publicItems = useMemo(() => items.filter((i) => !i.isTrashed && i.isPublic), [items]);
 
+  const resolvedLayout = useMemo(
+    () => resolveMobileLayout(profile, items, false),
+    [profile, items]
+  );
+
   const pinnedItemIds = useMemo(() => {
-    const resolved = resolveMobileLayout(profile, items, false);
     const set = new Set<string>();
-    for (const b of resolved.blocks) {
+    for (const b of resolvedLayout.blocks) {
       if (b.kind === 'item' && b.itemId) set.add(b.itemId);
     }
     return set;
-  }, [profile, items]);
+  }, [resolvedLayout]);
 
   const handleCopyLink = () => {
     if (!username) return;
@@ -110,6 +116,9 @@ export function MobileLayoutStudio() {
             mode="sidebar"
             items={items}
             pinnedItemIds={pinnedItemIds}
+            presets={resolvedLayout.presets}
+            defaultPresetId={resolvedLayout.defaultPresetId}
+            onSelectDefaultPreset={(id) => boardActionsRef.current?.setDefaultPreset(id)}
             onQuickAddPayload={(payload) => {
               void boardActionsRef.current?.placePayload(payload);
             }}
