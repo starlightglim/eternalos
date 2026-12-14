@@ -16,6 +16,7 @@ interface MobileMusicModuleProps {
   title?: string;
   frameStyle: MobileBlockStyle;
   compact?: boolean;
+  singleRow?: boolean;
   disabled?: boolean;
   bgColor?: string;
   textColor?: string;
@@ -34,6 +35,7 @@ export function MobileMusicModule({
   title,
   frameStyle,
   compact = false,
+  singleRow = false,
   disabled = false,
   bgColor,
   textColor,
@@ -100,7 +102,7 @@ export function MobileMusicModule({
 
   return (
     <div
-      className={`${styles.deck} ${styles[`style_${frameStyle}`]} ${compact ? styles.compact : ''}`}
+      className={`${styles.deck} ${styles[`style_${frameStyle}`]} ${compact ? styles.compact : ''} ${singleRow ? styles.singleRow : ''}`}
       style={deckStyle}
       data-theme-immune="true"
     >
@@ -118,86 +120,144 @@ export function MobileMusicModule({
         }}
       />
 
-      {/* Top Display / LCD Screen */}
-      <div className={styles.screen}>
-        <div className={styles.screenHeader}>
-          <span className={styles.badge}>
-            {isPlaying ? '▶ PLAY' : isRetro ? '■ READY' : '♪ AUDIO'}
-          </span>
-          <span className={styles.time}>
-            {fmtTime(currentTime)} / {fmtTime(duration)}
-          </span>
-        </div>
-
-        <div className={styles.trackRow}>
-          <div className={`${styles.eq} ${isPlaying ? styles.eqActive : ''}`} aria-hidden="true">
-            <span />
-            <span />
-            <span />
-            <span />
-          </div>
-          <div className={styles.trackMeta}>
-            <div className={styles.trackTitle}>
-              {current ? current.title : title || 'No tracks yet'}
-            </div>
-            {!compact && (
-              <div className={styles.trackSub}>
-                {current?.artist
-                  ? current.artist
-                  : tracks.length > 0
-                    ? `Track ${safeIdx + 1} of ${tracks.length}`
-                    : 'Upload MP3 / audio to play'}
+      {singleRow ? (
+        <div className={styles.singleRowInner}>
+          <div className={`${styles.screen} ${styles.singleRowScreen}`}>
+            <div className={styles.trackRow}>
+              <div className={`${styles.eq} ${isPlaying ? styles.eqActive : ''}`} aria-hidden="true">
+                <span />
+                <span />
+                <span />
               </div>
+              <div className={styles.trackMeta}>
+                <div className={styles.trackTitle}>
+                  {current ? current.title : title || 'No tracks yet'}
+                </div>
+                <div className={styles.singleRowMeta}>
+                  {fmtTime(currentTime)} / {fmtTime(duration)}
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className={styles.singleRowCtrls}>
+            {tracks.length > 1 && (
+              <button
+                type="button"
+                className={styles.ctrlBtn}
+                disabled={disabled}
+                onClick={(e) => stepTrack(-1, e)}
+                aria-label="Previous track"
+              >
+                ⏮
+              </button>
+            )}
+            <button
+              type="button"
+              className={`${styles.ctrlBtn} ${styles.playBtn}`}
+              style={accentColor ? { background: accentColor, borderColor: accentColor, color: '#ffffff' } : undefined}
+              disabled={disabled || !current}
+              onClick={togglePlay}
+              aria-label={isPlaying ? 'Pause' : 'Play'}
+            >
+              {isPlaying ? '❚❚' : '▶'}
+            </button>
+            {tracks.length > 1 && (
+              <button
+                type="button"
+                className={styles.ctrlBtn}
+                disabled={disabled}
+                onClick={(e) => stepTrack(1, e)}
+                aria-label="Next track"
+              >
+                ⏭
+              </button>
             )}
           </div>
         </div>
-      </div>
+      ) : (
+        <>
+          {/* Top Display / LCD Screen */}
+          <div className={styles.screen}>
+            <div className={styles.screenHeader}>
+              <span className={styles.badge}>
+                {isPlaying ? '▶ PLAY' : isRetro ? '■ READY' : '♪ AUDIO'}
+              </span>
+              <span className={styles.time}>
+                {fmtTime(currentTime)} / {fmtTime(duration)}
+              </span>
+            </div>
 
-      {/* Scrubber */}
-      <input
-        type="range"
-        min={0}
-        max={duration || 100}
-        value={Math.min(currentTime, duration || 100)}
-        onChange={handleSeek}
-        onClick={(e) => e.stopPropagation()}
-        disabled={disabled || !current || duration <= 0}
-        className={styles.scrubber}
-        style={accentColor ? { accentColor } : undefined}
-        aria-label="Seek track"
-      />
+            <div className={styles.trackRow}>
+              <div className={`${styles.eq} ${isPlaying ? styles.eqActive : ''}`} aria-hidden="true">
+                <span />
+                <span />
+                <span />
+                <span />
+              </div>
+              <div className={styles.trackMeta}>
+                <div className={styles.trackTitle}>
+                  {current ? current.title : title || 'No tracks yet'}
+                </div>
+                {!compact && (
+                  <div className={styles.trackSub}>
+                    {current?.artist
+                      ? current.artist
+                      : tracks.length > 0
+                        ? `Track ${safeIdx + 1} of ${tracks.length}`
+                        : 'Upload MP3 / audio to play'}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
 
-      {/* Transport Controls */}
-      <div className={styles.controls}>
-        <button
-          type="button"
-          className={styles.ctrlBtn}
-          disabled={disabled || tracks.length <= 1}
-          onClick={(e) => stepTrack(-1, e)}
-          aria-label="Previous track"
-        >
-          ⏮
-        </button>
-        <button
-          type="button"
-          className={`${styles.ctrlBtn} ${styles.playBtn}`}
-          style={accentColor ? { background: accentColor, borderColor: accentColor, color: '#ffffff' } : undefined}
-          disabled={disabled || !current}
-          onClick={togglePlay}
-          aria-label={isPlaying ? 'Pause' : 'Play'}
-        >
-          {isPlaying ? '❚❚' : '▶'}
-        </button>
-        <button
-          type="button"
-          className={styles.ctrlBtn}
-          disabled={disabled || tracks.length <= 1}
-          onClick={(e) => stepTrack(1, e)}
-          aria-label="Next track"
-        >
-          ⏭
-        </button>
-      </div>
+          {/* Scrubber */}
+          <input
+            type="range"
+            min={0}
+            max={duration || 100}
+            value={Math.min(currentTime, duration || 100)}
+            onChange={handleSeek}
+            onClick={(e) => e.stopPropagation()}
+            disabled={disabled || !current || duration <= 0}
+            className={styles.scrubber}
+            style={accentColor ? { accentColor } : undefined}
+            aria-label="Seek track"
+          />
+
+          {/* Transport Controls */}
+          <div className={styles.controls}>
+            <button
+              type="button"
+              className={styles.ctrlBtn}
+              disabled={disabled || tracks.length <= 1}
+              onClick={(e) => stepTrack(-1, e)}
+              aria-label="Previous track"
+            >
+              ⏮
+            </button>
+            <button
+              type="button"
+              className={`${styles.ctrlBtn} ${styles.playBtn}`}
+              style={accentColor ? { background: accentColor, borderColor: accentColor, color: '#ffffff' } : undefined}
+              disabled={disabled || !current}
+              onClick={togglePlay}
+              aria-label={isPlaying ? 'Pause' : 'Play'}
+            >
+              {isPlaying ? '❚❚' : '▶'}
+            </button>
+            <button
+              type="button"
+              className={styles.ctrlBtn}
+              disabled={disabled || tracks.length <= 1}
+              onClick={(e) => stepTrack(1, e)}
+              aria-label="Next track"
+            >
+              ⏭
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

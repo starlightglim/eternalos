@@ -537,6 +537,95 @@
   color: #ffffff;
 }
 
+.pillIconBtn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.pillIconBtn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+/* Inline 1-row quick action bar when a block is selected in Edit Mode */
+.quickActionBar {
+  position: fixed;
+  left: 50%;
+  bottom: max(62px, calc(54px + env(safe-area-inset-bottom)));
+  transform: translateX(-50%);
+  z-index: 62;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+  max-width: calc(100% - 24px);
+}
+
+.quickActionBtn {
+  height: 28px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.quickActionBtnPrimary {
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.quickActionBtnDanger {
+  background: rgba(239, 68, 68, 0.24);
+  color: #fecaca;
+}
+
+.quickActionClose {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 15px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.menuItemWithIcon {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
 /* Toast */
 .toast {
   position: fixed;

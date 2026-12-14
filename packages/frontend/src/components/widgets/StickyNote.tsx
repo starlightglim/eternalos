@@ -126,7 +126,9 @@ export function StickyNote({ itemId, config, isOwner, onConfigUpdate }: StickyNo
         />
       ) : (
         <div className={styles.textDisplay}>
-          {currentConfig.text || (
+          {currentConfig.text && currentConfig.text.trim() !== 'Tap to write…' ? (
+            currentConfig.text
+          ) : (
             <span className={styles.placeholder}>No note content</span>
           )}
         </div>

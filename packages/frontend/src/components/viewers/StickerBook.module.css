@@ -767,10 +767,14 @@
     border-radius: 0 0 3px 0;
   }
 
-  .leftPage .pageScroll,
-  .rightPage .pageScroll {
+  .leftPage .pageScroll {
     overflow-y: visible;
     padding: 12px 11px 8px;
+  }
+
+  .rightPage .pageScroll {
+    overflow-y: visible;
+    padding: 12px 11px 44px;
   }
 }
 

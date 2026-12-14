@@ -30,6 +30,18 @@ export type MobilePaletteDragPayload =
       label: string;
     }
   | {
+      kind: 'heading';
+      colSpan: 4;
+      rowSpan: 1;
+      label: string;
+    }
+  | {
+      kind: 'embed';
+      colSpan: 4;
+      rowSpan: 2;
+      label: string;
+    }
+  | {
       kind: 'new-folder';
       colSpan: 2;
       rowSpan: 2;

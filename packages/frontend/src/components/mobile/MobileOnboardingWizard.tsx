@@ -62,7 +62,7 @@ export function MobileOnboardingWizard({ username, onComplete }: MobileOnboardin
           widgetType: 'sticky-note',
           widgetConfig: {
             color: '#fff49c',
-            text: `welcome to /@${username} ✦\ntap Edit to swap photos, add music & stickers!`,
+            text: `welcome to /@${username}!\ntap the pencil button below to drag photos, music & stickers anywhere.`,
           },
           createdAt: now + 1,
           updatedAt: now + 1,
@@ -92,55 +92,64 @@ export function MobileOnboardingWizard({ username, onComplete }: MobileOnboardin
         const pickId = (created: DesktopItem | null, fallback: string) => created?.id || fallback;
 
         if (templateId === 'collage') {
-          // Matches the user's wireframe sketch!
+          // Matches the exact wireframe sketch with explicit (col, row) coordinates!
           if (note) {
-            blocks.push({ id: 'b-note', kind: 'item', itemId: pickId(note, note.id), colSpan: 2, rowSpan: 2, shape: 'rect' });
+            blocks.push({ id: 'b-note', kind: 'item', itemId: pickId(note, note.id), col: 1, row: 1, colSpan: 2, rowSpan: 2, shape: 'rect' });
           }
           if (folder) {
-            blocks.push({ id: 'b-folder', kind: 'item', itemId: pickId(folder, folder.id), colSpan: 2, rowSpan: 2, shape: 'circle' });
+            blocks.push({ id: 'b-folder', kind: 'item', itemId: pickId(folder, folder.id), col: 3, row: 1, colSpan: 2, rowSpan: 2, shape: 'circle' });
           }
           blocks.push({
             id: 'b-status',
             kind: 'status',
+            col: 1,
+            row: 3,
             colSpan: 1,
             rowSpan: 2,
             shape: 'rect',
-            caption: `@${username}\nonline ✦`,
+            caption: `@${username}\nonline`,
           });
           blocks.push({
             id: 'b-music',
             kind: 'music-deck',
+            col: 2,
+            row: 3,
             colSpan: 3,
             rowSpan: 2,
             shape: 'window',
           });
           if (guestbook) {
-            blocks.push({ id: 'b-gb', kind: 'item', itemId: pickId(guestbook, guestbook.id), colSpan: 2, rowSpan: 2, shape: 'rect' });
+            blocks.push({ id: 'b-gb', kind: 'item', itemId: pickId(guestbook, guestbook.id), col: 1, row: 5, colSpan: 2, rowSpan: 2, shape: 'rect' });
           }
           blocks.push({
             id: 'b-oval',
-            kind: 'status',
+            kind: 'heading',
+            col: 3,
+            row: 5,
             colSpan: 2,
             rowSpan: 2,
             shape: 'oval',
-            caption: 'tap Edit to drop your fave photo here!',
+            caption: 'my corner',
+            fontFamily: 'retro',
+            fontSize: 16,
+            textAlign: 'center',
           });
           stickers.push(
-            { id: 'st-1', src: 'builtin:sparkle', x: 88, y: 12, size: 52, rotation: 12 },
-            { id: 'st-2', src: 'builtin:kitty', x: 14, y: 84, size: 56, rotation: -8 }
+            { id: 'st-1', src: 'builtin:sparkle', x: 88, y: 12, anchorRow: 0.7, size: 52, rotation: 12 },
+            { id: 'st-2', src: 'builtin:kitty', x: 14, y: 84, anchorRow: 5.7, size: 56, rotation: -8 }
           );
         } else if (templateId === 'music-zine') {
-          blocks.push({ id: 'b-music', kind: 'music-deck', colSpan: 4, rowSpan: 2, shape: 'window' });
-          if (folder) blocks.push({ id: 'b-folder', kind: 'item', itemId: pickId(folder, folder.id), colSpan: 2, rowSpan: 2, shape: 'circle' });
-          if (note) blocks.push({ id: 'b-note', kind: 'item', itemId: pickId(note, note.id), colSpan: 2, rowSpan: 2, shape: 'window' });
-          if (guestbook) blocks.push({ id: 'b-gb', kind: 'item', itemId: pickId(guestbook, guestbook.id), colSpan: 4, rowSpan: 2, shape: 'window' });
-          stickers.push({ id: 'st-1', src: 'builtin:cassette', x: 86, y: 26, size: 58, rotation: -10 });
+          blocks.push({ id: 'b-music', kind: 'music-deck', col: 1, row: 1, colSpan: 4, rowSpan: 2, shape: 'window' });
+          if (folder) blocks.push({ id: 'b-folder', kind: 'item', itemId: pickId(folder, folder.id), col: 1, row: 3, colSpan: 2, rowSpan: 2, shape: 'circle' });
+          if (note) blocks.push({ id: 'b-note', kind: 'item', itemId: pickId(note, note.id), col: 3, row: 3, colSpan: 2, rowSpan: 2, shape: 'window' });
+          if (guestbook) blocks.push({ id: 'b-gb', kind: 'item', itemId: pickId(guestbook, guestbook.id), col: 1, row: 5, colSpan: 4, rowSpan: 2, shape: 'window' });
+          stickers.push({ id: 'st-1', src: 'builtin:cassette', x: 86, y: 26, anchorRow: 1.8, size: 58, rotation: -10 });
         } else {
           // Scrapbook gallery
-          if (note) blocks.push({ id: 'b-note', kind: 'item', itemId: pickId(note, note.id), colSpan: 2, rowSpan: 2, shape: 'polaroid', tilt: -2 });
-          if (folder) blocks.push({ id: 'b-folder', kind: 'item', itemId: pickId(folder, folder.id), colSpan: 2, rowSpan: 2, shape: 'circle' });
-          if (guestbook) blocks.push({ id: 'b-gb', kind: 'item', itemId: pickId(guestbook, guestbook.id), colSpan: 4, rowSpan: 2, shape: 'rounded' });
-          stickers.push({ id: 'st-1', src: 'builtin:bow', x: 84, y: 14, size: 54, rotation: 10 });
+          if (note) blocks.push({ id: 'b-note', kind: 'item', itemId: pickId(note, note.id), col: 1, row: 1, colSpan: 2, rowSpan: 2, shape: 'polaroid', tilt: -2 });
+          if (folder) blocks.push({ id: 'b-folder', kind: 'item', itemId: pickId(folder, folder.id), col: 3, row: 1, colSpan: 2, rowSpan: 2, shape: 'circle' });
+          if (guestbook) blocks.push({ id: 'b-gb', kind: 'item', itemId: pickId(guestbook, guestbook.id), col: 1, row: 3, colSpan: 4, rowSpan: 2, shape: 'rounded' });
+          stickers.push({ id: 'st-1', src: 'builtin:bow', x: 84, y: 14, anchorRow: 0.7, size: 54, rotation: 10 });
         }
       }
 

@@ -5395,4 +5395,114 @@ describe('worker integration', () => {
     );
     assert.equal(restored.restoredFrom, app.revision);
   });
+
+  it('persists expressive mobileLayout, strips untrusted embeds/covers, syncs to visitors, and serves /api/discover/random', async () => {
+    const ownerA = await signupUser();
+    const ownerB = await signupUser();
+
+    // Give ownerA a public item and an expressive mobile board
+    await expectOk('/api/desktop/items', {
+      method: 'POST',
+      headers: authHeaders(ownerA.token, JSON_HEADERS),
+      body: JSON.stringify({
+        id: 'pub-folder-1',
+        type: 'folder',
+        name: 'Photos',
+        parentId: null,
+        position: { x: 0, y: 0 },
+        isPublic: true,
+      }),
+    });
+
+    await patchProfile(ownerA.token, {
+      desktopColor: '#ffe4f1',
+      mobileLayout: {
+        customized: true,
+        themeStyle: 'scrapbook',
+        gap: 'normal',
+        blocks: [
+          {
+            id: 'h-1',
+            kind: 'heading',
+            col: 1,
+            row: 1,
+            colSpan: 4,
+            rowSpan: 1,
+            shape: 'frameless',
+            caption: 'WELCOME HOME',
+            fontFamily: 'retro',
+            fontSize: 24,
+            textAlign: 'center',
+            shadowStyle: 'glow',
+          },
+          {
+            id: 'e-ok',
+            kind: 'embed',
+            col: 1,
+            row: 2,
+            colSpan: 4,
+            rowSpan: 2,
+            shape: 'rounded',
+            embedUrl: 'https://open.spotify.com/embed/track/4cOdK2wGLETKBW3PvgPWqT?utm_source=generator',
+          },
+          {
+            id: 'e-bad',
+            kind: 'embed',
+            col: 1,
+            row: 4,
+            colSpan: 4,
+            rowSpan: 2,
+            shape: 'rounded',
+            embedUrl: 'https://evil.example.com/phish',
+            coverImageUrl: 'https://evil.example.com/pixel.png',
+          },
+          {
+            id: 'f-1',
+            kind: 'item',
+            itemId: 'pub-folder-1',
+            col: 1,
+            row: 6,
+            colSpan: 2,
+            rowSpan: 2,
+            shape: 'circle',
+            coverImageUrl: 'builtin:sparkle',
+            imageFilter: 'crt',
+            objectFit: 'contain',
+            autoPlay: true,
+          },
+        ],
+        stickers: [
+          {
+            id: 'st-1',
+            src: 'builtin:sparkle',
+            x: 80,
+            y: 25,
+            anchorRow: 1.75,
+            size: 64,
+            rotation: -8,
+          },
+        ],
+      },
+    });
+
+    // Visitor endpoint reflects the full expressive mobileLayout & sanitized fields
+    const visitor = await expectOk(`/api/visit/${encodeURIComponent(ownerA.username)}`);
+    assert.equal(visitor.desktopColor, '#ffe4f1');
+    assert.equal(visitor.mobileLayout.customized, true);
+    assert.equal(visitor.mobileLayout.blocks.length, 4);
+    assert.equal(visitor.mobileLayout.blocks[0].kind, 'heading');
+    assert.equal(visitor.mobileLayout.blocks[0].fontFamily, 'retro');
+    assert.equal(visitor.mobileLayout.blocks[0].shadowStyle, 'glow');
+    assert.match(visitor.mobileLayout.blocks[1].embedUrl, /^https:\/\/open\.spotify\.com\/embed\//);
+    assert.equal(visitor.mobileLayout.blocks[2].embedUrl, undefined, 'untrusted embed host must be stripped');
+    assert.equal(visitor.mobileLayout.blocks[2].coverImageUrl, undefined, 'external cover URL must be stripped');
+    assert.equal(visitor.mobileLayout.blocks[3].coverImageUrl, 'builtin:sparkle');
+    assert.equal(visitor.mobileLayout.blocks[3].imageFilter, 'crt');
+    assert.equal(visitor.mobileLayout.blocks[3].autoPlay, true);
+    assert.equal(visitor.mobileLayout.stickers[0].anchorRow, 1.75);
+
+    // Random Room discovery excludes ownerB and returns an active public room (such as ownerA)
+    const rand = await expectOk(`/api/discover/random?exclude=${encodeURIComponent(ownerB.username)}`);
+    assert.ok(rand.username && rand.username !== ownerB.username, `expected another public room, got ${JSON.stringify(rand)}`);
+  });
 });

@@ -6,18 +6,19 @@
  * scrapbook tilt, live inline media/music/tree/note/folder previews, and Edit Mode.
  */
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   DesktopItem,
   GuestbookConfig,
   HolidayTreeConfig,
   LinkBoardConfig,
   MobileBlockStyle,
+  MobileFontPreset,
   MobileLayoutBlock,
   MusicPlayerConfig,
   StickyNoteConfig,
 } from '../../types';
-import { getFileUrl } from '../../services/api';
+import { getAuthToken, getCachedFileToken, getFileUrl } from '../../services/api';
 import {
   FolderIcon,
   ImageFileIcon,
@@ -28,9 +29,22 @@ import {
   WidgetIcon,
 } from '../icons/PixelIcons';
 import { HolidayTreeCanvas } from '../widgets/HolidayTreeCanvas';
+import { IconEmbed } from './MobileIcons';
 import { MobileMusicModule } from './MobileMusicModule';
-import type { PlayableMobileTrack } from './mobileLayout';
+import {
+  parseMobileEmbedUrl,
+  resolveMobileStickerSrc,
+  type PlayableMobileTrack,
+} from './mobileLayout';
 import styles from './MobileBoardBlock.module.css';
+
+const FONT_STACKS: Record<MobileFontPreset, string> = {
+  system: "-apple-system, BlinkMacSystemFont, 'Inter', sans-serif",
+  retro: "var(--font-chicago, 'ChiKareGo2', monospace)",
+  mono: "var(--font-monaco, 'Monaco', 'Courier New', monospace)",
+  serif: "Georgia, 'Times New Roman', serif",
+  rounded: "'SF Pro Rounded', ui-rounded, -apple-system, BlinkMacSystemFont, sans-serif",
+};
 
 interface MobileBoardBlockProps {
   block: MobileLayoutBlock;
@@ -44,6 +58,7 @@ interface MobileBoardBlockProps {
   dragOffset?: { x: number; y: number } | null;
   isVisitorMode: boolean;
   onActivate: () => void;
+  onDoubleActivate?: () => void;
   onDragPointerDown?: (e: React.PointerEvent) => void;
   onResizePointerDown?: (e: React.PointerEvent) => void;
 }
@@ -69,11 +84,31 @@ export function MobileBoardBlock({
   dragOffset = null,
   isVisitorMode,
   onActivate,
+  onDoubleActivate,
   onDragPointerDown,
   onResizePointerDown,
 }: MobileBoardBlockProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [videoPlaying, setVideoPlaying] = useState(false);
+
+  const awaitingFileToken =
+    !isVisitorMode && Boolean(getAuthToken()) && !getCachedFileToken();
+  const videoSrc =
+    item?.type === 'video' && item.r2Key && !awaitingFileToken
+      ? `${getFileUrl(item.r2Key)}#t=0.1`
+      : null;
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el || !videoSrc) return;
+    if (block.autoPlay && !editMode) {
+      el.play()
+        .then(() => setVideoPlaying(true))
+        .catch(() => setVideoPlaying(false));
+    } else if (editMode && !el.paused) {
+      el.pause();
+    }
+  }, [block.autoPlay, editMode, videoSrc]);
 
   const toggleInlineVideo = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -135,10 +170,26 @@ export function MobileBoardBlock({
     item?.type === 'audio' ||
     (item?.type === 'widget' && item.widgetType === 'music-player');
 
-  const label = block.caption || item?.name || (block.kind === 'music-deck' ? 'Music' : 'Note');
-  const showWindowBar = block.shape === 'window' && !isMusicBlock;
-  const showPolaroidFoot = block.shape === 'polaroid' && block.kind !== 'status';
+  const label =
+    block.caption ||
+    item?.name ||
+    (block.kind === 'music-deck'
+      ? 'Music'
+      : block.kind === 'heading'
+        ? 'Heading'
+        : block.kind === 'embed'
+          ? 'Embed'
+          : 'Note');
+  const showWindowBar = block.shape === 'window' && !isMusicBlock && block.kind !== 'heading';
+  const showPolaroidFoot =
+    block.shape === 'polaroid' && block.kind !== 'status' && block.kind !== 'heading';
   const isStatusPolaroid = block.shape === 'polaroid' && block.kind === 'status';
+  const filterClass =
+    block.imageFilter && block.imageFilter !== 'none'
+      ? styles[`filter_${block.imageFilter}`]
+      : '';
+  const mediaFitStyle: React.CSSProperties | undefined =
+    block.objectFit === 'contain' ? { objectFit: 'contain' } : undefined;
 
   const baseTransform = block.tilt ? `rotate(${block.tilt}deg)` : '';
   const dragTransform =
@@ -159,12 +210,72 @@ export function MobileBoardBlock({
   };
 
   const renderContent = () => {
+    // 0. Freeform Heading / Typography block
+    if (block.kind === 'heading') {
+      const align = block.textAlign || 'center';
+      const fontStyle: React.CSSProperties = {
+        ...(block.fontFamily ? { fontFamily: FONT_STACKS[block.fontFamily] } : {}),
+        ...(block.fontSize ? { fontSize: `${Math.max(10, Math.min(42, block.fontSize))}px` } : {}),
+        textAlign: align,
+      };
+      const justifyAlign =
+        align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
+      return (
+        <div className={styles.headingBody} style={{ alignItems: justifyAlign }}>
+          <div className={styles.headingText} style={fontStyle}>
+            {block.caption || (isVisitorMode ? '' : 'Tap to write a heading…')}
+          </div>
+        </div>
+      );
+    }
+
+    // 0b. Spotify / YouTube / SoundCloud Embed block
+    if (block.kind === 'embed') {
+      const parsed = block.embedUrl ? parseMobileEmbedUrl(block.embedUrl) : null;
+      if (parsed) {
+        return (
+          <div className={styles.embedWrap}>
+            <iframe
+              src={parsed.embedUrl}
+              title={block.caption || `${parsed.provider} embed`}
+              className={styles.embedFrame}
+              sandbox="allow-scripts allow-same-origin allow-popups allow-presentation"
+              allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+              loading="lazy"
+            />
+            {editMode && <div className={styles.embedEditShield} aria-hidden="true" />}
+          </div>
+        );
+      }
+      return (
+        <div className={styles.embedPlaceholder}>
+          <IconEmbed size={24} />
+          <span className={styles.embedPlaceholderTitle}>
+            {isVisitorMode ? 'Media Embed' : 'Spotify / YouTube'}
+          </span>
+          {!isVisitorMode && (
+            <span className={styles.embedPlaceholderHint}>Tap to paste a link</span>
+          )}
+        </div>
+      );
+    }
+
     // 1. Virtual status/mood card (great for slim 1x2 or 2x1 notes!)
     if (block.kind === 'status') {
+      const align = block.textAlign || 'center';
+      const statusTextStyle: React.CSSProperties = {
+        ...(block.fontFamily ? { fontFamily: FONT_STACKS[block.fontFamily] } : {}),
+        ...(block.fontSize ? { fontSize: `${Math.max(10, Math.min(42, block.fontSize))}px` } : {}),
+        textAlign: align,
+      };
+      const alignItems =
+        align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
       return (
-        <div className={styles.statusBody}>
+        <div className={styles.statusBody} style={{ alignItems }}>
           <span className={styles.statusPin} aria-hidden="true">✦</span>
-          <p className={styles.statusText}>{block.caption || 'Tap to write a mood, bio, or status…'}</p>
+          <p className={styles.statusText} style={statusTextStyle}>
+            {block.caption || (isVisitorMode ? '' : 'Tap to write a mood, bio, or status…')}
+          </p>
         </div>
       );
     }
@@ -177,6 +288,7 @@ export function MobileBoardBlock({
           title={block.caption || item?.name}
           frameStyle={effectiveStyle}
           compact={block.colSpan <= 2 || block.rowSpan === 1}
+          singleRow={block.rowSpan === 1}
           disabled={editMode}
           bgColor={block.bgColor}
           textColor={block.textColor}
@@ -197,11 +309,12 @@ export function MobileBoardBlock({
     // 3. Image block — full-bleed photo!
     if (item.type === 'image' && item.r2Key) {
       return (
-        <div className={styles.imageWrap}>
+        <div className={`${styles.imageWrap} ${filterClass}`}>
           <img
             src={getFileUrl(item.r2Key)}
             alt={label}
             className={styles.fullImage}
+            style={mediaFitStyle}
             loading="lazy"
             draggable={false}
           />
@@ -214,20 +327,24 @@ export function MobileBoardBlock({
 
     // 3b. Video block — full-bleed real video preview with inline play/pause toggle!
     if (item.type === 'video' && item.r2Key) {
-      const videoSrc = `${getFileUrl(item.r2Key)}#t=0.1`;
       return (
-        <div className={styles.videoWrap}>
-          <video
-            ref={videoRef}
-            src={videoSrc}
-            className={styles.fullVideo}
-            muted
-            playsInline
-            loop
-            preload="metadata"
-            onPlay={() => setVideoPlaying(true)}
-            onPause={() => setVideoPlaying(false)}
-          />
+        <div className={`${styles.videoWrap} ${filterClass}`}>
+          {videoSrc && (
+            <video
+              key={videoSrc}
+              ref={videoRef}
+              src={videoSrc}
+              className={styles.fullVideo}
+              style={mediaFitStyle}
+              muted
+              playsInline
+              loop
+              autoPlay={Boolean(block.autoPlay && !editMode)}
+              preload="metadata"
+              onPlay={() => setVideoPlaying(true)}
+              onPause={() => setVideoPlaying(false)}
+            />
+          )}
           {!editMode && (
             <div className={styles.videoPlayWrap} data-theme-immune="true">
               <button
@@ -257,10 +374,32 @@ export function MobileBoardBlock({
       );
     }
 
-    // 4. Folder block — stylized circle/oval/window album portal with preview collage!
+    // 4. Folder block — stylized circle/oval/window album portal with optional custom cover or preview collage!
     if (item.type === 'folder') {
       const count = folderInfo?.count ?? 0;
       const imgs = folderInfo?.previewImgs ?? [];
+      const resolvedCover = block.coverImageUrl
+        ? resolveMobileStickerSrc(block.coverImageUrl)
+        : '';
+      if (resolvedCover) {
+        const isBuiltinSticker = block.coverImageUrl?.startsWith('builtin:');
+        return (
+          <div className={`${styles.folderCoverWrap} ${filterClass}`}>
+            <img
+              src={resolvedCover}
+              alt={label}
+              className={isBuiltinSticker ? styles.folderCoverSticker : styles.fullImage}
+              style={!isBuiltinSticker ? mediaFitStyle : undefined}
+              loading="lazy"
+              draggable={false}
+            />
+            <div className={styles.folderCoverBadge}>
+              <span className={styles.folderCoverName}>{label}</span>
+              <span className={styles.folderCoverCount}>{count}</span>
+            </div>
+          </div>
+        );
+      }
       return (
         <div className={styles.folderBody}>
           {imgs.length > 0 ? (
@@ -294,6 +433,9 @@ export function MobileBoardBlock({
     if (item.type === 'widget') {
       if (item.widgetType === 'sticky-note') {
         const cfg = item.widgetConfig as StickyNoteConfig | undefined;
+        const rawText = cfg?.text?.trim() || '';
+        const isPlaceholderText = rawText === '' || rawText === 'Tap to write…';
+        const displayText = isVisitorMode && isPlaceholderText ? '' : cfg?.text || 'Sticky note…';
         return (
           <div
             className={styles.stickyBody}
@@ -302,7 +444,7 @@ export function MobileBoardBlock({
               ...(block.textColor ? { color: block.textColor } : {}),
             }}
           >
-            <p className={styles.stickyText}>{cfg?.text || 'Sticky note…'}</p>
+            {displayText && <p className={styles.stickyText}>{displayText}</p>}
           </div>
         );
       }
@@ -444,6 +586,7 @@ export function MobileBoardBlock({
         .join(' ')}
       onPointerDown={editMode ? onDragPointerDown : undefined}
       onClick={editMode ? undefined : onActivate}
+      onDoubleClick={editMode ? onDoubleActivate : undefined}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -459,6 +602,9 @@ export function MobileBoardBlock({
           styles[`shape_${block.shape}`],
           isStatusPolaroid ? styles.shape_polaroidStatus : '',
           styles[`style_${effectiveStyle}`],
+          block.shadowStyle && block.shadowStyle !== 'default'
+            ? styles[`shadow_${block.shadowStyle}`]
+            : '',
           hasCustomColor ? styles.customColored : '',
           block.bgColor ? styles.hasCustomBg : '',
           block.textColor ? styles.hasCustomText : '',

@@ -83,3 +83,17 @@ export async function fetchVisitorDesktop(username: string, signal?: AbortSignal
     windows: data.windows,
   };
 }
+
+/** Pick a random active public EternalOS room for the visitor room hopper. */
+export async function fetchRandomPublicRoom(
+  excludeUsername?: string
+): Promise<{ username: string; displayName: string } | null> {
+  const qs = excludeUsername ? `?exclude=${encodeURIComponent(excludeUsername)}` : '';
+  try {
+    return await publicGet<{ username: string; displayName: string }>(
+      `/api/discover/random${qs}`
+    );
+  } catch {
+    return null;
+  }
+}

@@ -26,7 +26,7 @@ import styles from './VisitorPage.module.css';
 const GRID_CELL_SIZE = 80;
 
 // Profile fields a live push replaces outright (absent = cleared by the owner)
-const LIVE_LOOK_KEYS: readonly string[] = [...APPEARANCE_PROFILE_KEYS, 'designTokens', 'variants', 'soundPack'];
+const LIVE_LOOK_KEYS: readonly string[] = [...APPEARANCE_PROFILE_KEYS, 'designTokens', 'variants', 'soundPack', 'mobileLayout'];
 
 type LoadingState = 'loading' | 'loaded' | 'not_found' | 'empty' | 'error';
 

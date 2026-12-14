@@ -123,16 +123,19 @@
 /* Add link form */
 .addLinkForm {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   margin-top: 6px;
 }
 
 .addLinkInput {
-  flex: 1;
+  flex: 1 1 100px;
+  min-width: 0;
   font-family: inherit;
   font-size: 11px;
   border: 1px solid var(--shadow);
   padding: 3px 6px;
+  box-sizing: border-box;
 }
 
 .addLinkInput:focus {

@@ -9,7 +9,12 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DesktopItem, MobileBlockPreset } from '../../types';
-import { getFileUrl, getStickerBookAssetUrl } from '../../services/api';
+import {
+  getAuthToken,
+  getCachedFileToken,
+  getFileUrl,
+  getStickerBookAssetUrl,
+} from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
 import { useStickerBookStore } from '../../stores/stickerBookStore';
 import { STARTER_STICKERS, getStickerArtworkUrl } from '../../utils/stickerCatalog';
@@ -24,14 +29,17 @@ import {
   WidgetIcon,
 } from '../icons/PixelIcons';
 import {
+  IconEmbed,
   IconFolder,
   IconGuestbook,
+  IconHeading,
   IconLink,
   IconMusic,
   IconNote,
   IconStatus,
   IconTree,
 } from './MobileIcons';
+import { useFileTokenVersion } from '../../hooks/useFileToken';
 import { defaultBlockForItem, resolveMobileStickerSrc } from './mobileLayout';
 import {
   startPalettePointerGesture,
@@ -67,9 +75,13 @@ function ItemThumb({ item }: { item: DesktopItem }) {
     );
   }
   if (item.type === 'video' && item.r2Key) {
+    const awaitingToken = Boolean(getAuthToken()) && !getCachedFileToken();
+    if (awaitingToken) return <VideoFileIcon size={22} />;
+    const src = `${getFileUrl(item.r2Key)}#t=0.1`;
     return (
       <video
-        src={`${getFileUrl(item.r2Key)}#t=0.1`}
+        key={src}
+        src={src}
         className={styles.thumbImg}
         muted
         playsInline
@@ -97,12 +109,25 @@ function ItemThumb({ item }: { item: DesktopItem }) {
   }
 }
 
-type ModuleIconId = 'music' | 'status' | 'folder' | 'note' | 'link' | 'tree' | 'guestbook';
+type ModuleIconId =
+  | 'music'
+  | 'heading'
+  | 'embed'
+  | 'status'
+  | 'folder'
+  | 'note'
+  | 'link'
+  | 'tree'
+  | 'guestbook';
 
 function ModuleIconSvg({ id }: { id: ModuleIconId }) {
   switch (id) {
     case 'music':
       return <IconMusic size={15} />;
+    case 'heading':
+      return <IconHeading size={15} />;
+    case 'embed':
+      return <IconEmbed size={15} />;
     case 'status':
       return <IconStatus size={15} />;
     case 'folder':
@@ -124,6 +149,18 @@ const MODULE_ITEMS: ReadonlyArray<{
   size: string;
   payload: MobilePaletteDragPayload;
 }> = [
+  {
+    icon: 'heading',
+    title: 'Heading / Text',
+    size: '4×1',
+    payload: { kind: 'heading', colSpan: 4, rowSpan: 1, label: 'Heading' },
+  },
+  {
+    icon: 'embed',
+    title: 'Spotify / YouTube',
+    size: '4×2',
+    payload: { kind: 'embed', colSpan: 4, rowSpan: 2, label: 'Embed' },
+  },
   {
     icon: 'music',
     title: 'Music Deck',
@@ -187,6 +224,7 @@ export function MobileFilesPalette({
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
   const userUid = useAuthStore((s) => s.user?.uid);
+  useFileTokenVersion();
   const customStickers = useStickerBookStore((s) => s.customStickers);
   const airdrops = useStickerBookStore((s) => s.airdrops);
   const hydrateStickers = useStickerBookStore((s) => s.hydrateForUser);

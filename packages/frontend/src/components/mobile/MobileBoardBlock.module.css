@@ -748,3 +748,192 @@
   color: var(--blk-accent);
   opacity: 1;
 }
+
+/* ============ EXPRESSIVE HEADING & EMBED BLOCKS ============ */
+.headingBody {
+  width: 100%;
+  height: 100%;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.headingText {
+  width: 100%;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  word-break: break-word;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+.shape_frameless .headingText {
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
+}
+
+.embedWrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #0b0e14;
+  overflow: hidden;
+}
+
+.embedFrame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
+.embedEditShield {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: transparent;
+}
+
+.embedPlaceholder {
+  width: 100%;
+  height: 100%;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+  box-sizing: border-box;
+  opacity: 0.85;
+}
+
+.embedPlaceholderTitle {
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.embedPlaceholderHint {
+  font-size: 10px;
+  opacity: 0.72;
+}
+
+/* ============ CUSTOM FOLDER COVER IMAGE / STICKER ============ */
+.folderCoverWrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.folderCoverSticker {
+  width: 72%;
+  height: 72%;
+  object-fit: contain;
+  display: block;
+  transform: translateY(-6px);
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.22));
+}
+
+.folderCoverBadge {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.74);
+  backdrop-filter: blur(6px);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  max-width: calc(100% - 12px);
+  box-sizing: border-box;
+}
+
+.shape_circle .folderCoverBadge,
+.shape_oval .folderCoverBadge {
+  left: 14%;
+  right: 14%;
+  bottom: 10%;
+  max-width: 72%;
+}
+
+.folderCoverName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folderCoverCount {
+  opacity: 0.75;
+  font-size: 9px;
+  flex-shrink: 0;
+}
+
+/* ============ PHOTO / VIDEO FILTERS ============ */
+.filter_crt img,
+.filter_crt video {
+  filter: contrast(1.16) saturate(1.22) brightness(0.96);
+}
+
+.filter_crt::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.16) 0px,
+    rgba(0, 0, 0, 0.16) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.35);
+}
+
+.filter_film img,
+.filter_film video {
+  filter: sepia(0.24) contrast(1.06) saturate(0.92) brightness(1.03);
+}
+
+.filter_bw img,
+.filter_bw video {
+  filter: grayscale(1) contrast(1.15);
+}
+
+.filter_dreamy img,
+.filter_dreamy video {
+  filter: brightness(1.08) contrast(0.92) saturate(1.24) hue-rotate(-6deg);
+}
+
+/* ============ SHADOW STYLES ============ */
+.shadow_none {
+  box-shadow: none !important;
+}
+
+.shadow_hard {
+  box-shadow: 4px 4px 0 rgba(15, 23, 42, 0.85) !important;
+}
+
+.shadow_soft {
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.22) !important;
+}
+
+.shadow_glow {
+  box-shadow: 0 0 18px color-mix(in srgb, var(--blk-accent, #60a5fa) 62%, transparent) !important;
+}

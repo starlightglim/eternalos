@@ -204,3 +204,48 @@ export async function handleVisit(
     );
   }
 }
+
+/**
+ * GET /api/discover/random?exclude=<username>
+ * Pick a random active public EternalOS room for visitor room-hopping ("web ring").
+ * Uses public:* snapshots already published in DESKTOP_KV (only rooms with public content).
+ */
+export async function handleRandomPublicRoom(
+  request: Request,
+  env: Env
+): Promise<Response> {
+  try {
+    const url = new URL(request.url);
+    const exclude = (url.searchParams.get('exclude') || '').trim().toLowerCase();
+
+    const list = await env.DESKTOP_KV.list({ prefix: 'public:', limit: 80 });
+    const keys = list.keys.map((k) => k.name);
+    if (keys.length === 0) {
+      return Response.json({ error: 'No public rooms available yet' }, { status: 404 });
+    }
+
+    // Shuffle candidate keys and inspect up to 12 to find a valid non-excluded public room
+    const shuffled = [...keys].sort(() => Math.random() - 0.5).slice(0, 12);
+    for (const key of shuffled) {
+      const uid = key.slice('public:'.length);
+      if (!uid) continue;
+      if (await isAccountSoftDeleted(env, uid)) continue;
+      const snap = await env.DESKTOP_KV.get<PublicSnapshot>(key, 'json');
+      const uname = snap?.profile?.username?.toLowerCase();
+      if (!uname || uname === exclude) continue;
+      const hasContent =
+        (snap?.items?.length ?? 0) > 0 ||
+        (snap?.profile?.mobileLayout?.blocks?.length ?? 0) > 0;
+      if (!hasContent) continue;
+      return Response.json(
+        { username: uname, displayName: snap?.profile?.displayName || uname },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
+    return Response.json({ error: 'No other public rooms found right now' }, { status: 404 });
+  } catch (error) {
+    console.error('Random discover error:', error);
+    return Response.json({ error: 'Failed to discover room' }, { status: 500 });
+  }
+}

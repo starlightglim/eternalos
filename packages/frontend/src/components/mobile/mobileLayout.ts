@@ -11,8 +11,11 @@ import type {
   MobileBlockPreset,
   MobileBlockShape,
   MobileBlockStyle,
+  MobileFontPreset,
+  MobileImageFilter,
   MobileLayoutBlock,
   MobileLayoutConfig,
+  MobileShadowStyle,
   MobileStickerOverlay,
   MusicPlayerConfig,
   UserProfile,
@@ -579,6 +582,100 @@ export function pointerToGridCell(
   return { col: clamped.col, row: clamped.row };
 }
 
+export const MOBILE_FILTER_OPTIONS: ReadonlyArray<{ id: MobileImageFilter; label: string }> = [
+  { id: 'none', label: 'None' },
+  { id: 'crt', label: 'CRT' },
+  { id: 'film', label: 'Film' },
+  { id: 'bw', label: 'B&W' },
+  { id: 'dreamy', label: 'Dreamy' },
+];
+
+export const MOBILE_SHADOW_OPTIONS: ReadonlyArray<{ id: MobileShadowStyle; label: string }> = [
+  { id: 'default', label: 'Auto' },
+  { id: 'none', label: 'Flat' },
+  { id: 'hard', label: 'Pixel' },
+  { id: 'soft', label: 'Soft' },
+  { id: 'glow', label: 'Glow' },
+];
+
+export const MOBILE_FONT_OPTIONS: ReadonlyArray<{ id: MobileFontPreset; label: string }> = [
+  { id: 'system', label: 'Clean' },
+  { id: 'retro', label: 'Retro' },
+  { id: 'mono', label: 'Mono' },
+  { id: 'serif', label: 'Serif' },
+  { id: 'rounded', label: 'Soft' },
+];
+
+/**
+ * Convert a user-pasted Spotify, YouTube, or SoundCloud link into an allowlisted
+ * official HTTPS iframe embed URL (returns null for unsupported/unsafe URLs).
+ */
+export function parseMobileEmbedUrl(rawInput: string): {
+  embedUrl: string;
+  provider: 'spotify' | 'youtube' | 'soundcloud';
+} | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+  let url: URL;
+  try {
+    url = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  const host = url.hostname.toLowerCase().replace(/^www\./, '');
+
+  // Spotify tracks / albums / playlists / episodes
+  if (host === 'open.spotify.com') {
+    const cleanPath = url.pathname.replace(/^\/intl-[a-z-]+/i, '');
+    const m = cleanPath.match(/^\/(?:embed\/)?(track|album|playlist|episode|artist)\/([A-Za-z0-9]{10,40})/);
+    if (m) {
+      return {
+        provider: 'spotify',
+        embedUrl: `https://open.spotify.com/embed/${m[1]}/${m[2]}?utm_source=generator`,
+      };
+    }
+    return null;
+  }
+
+  // YouTube (youtube.com/watch?v=, youtu.be/, youtube.com/shorts/, youtube-nocookie.com/embed/)
+  if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com' || host === 'youtu.be') {
+    let videoId = '';
+    if (host === 'youtu.be') {
+      videoId = url.pathname.slice(1).split('/')[0] || '';
+    } else if (url.pathname.startsWith('/watch')) {
+      videoId = url.searchParams.get('v') || '';
+    } else {
+      const m = url.pathname.match(/^\/(?:embed|shorts|live)\/([A-Za-z0-9_-]{6,20})/);
+      if (m) videoId = m[1];
+    }
+    if (/^[A-Za-z0-9_-]{6,20}$/.test(videoId)) {
+      return {
+        provider: 'youtube',
+        embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}`,
+      };
+    }
+    return null;
+  }
+
+  // SoundCloud
+  if (host === 'w.soundcloud.com' && url.pathname.startsWith('/player/')) {
+    return { provider: 'soundcloud', embedUrl: url.toString() };
+  }
+  if (host === 'soundcloud.com' || host === 'm.soundcloud.com') {
+    const parts = url.pathname.split('/').filter(Boolean);
+    if (parts.length >= 2) {
+      const canonical = `https://soundcloud.com/${parts.join('/')}`;
+      return {
+        provider: 'soundcloud',
+        embedUrl: `https://w.soundcloud.com/player/?url=${encodeURIComponent(canonical)}&color=%23111827&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false`,
+      };
+    }
+  }
+
+  return null;
+}
+
 /** Create a reusable style preset from any block's current visual settings. */
 export function createPresetFromBlock(
   name: string,
@@ -596,10 +693,16 @@ export function createPresetFromBlock(
     ...(block.textColor ? { textColor: block.textColor } : {}),
     ...(block.borderColor ? { borderColor: block.borderColor } : {}),
     ...(block.accentColor ? { accentColor: block.accentColor } : {}),
+    ...(block.objectFit ? { objectFit: block.objectFit } : {}),
+    ...(block.imageFilter && block.imageFilter !== 'none' ? { imageFilter: block.imageFilter } : {}),
+    ...(block.shadowStyle && block.shadowStyle !== 'default' ? { shadowStyle: block.shadowStyle } : {}),
+    ...(block.fontFamily ? { fontFamily: block.fontFamily } : {}),
+    ...(block.textAlign ? { textAlign: block.textAlign } : {}),
+    ...(typeof block.autoPlay === 'boolean' ? { autoPlay: block.autoPlay } : {}),
   };
 }
 
-/** Apply a saved preset's shape, frameStyle, tilt, and colors onto a block (preserving its content/position/size). */
+/** Apply a saved preset's shape, frameStyle, tilt, colors, and filters onto a block. */
 export function applyPresetToBlock<T extends MobileLayoutBlock>(
   block: T,
   preset: MobileBlockPreset
@@ -607,30 +710,25 @@ export function applyPresetToBlock<T extends MobileLayoutBlock>(
   const next: T = { ...block };
   if (preset.shape) next.shape = preset.shape;
   next.frameStyle = preset.frameStyle ?? 'inherit';
-  if (typeof preset.tilt === 'number') {
-    next.tilt = preset.tilt;
-  } else {
-    delete next.tilt;
-  }
-  if (preset.bgColor) {
-    next.bgColor = preset.bgColor;
-  } else {
-    delete next.bgColor;
-  }
-  if (preset.textColor) {
-    next.textColor = preset.textColor;
-  } else {
-    delete next.textColor;
-  }
-  if (preset.borderColor) {
-    next.borderColor = preset.borderColor;
-  } else {
-    delete next.borderColor;
-  }
-  if (preset.accentColor) {
-    next.accentColor = preset.accentColor;
-  } else {
-    delete next.accentColor;
+  const optFields = [
+    'tilt',
+    'bgColor',
+    'textColor',
+    'borderColor',
+    'accentColor',
+    'objectFit',
+    'imageFilter',
+    'shadowStyle',
+    'fontFamily',
+    'textAlign',
+    'autoPlay',
+  ] as const;
+  for (const key of optFields) {
+    if (preset[key] !== undefined) {
+      (next as Record<string, unknown>)[key] = preset[key];
+    } else {
+      delete (next as Record<string, unknown>)[key];
+    }
   }
   return next;
 }

@@ -267,15 +267,25 @@ export async function handlePatchProfile(c: RouteContext): Promise<Response> {
   }
   // Never allow client PATCH /api/profile to mutate `username` directly —
   // username changes must go through POST /api/auth/change-username so AUTH_KV stays in sync.
+  // Reject explicit `username: null` clear attempts with 400 rather than silently ignoring them.
   const sanitized = { ...(parsed as Record<string, unknown>) };
+  if (sanitized.username === null) {
+    return Response.json(
+      { error: 'Field "username" cannot be cleared (null is only allowed for appearance fields)' },
+      { status: 400 }
+    );
+  }
   delete sanitized.username;
 
-  // Forward the API's own origin so the DO's appearance URL validation can
-  // accept same-origin absolute URLs (CursorEditor stores those). The DO
-  // never sees the real request. See isFirstPartyAssetUrl in utils/sanitize.ts.
+  // Forward verified identity + API origin so the DO can validate same-origin asset
+  // URLs and self-heal if an older/migrated DO lacks an initialized profile record.
   return userDesktopStub(c.env, auth.uid).fetch(new Request('http://internal/profile', {
     method: 'PATCH',
-    headers: { 'X-API-Origin': new URL(c.request.url).origin },
+    headers: {
+      'X-API-Origin': new URL(c.request.url).origin,
+      'X-Auth-Uid': auth.uid,
+      'X-Auth-Username': auth.username,
+    },
     body: JSON.stringify(sanitized),
   }));
 }

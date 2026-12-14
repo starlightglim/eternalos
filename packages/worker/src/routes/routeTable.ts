@@ -177,7 +177,7 @@ import {
   handleServeSound,
   handleSoundUpload,
 } from './sounds';
-import { handleVisit } from './visit';
+import { handleRandomPublicRoom, handleVisit } from './visit';
 
 // ---------------------------------------------------------------------------
 // Small adapters: parse path shape, enforce inner legacy conditions.
@@ -1223,6 +1223,15 @@ export const ROUTES: RouteDefinition[] = [
     policy: { auth: 'file', rateLimit: RATE_LIMIT_PUBLIC_ASSET },
     decorate: false,
     handler: serveFile,
+  },
+
+  // Random public room discovery (web-ring room hopper)
+  {
+    name: 'discover-random',
+    method: 'GET',
+    match: exact('/api/discover/random'),
+    policy: { auth: 'none', rateLimit: RATE_LIMIT_API },
+    handler: (c) => handleRandomPublicRoom(c.request, c.env),
   },
 
   // Visitor mode: /api/visit/:username

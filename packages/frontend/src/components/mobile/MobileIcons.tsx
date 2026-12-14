@@ -155,3 +155,81 @@ export function IconMore({ size = 15, className }: IconProps) {
     </svg>
   );
 }
+
+export function IconHeading({ size = 15, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <path d="M3 4V3h10v1" />
+      <path d="M8 3v10" />
+      <path d="M5.5 13h5" />
+    </svg>
+  );
+}
+
+export function IconEmbed({ size = 15, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <rect x="2" y="3" width="12" height="10" rx="2" />
+      <path d="M6.7 6v4l3.6-2-3.6-2Z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function IconUndo({ size = 15, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <path d="M5.5 4 2.5 7l3 3" />
+      <path d="M3 7h6.5a3.5 3.5 0 0 1 0 7H7" />
+    </svg>
+  );
+}
+
+export function IconCopy({ size = 15, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+      <path d="M10.5 5.5V3.8A1.3 1.3 0 0 0 9.2 2.5H3.8A1.3 1.3 0 0 0 2.5 3.8v5.4a1.3 1.3 0 0 0 1.3 1.3h1.7" />
+    </svg>
+  );
+}
+
+export function IconTrash({ size = 15, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <path d="M2.8 4.5h10.4" />
+      <path d="M6 4.5V3h4v1.5" />
+      <path d="M4.2 4.5l.6 8.2a1 1 0 0 0 1 .8h4.4a1 1 0 0 0 1-.8l.6-8.2" />
+    </svg>
+  );
+}
+
+export function IconSliders({ size = 15, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <path d="M2.5 4.5h11M2.5 11.5h11" />
+      <circle cx="6" cy="4.5" r="1.5" fill="currentColor" />
+      <circle cx="10.5" cy="11.5" r="1.5" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function IconShareCard({ size = 15, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <rect x="4" y="2" width="8" height="12" rx="1.6" />
+      <path d="M6.5 9.5h3M6.5 11.5h2" />
+      <path d="M8 4.2v2.4M6.8 5.4h2.4" />
+    </svg>
+  );
+}
+
+export function IconShuffle({ size = 15, className }: IconProps) {
+  return (
+    <svg {...baseProps(size, className)}>
+      <path d="M2.5 4.5h2.3c1.6 0 2.5 1.3 3.4 3.5.9 2.2 1.8 3.5 3.4 3.5h1.9" />
+      <path d="M2.5 11.5h2.3c1.6 0 2.5-1.3 3.4-3.5.9-2.2 1.8-3.5 3.4-3.5h1.9" />
+      <path d="M11.8 2.8 13.5 4.5 11.8 6.2" />
+      <path d="M11.8 9.8 13.5 11.5 11.8 13.2" />
+    </svg>
+  );
+}

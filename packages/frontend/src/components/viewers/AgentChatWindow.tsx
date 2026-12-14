@@ -2702,7 +2702,13 @@ function AgentChatThreadPane({
                 />
                 <div className={styles.composerRow}>
                   <div className={styles.composerHint}>
-                    {isBusy ? 'Working…' : status === 'error' ? 'Something went wrong — try again' : 'Enter to send · Shift+Enter for a new line'}
+                    {isBusy
+                      ? 'Working…'
+                      : status === 'error'
+                        ? 'Something went wrong — try again'
+                        : typeof window !== 'undefined' && window.innerWidth < 768
+                          ? 'Ask anything about your board or files'
+                          : 'Enter to send · Shift+Enter for a new line'}
                   </div>
                   {isBusy ? (
                     <button

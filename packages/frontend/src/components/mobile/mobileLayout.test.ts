@@ -5,6 +5,7 @@ import {
   buildAutoMobileLayout,
   createPresetFromBlock,
   insertBlockAt,
+  parseMobileEmbedUrl,
   placeBlockAt,
   pointerToGridCell,
   resolveMobileLayout,
@@ -174,5 +175,19 @@ describe('mobileLayout auto-translation and resolution', () => {
       borderColor: '#f472b6',
       accentColor: '#ec4899',
     });
+  });
+
+  test('parseMobileEmbedUrl converts Spotify, YouTube, and SoundCloud links safely and rejects arbitrary URLs', () => {
+    expect(parseMobileEmbedUrl('https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=123')).toEqual({
+      provider: 'spotify',
+      embedUrl: 'https://open.spotify.com/embed/track/4cOdK2wGLETKBW3PvgPWqT?utm_source=generator',
+    });
+    expect(parseMobileEmbedUrl('https://youtu.be/dQw4w9WgXcQ')).toEqual({
+      provider: 'youtube',
+      embedUrl: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+    });
+    expect(parseMobileEmbedUrl('https://soundcloud.com/artist/track-name')?.provider).toBe('soundcloud');
+    expect(parseMobileEmbedUrl('javascript:alert(1)')).toBeNull();
+    expect(parseMobileEmbedUrl('https://evil.example.com/phish')).toBeNull();
   });
 });

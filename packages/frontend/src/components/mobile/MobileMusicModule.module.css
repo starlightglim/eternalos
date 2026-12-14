@@ -17,6 +17,45 @@
   gap: 4px;
 }
 
+.singleRow {
+  padding: 6px;
+  justify-content: center;
+}
+
+.singleRowInner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.singleRowScreen {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px !important;
+}
+
+.singleRowMeta {
+  font-size: 9px;
+  opacity: 0.72;
+  white-space: nowrap;
+}
+
+.singleRowCtrls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.singleRowCtrls .ctrlBtn {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0;
+}
+
 /* Style variants */
 .style_retro,
 .style_inherit {

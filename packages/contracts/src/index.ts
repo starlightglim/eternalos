@@ -539,7 +539,11 @@ export type MobileBlockStyle =
   | 'glass'
   | 'minimal';
 
-export type MobileBlockKind = 'item' | 'profile' | 'music-deck' | 'status';
+export type MobileBlockKind = 'item' | 'profile' | 'music-deck' | 'status' | 'heading' | 'embed';
+
+export type MobileImageFilter = 'none' | 'crt' | 'film' | 'bw' | 'dreamy';
+export type MobileShadowStyle = 'default' | 'none' | 'hard' | 'soft' | 'glow';
+export type MobileFontPreset = 'system' | 'retro' | 'mono' | 'serif' | 'rounded';
 
 export interface MobileLayoutBlock {
   id: string;
@@ -557,7 +561,7 @@ export interface MobileLayoutBlock {
   shape: MobileBlockShape;
   /** Optional subtle scrapbook tilt in degrees (-6 to 6) */
   tilt?: number;
-  /** Optional custom caption, label, or status text */
+  /** Optional custom caption, label, heading, or status text */
   caption?: string;
   /** Optional per-block visual style override */
   frameStyle?: MobileBlockStyle;
@@ -569,6 +573,24 @@ export interface MobileLayoutBlock {
   borderColor?: string;
   /** Optional custom titlebar/accent color */
   accentColor?: string;
+  /** Allowlisted embed iframe URL (Spotify / YouTube / SoundCloud) when kind === 'embed' */
+  embedUrl?: string;
+  /** Auto-play muted loop on video tiles */
+  autoPlay?: boolean;
+  /** Image/video framing inside tile */
+  objectFit?: 'cover' | 'contain';
+  /** Aesthetic filter for images & videos */
+  imageFilter?: MobileImageFilter;
+  /** Shadow override for the block frame */
+  shadowStyle?: MobileShadowStyle;
+  /** Font style for heading/status/text tiles */
+  fontFamily?: MobileFontPreset;
+  /** Custom font size in px (10..42) for heading/status tiles */
+  fontSize?: number;
+  /** Text alignment for heading/status tiles */
+  textAlign?: 'left' | 'center' | 'right';
+  /** Optional first-party cover image or sticker for folder tiles */
+  coverImageUrl?: string;
 }
 
 export interface MobileBlockPreset {
@@ -581,6 +603,12 @@ export interface MobileBlockPreset {
   textColor?: string;
   borderColor?: string;
   accentColor?: string;
+  objectFit?: 'cover' | 'contain';
+  imageFilter?: MobileImageFilter;
+  shadowStyle?: MobileShadowStyle;
+  fontFamily?: MobileFontPreset;
+  textAlign?: 'left' | 'center' | 'right';
+  autoPlay?: boolean;
 }
 
 export interface MobileStickerOverlay {
@@ -589,8 +617,10 @@ export interface MobileStickerOverlay {
   src: string;
   /** Horizontal position in percent (0..100) across the board */
   x: number;
-  /** Vertical position in percent (0..100) down the board */
+  /** Legacy vertical position in percent (0..100) down the board */
   y: number;
+  /** Grid-row-anchored vertical offset (in cell units, e.g. 1.5) so stickers never jump across Edit/View/Visitor */
+  anchorRow?: number;
   /** Display size in pixels (32..140) */
   size: number;
   /** Rotation in degrees (-45..45) */

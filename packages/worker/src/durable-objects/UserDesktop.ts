@@ -18,6 +18,9 @@ import type {
   MobileBlockShape,
   MobileBlockStyle,
   MobileBlockKind,
+  MobileImageFilter,
+  MobileShadowStyle,
+  MobileFontPreset,
   MobileStickerOverlay,
   GuestbookConfig,
   GuestbookEntry,
@@ -406,11 +409,15 @@ export class UserDesktop {
       // PATCH /profile - Partial update profile
       if (path === '/profile' && method === 'PATCH') {
         const updates = await request.json() as Partial<UserProfile>;
-        // The DO never sees the real request; callers proxying a client
-        // request pass the API's own origin so appearance URL validation
-        // can accept same-origin absolute URLs (CursorEditor stores those).
-        // Without the header only relative /api/... paths are accepted.
-        const updatedProfile = await this.updateProfile(updates, request.headers.get('X-API-Origin'));
+        const authUid = request.headers.get('X-Auth-Uid');
+        const authUsername = request.headers.get('X-Auth-Username');
+        const fallbackIdentity =
+          authUid && authUsername ? { uid: authUid, username: authUsername } : undefined;
+        const updatedProfile = await this.updateProfile(
+          updates,
+          request.headers.get('X-API-Origin'),
+          fallbackIdentity
+        );
         return Response.json({ success: true, profile: updatedProfile });
       }
 
@@ -1288,10 +1295,21 @@ export class UserDesktop {
    */
   private async updateProfile(
     updates: Partial<UserProfile>,
-    apiOrigin?: string | null
+    apiOrigin?: string | null,
+    fallbackIdentity?: { uid: string; username: string }
   ): Promise<UserProfile | null> {
     if (!this.profile) {
-      return null;
+      if (!fallbackIdentity) {
+        return null;
+      }
+      // Self-heal missing profile record on older/reset DOs using verified JWT identity
+      this.profile = {
+        uid: fallbackIdentity.uid,
+        username: fallbackIdentity.username.toLowerCase(),
+        displayName: fallbackIdentity.username,
+        wallpaper: 'default',
+        createdAt: Date.now(),
+      };
     }
 
     const currentCustomCSS = this.profile.customCSS ?? '';
@@ -1683,8 +1701,13 @@ export class UserDesktop {
       const validStyles = new Set<MobileBlockStyle>([
         'inherit', 'retro', 'scrapbook', 'glass', 'minimal',
       ]);
-      const validKinds = new Set<MobileBlockKind>(['item', 'profile', 'music-deck', 'status']);
+      const validKinds = new Set<MobileBlockKind>(['item', 'profile', 'music-deck', 'status', 'heading', 'embed']);
       const validGaps = new Set(['tight', 'normal', 'airy']);
+      const validFilters = new Set<MobileImageFilter>(['none', 'crt', 'film', 'bw', 'dreamy']);
+      const validShadows = new Set<MobileShadowStyle>(['default', 'none', 'hard', 'soft', 'glow']);
+      const validFonts = new Set<MobileFontPreset>(['system', 'retro', 'mono', 'serif', 'rounded']);
+      const validAligns = new Set(['left', 'center', 'right']);
+      const validFits = new Set(['cover', 'contain']);
       const sanitizeMobileColor = (val: unknown): string | undefined => {
         if (typeof val !== 'string') return undefined;
         const trimmed = val.trim();
@@ -1697,6 +1720,39 @@ export class UserDesktop {
           return trimmed;
         }
         return undefined;
+      };
+      const sanitizeAssetPath = (val: unknown): string | undefined => {
+        if (typeof val !== 'string') return undefined;
+        const s = val.trim();
+        if (s.length === 0 || s.length > 512 || s.includes('..') || s.includes('\\')) return undefined;
+        if (
+          /^builtin:[a-z0-9_-]{1,40}$/i.test(s) ||
+          /^\/api\/sticker-book\/[A-Za-z0-9._~/%-]+$/.test(s) ||
+          /^\/api\/files\/[A-Za-z0-9._~/%-]+$/.test(s)
+        ) {
+          return s;
+        }
+        return undefined;
+      };
+      const sanitizeEmbedUrl = (val: unknown): string | undefined => {
+        if (typeof val !== 'string') return undefined;
+        const trimmed = val.trim();
+        if (trimmed.length === 0 || trimmed.length > 512) return undefined;
+        try {
+          const u = new URL(trimmed);
+          if (u.protocol !== 'https:') return undefined;
+          const host = u.hostname.toLowerCase();
+          if (
+            (host === 'open.spotify.com' && u.pathname.startsWith('/embed/')) ||
+            (host === 'www.youtube-nocookie.com' && u.pathname.startsWith('/embed/')) ||
+            (host === 'w.soundcloud.com' && u.pathname.startsWith('/player/'))
+          ) {
+            return u.toString();
+          }
+          return undefined;
+        } catch {
+          return undefined;
+        }
       };
 
       const rawBlocks = Array.isArray(cfg.blocks) ? cfg.blocks : [];
@@ -1735,7 +1791,7 @@ export class UserDesktop {
           block.tilt = Math.max(-6, Math.min(6, Math.round(br.tilt * 10) / 10));
         }
         if (typeof br.caption === 'string') {
-          const cleanCaption = sanitizePlainText(br.caption, 160);
+          const cleanCaption = sanitizePlainText(br.caption, 200);
           if (cleanCaption) block.caption = cleanCaption;
         }
         if (typeof br.frameStyle === 'string' && validStyles.has(br.frameStyle as MobileBlockStyle)) {
@@ -1749,6 +1805,29 @@ export class UserDesktop {
         if (borderColor) block.borderColor = borderColor;
         const accentColor = sanitizeMobileColor(br.accentColor);
         if (accentColor) block.accentColor = accentColor;
+        const embedUrl = sanitizeEmbedUrl(br.embedUrl);
+        if (embedUrl) block.embedUrl = embedUrl;
+        if (typeof br.autoPlay === 'boolean') block.autoPlay = br.autoPlay;
+        if (typeof br.objectFit === 'string' && validFits.has(br.objectFit)) {
+          block.objectFit = br.objectFit as 'cover' | 'contain';
+        }
+        if (typeof br.imageFilter === 'string' && validFilters.has(br.imageFilter as MobileImageFilter)) {
+          block.imageFilter = br.imageFilter as MobileImageFilter;
+        }
+        if (typeof br.shadowStyle === 'string' && validShadows.has(br.shadowStyle as MobileShadowStyle)) {
+          block.shadowStyle = br.shadowStyle as MobileShadowStyle;
+        }
+        if (typeof br.fontFamily === 'string' && validFonts.has(br.fontFamily as MobileFontPreset)) {
+          block.fontFamily = br.fontFamily as MobileFontPreset;
+        }
+        if (typeof br.fontSize === 'number' && Number.isFinite(br.fontSize)) {
+          block.fontSize = Math.max(10, Math.min(42, Math.round(br.fontSize)));
+        }
+        if (typeof br.textAlign === 'string' && validAligns.has(br.textAlign)) {
+          block.textAlign = br.textAlign as 'left' | 'center' | 'right';
+        }
+        const coverImageUrl = sanitizeAssetPath(br.coverImageUrl);
+        if (coverImageUrl) block.coverImageUrl = coverImageUrl;
         blocks.push(block);
       }
 
@@ -1778,6 +1857,22 @@ export class UserDesktop {
         if (pBorder) preset.borderColor = pBorder;
         const pAccent = sanitizeMobileColor(pr.accentColor);
         if (pAccent) preset.accentColor = pAccent;
+        if (typeof pr.objectFit === 'string' && validFits.has(pr.objectFit)) {
+          preset.objectFit = pr.objectFit as 'cover' | 'contain';
+        }
+        if (typeof pr.imageFilter === 'string' && validFilters.has(pr.imageFilter as MobileImageFilter)) {
+          preset.imageFilter = pr.imageFilter as MobileImageFilter;
+        }
+        if (typeof pr.shadowStyle === 'string' && validShadows.has(pr.shadowStyle as MobileShadowStyle)) {
+          preset.shadowStyle = pr.shadowStyle as MobileShadowStyle;
+        }
+        if (typeof pr.fontFamily === 'string' && validFonts.has(pr.fontFamily as MobileFontPreset)) {
+          preset.fontFamily = pr.fontFamily as MobileFontPreset;
+        }
+        if (typeof pr.textAlign === 'string' && validAligns.has(pr.textAlign)) {
+          preset.textAlign = pr.textAlign as 'left' | 'center' | 'right';
+        }
+        if (typeof pr.autoPlay === 'boolean') preset.autoPlay = pr.autoPlay;
         presets.push(preset);
       }
       const presetIds = new Set(presets.map((p) => p.id));
@@ -1792,18 +1887,17 @@ export class UserDesktop {
         if (!s || typeof s !== 'object' || Array.isArray(s)) continue;
         const sr = s as Record<string, unknown>;
         if (typeof sr.id !== 'string' || sr.id.length === 0 || sr.id.length > 100) continue;
-        if (typeof sr.src !== 'string' || sr.src.length === 0 || sr.src.length > 512) continue;
-        if (sr.src.includes('..') || sr.src.includes('\\')) continue;
-        const safeSrc =
-          /^builtin:[a-z0-9_-]{1,40}$/i.test(sr.src) ||
-          /^\/api\/sticker-book\/[A-Za-z0-9._~/%-]+$/.test(sr.src) ||
-          /^\/api\/files\/[A-Za-z0-9._~/%-]+$/.test(sr.src);
+        const safeSrc = sanitizeAssetPath(sr.src);
         if (!safeSrc) continue;
         const x = typeof sr.x === 'number' && Number.isFinite(sr.x) ? Math.max(0, Math.min(100, Math.round(sr.x * 10) / 10)) : 50;
         const y = typeof sr.y === 'number' && Number.isFinite(sr.y) ? Math.max(0, Math.min(100, Math.round(sr.y * 10) / 10)) : 20;
         const size = typeof sr.size === 'number' && Number.isFinite(sr.size) ? Math.max(32, Math.min(140, Math.round(sr.size))) : 64;
         const rotation = typeof sr.rotation === 'number' && Number.isFinite(sr.rotation) ? Math.max(-45, Math.min(45, Math.round(sr.rotation))) : 0;
-        stickers.push({ id: sr.id, src: sr.src, x, y, size, rotation });
+        const sticker: MobileStickerOverlay = { id: sr.id, src: safeSrc, x, y, size, rotation };
+        if (typeof sr.anchorRow === 'number' && Number.isFinite(sr.anchorRow)) {
+          sticker.anchorRow = Math.max(0, Math.min(44, Math.round(sr.anchorRow * 100) / 100));
+        }
+        stickers.push(sticker);
       }
 
       const sanitizedLayout: MobileLayoutConfig = {

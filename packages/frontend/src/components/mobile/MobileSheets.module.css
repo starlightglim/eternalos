@@ -755,3 +755,86 @@
 .presetStarOn {
   color: #f59e0b !important;
 }
+
+.embedInputRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.embedInputRow .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.coverStrip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 1px 4px;
+  scrollbar-width: none;
+}
+
+.coverStrip::-webkit-scrollbar {
+  display: none;
+}
+
+.coverThumbBtn {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  overflow: hidden;
+  flex-shrink: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.coverThumbBtn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.coverStickerBtn img {
+  width: 78%;
+  height: 78%;
+  object-fit: contain;
+}
+
+.coverThumbActive {
+  border-color: #111827;
+  box-shadow: 0 0 0 2px rgba(17, 24, 39, 0.2);
+}
+
+.storyPreviewWrap {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 6px 0;
+}
+
+.storyPreviewImg {
+  max-height: 52dvh;
+  max-width: 100%;
+  aspect-ratio: 9 / 16;
+  object-fit: contain;
+  border-radius: 14px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.28);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+}
+
+.storyPreviewLoading {
+  height: 240px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+}

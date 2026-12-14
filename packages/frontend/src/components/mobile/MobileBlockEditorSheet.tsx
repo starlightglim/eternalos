@@ -4,27 +4,35 @@
  * shape, frame style, tilt, caption, visibility) or a freeform sticker overlay.
  */
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type {
   DesktopItem,
   MobileBlockPreset,
   MobileLayoutBlock,
   MobileStickerOverlay,
 } from '../../types';
+import { getFileUrl } from '../../services/api';
+import { STARTER_STICKERS, getStickerArtworkUrl } from '../../utils/stickerCatalog';
 import {
+  MOBILE_FILTER_OPTIONS,
+  MOBILE_FONT_OPTIONS,
+  MOBILE_SHADOW_OPTIONS,
   MOBILE_SHAPE_OPTIONS,
   MOBILE_SIZE_PRESETS,
   MOBILE_STYLE_OPTIONS,
+  parseMobileEmbedUrl,
 } from './mobileLayout';
 import styles from './MobileSheets.module.css';
 
 interface MobileBlockEditorSheetProps {
   block?: MobileLayoutBlock;
   linkedItem?: DesktopItem;
+  allItems?: DesktopItem[];
   sticker?: MobileStickerOverlay;
   presets?: MobileBlockPreset[];
   defaultPresetId?: string;
   onUpdateBlock?: (patch: Partial<MobileLayoutBlock>) => void;
+  onDuplicateBlock?: () => void;
   onRemoveBlock?: () => void;
   onToggleItemPublic?: (item: DesktopItem) => void;
   onSavePreset?: (name: string, block: MobileLayoutBlock, setAsDefault: boolean) => void;
@@ -68,10 +76,12 @@ function toHexForInput(color?: string): string {
 export function MobileBlockEditorSheet({
   block,
   linkedItem,
+  allItems = [],
   sticker,
   presets = [],
   defaultPresetId,
   onUpdateBlock,
+  onDuplicateBlock,
   onRemoveBlock,
   onToggleItemPublic,
   onSavePreset,
@@ -86,6 +96,16 @@ export function MobileBlockEditorSheet({
   const [savingPreset, setSavingPreset] = useState(false);
   const [presetName, setPresetName] = useState('');
   const [makeDefault, setMakeDefault] = useState(true);
+  const [embedDraft, setEmbedDraft] = useState<string | null>(null);
+  const [embedError, setEmbedError] = useState<string | null>(null);
+
+  const coverPhotos = useMemo(
+    () =>
+      allItems
+        .filter((it) => !it.isTrashed && it.type === 'image' && Boolean(it.r2Key))
+        .slice(0, 12),
+    [allItems]
+  );
 
   if (sticker && onUpdateSticker && onRemoveSticker) {
     return (
@@ -115,6 +135,7 @@ export function MobileBlockEditorSheet({
                 min={0}
                 max={100}
                 value={sticker.x}
+                aria-label="Horizontal position"
                 onChange={(e) => onUpdateSticker({ x: Number(e.target.value) })}
                 className={styles.range}
               />
@@ -130,6 +151,7 @@ export function MobileBlockEditorSheet({
                 min={0}
                 max={100}
                 value={sticker.y}
+                aria-label="Vertical position"
                 onChange={(e) => onUpdateSticker({ y: Number(e.target.value) })}
                 className={styles.range}
               />
@@ -145,6 +167,7 @@ export function MobileBlockEditorSheet({
                 min={36}
                 max={130}
                 value={sticker.size}
+                aria-label="Sticker size"
                 onChange={(e) => onUpdateSticker({ size: Number(e.target.value) })}
                 className={styles.range}
               />
@@ -160,6 +183,7 @@ export function MobileBlockEditorSheet({
                 min={-45}
                 max={45}
                 value={sticker.rotation}
+                aria-label="Sticker rotation"
                 onChange={(e) => onUpdateSticker({ rotation: Number(e.target.value) })}
                 className={styles.range}
               />
@@ -203,7 +227,15 @@ export function MobileBlockEditorSheet({
         <div className={styles.handle} aria-hidden="true" />
         <header className={styles.header}>
           <span className={styles.title}>
-            Customize {linkedItem?.name || (block.kind === 'music-deck' ? 'Music Module' : 'Block')}
+            Customize{' '}
+            {linkedItem?.name ||
+              (block.kind === 'music-deck'
+                ? 'Music Module'
+                : block.kind === 'heading'
+                  ? 'Heading'
+                  : block.kind === 'embed'
+                    ? 'Embed'
+                    : 'Block')}
           </span>
           <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close">
             ×
@@ -211,6 +243,229 @@ export function MobileBlockEditorSheet({
         </header>
 
         <div className={styles.body}>
+          {/* Embed Link Input (Spotify / YouTube / SoundCloud) */}
+          {block.kind === 'embed' && (
+            <div className={styles.section}>
+              <div className={styles.labelRow}>
+                <span className={styles.label}>Spotify, YouTube, or SoundCloud Link</span>
+                {block.embedUrl && (
+                  <button
+                    type="button"
+                    className={styles.inlineLinkBtn}
+                    onClick={() => {
+                      setEmbedDraft('');
+                      setEmbedError(null);
+                      onUpdateBlock({ embedUrl: undefined });
+                    }}
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <div className={styles.embedInputRow}>
+                <input
+                  type="url"
+                  className={styles.input}
+                  placeholder="https://open.spotify.com/track/… or youtube.com/watch?v=…"
+                  value={embedDraft ?? block.embedUrl ?? ''}
+                  onChange={(e) => {
+                    setEmbedDraft(e.target.value);
+                    setEmbedError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      const raw = (embedDraft ?? block.embedUrl ?? '').trim();
+                      const parsed = parseMobileEmbedUrl(raw);
+                      if (parsed) {
+                        onUpdateBlock({ embedUrl: parsed.embedUrl });
+                        setEmbedDraft(parsed.embedUrl);
+                        setEmbedError(null);
+                      } else {
+                        setEmbedError('Paste a valid Spotify, YouTube, or SoundCloud link.');
+                      }
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className={styles.miniBtnPrimary}
+                  onClick={() => {
+                    const raw = (embedDraft ?? block.embedUrl ?? '').trim();
+                    const parsed = parseMobileEmbedUrl(raw);
+                    if (parsed) {
+                      onUpdateBlock({ embedUrl: parsed.embedUrl });
+                      setEmbedDraft(parsed.embedUrl);
+                      setEmbedError(null);
+                    } else {
+                      setEmbedError('Paste a valid Spotify, YouTube, or SoundCloud link.');
+                    }
+                  }}
+                >
+                  Apply
+                </button>
+              </div>
+              {embedError ? (
+                <div className={styles.errorBox} role="alert">{embedError}</div>
+              ) : block.embedUrl ? (
+                <p className={styles.mutedHint}>Embed active — plays right inside your board.</p>
+              ) : (
+                <p className={styles.mutedHint}>
+                  Supports Spotify tracks/playlists/albums, YouTube videos/shorts, and SoundCloud.
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Typography Controls (Heading & Status blocks) */}
+          {(block.kind === 'heading' || block.kind === 'status') && (
+            <div className={styles.section}>
+              <span className={styles.label}>Typography</span>
+              <div className={styles.pillRow}>
+                {MOBILE_FONT_OPTIONS.map((f) => {
+                  const cur = block.fontFamily || 'system';
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className={`${styles.pillBtn} ${cur === f.id ? styles.pillBtnActive : ''}`}
+                      onClick={() => onUpdateBlock({ fontFamily: f.id })}
+                    >
+                      {f.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className={styles.labelRow}>
+                <span className={styles.label}>Text Size</span>
+                <span className={styles.valueBadge}>
+                  {block.fontSize ?? (block.kind === 'heading' ? 22 : 11)}px
+                </span>
+              </div>
+              <input
+                type="range"
+                min={10}
+                max={42}
+                step={1}
+                value={block.fontSize ?? (block.kind === 'heading' ? 22 : 11)}
+                aria-label="Text size"
+                onChange={(e) => onUpdateBlock({ fontSize: Number(e.target.value) })}
+                className={styles.range}
+              />
+              <div className={styles.pillRow}>
+                {(['left', 'center', 'right'] as const).map((al) => {
+                  const cur = block.textAlign || 'center';
+                  return (
+                    <button
+                      key={al}
+                      type="button"
+                      className={`${styles.pillBtn} ${cur === al ? styles.pillBtnActive : ''}`}
+                      onClick={() => onUpdateBlock({ textAlign: al })}
+                    >
+                      {al === 'left' ? 'Align Left' : al === 'center' ? 'Center' : 'Align Right'}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Media Fit, Photo/Video Filters & Video Auto-Loop */}
+          {(linkedItem?.type === 'image' || linkedItem?.type === 'video' || Boolean(block.coverImageUrl)) && (
+            <div className={styles.section}>
+              <span className={styles.label}>Media &amp; Filter</span>
+              <div className={styles.pillRow}>
+                <button
+                  type="button"
+                  className={`${styles.pillBtn} ${(block.objectFit || 'cover') === 'cover' ? styles.pillBtnActive : ''}`}
+                  onClick={() => onUpdateBlock({ objectFit: 'cover' })}
+                >
+                  Fill Crop
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.pillBtn} ${block.objectFit === 'contain' ? styles.pillBtnActive : ''}`}
+                  onClick={() => onUpdateBlock({ objectFit: 'contain' })}
+                >
+                  Fit Inside
+                </button>
+                {linkedItem?.type === 'video' && (
+                  <button
+                    type="button"
+                    className={`${styles.pillBtn} ${block.autoPlay ? styles.pillBtnActive : ''}`}
+                    onClick={() => onUpdateBlock({ autoPlay: !block.autoPlay })}
+                  >
+                    {block.autoPlay ? 'Auto-loop: On' : 'Auto-loop: Off'}
+                  </button>
+                )}
+              </div>
+              <div className={styles.pillRow}>
+                {MOBILE_FILTER_OPTIONS.map((flt) => {
+                  const cur = block.imageFilter || 'none';
+                  return (
+                    <button
+                      key={flt.id}
+                      type="button"
+                      className={`${styles.pillBtn} ${cur === flt.id ? styles.pillBtnActive : ''}`}
+                      onClick={() => onUpdateBlock({ imageFilter: flt.id })}
+                    >
+                      {flt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Custom Folder Cover Image or Sticker */}
+          {linkedItem?.type === 'folder' && (
+            <div className={styles.section}>
+              <div className={styles.labelRow}>
+                <span className={styles.label}>Folder Cover Photo / Sticker</span>
+                {block.coverImageUrl && (
+                  <button
+                    type="button"
+                    className={styles.inlineLinkBtn}
+                    onClick={() => onUpdateBlock({ coverImageUrl: undefined })}
+                  >
+                    Reset Default
+                  </button>
+                )}
+              </div>
+              <div className={styles.coverStrip}>
+                {coverPhotos.map((img) => {
+                  const val = `/api/files/${encodeURIComponent(img.r2Key!)}`;
+                  const active = block.coverImageUrl === val;
+                  return (
+                    <button
+                      key={img.id}
+                      type="button"
+                      className={`${styles.coverThumbBtn} ${active ? styles.coverThumbActive : ''}`}
+                      title={`Use ${img.name} as cover`}
+                      onClick={() => onUpdateBlock({ coverImageUrl: val })}
+                    >
+                      <img src={getFileUrl(img.r2Key!)} alt={img.name} />
+                    </button>
+                  );
+                })}
+                {STARTER_STICKERS.slice(0, 8).map((st) => {
+                  const preview = getStickerArtworkUrl(st.id);
+                  if (!preview) return null;
+                  const active = block.coverImageUrl === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      className={`${styles.coverThumbBtn} ${styles.coverStickerBtn} ${active ? styles.coverThumbActive : ''}`}
+                      title={`Use ${st.label} sticker as cover`}
+                      onClick={() => onUpdateBlock({ coverImageUrl: st.id })}
+                    >
+                      <img src={preview} alt={st.label} />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {/* Saved Style Presets */}
           {onSavePreset && (
             <div className={styles.section}>
@@ -461,6 +716,26 @@ export function MobileBlockEditorSheet({
             </div>
           </div>
 
+          {/* Shadow */}
+          <div className={styles.section}>
+            <span className={styles.label}>Shadow</span>
+            <div className={styles.pillRow}>
+              {MOBILE_SHADOW_OPTIONS.map((sh) => {
+                const cur = block.shadowStyle || 'default';
+                return (
+                  <button
+                    key={sh.id}
+                    type="button"
+                    className={`${styles.pillBtn} ${cur === sh.id ? styles.pillBtnActive : ''}`}
+                    onClick={() => onUpdateBlock({ shadowStyle: sh.id })}
+                  >
+                    {sh.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Scrapbook Tilt */}
           <div className={styles.section}>
             <div className={styles.labelRow}>
@@ -473,15 +748,20 @@ export function MobileBlockEditorSheet({
               max={6}
               step={1}
               value={block.tilt ?? 0}
+              aria-label="Scrapbook tilt"
               onChange={(e) => onUpdateBlock({ tilt: Number(e.target.value) })}
               className={styles.range}
             />
           </div>
 
-          {/* Caption / Status Text */}
+          {/* Caption / Heading / Status Text */}
           <div className={styles.section}>
             <span className={styles.label}>
-              {block.kind === 'status' ? 'Status / Note Text' : 'Custom Caption (optional)'}
+              {block.kind === 'heading'
+                ? 'Heading Text'
+                : block.kind === 'status'
+                  ? 'Status / Note Text'
+                  : 'Custom Caption (optional)'}
             </span>
             <input
               type="text"
@@ -490,7 +770,11 @@ export function MobileBlockEditorSheet({
               value={block.caption ?? ''}
               onChange={(e) => onUpdateBlock({ caption: e.target.value })}
               placeholder={
-                block.kind === 'status' ? 'Write a short status or mood…' : 'Leave blank to use item name'
+                block.kind === 'heading'
+                  ? 'Write a banner title or heading…'
+                  : block.kind === 'status'
+                    ? 'Write a short status or mood…'
+                    : 'Leave blank to use item name'
               }
             />
           </div>
@@ -513,8 +797,13 @@ export function MobileBlockEditorSheet({
 
         <footer className={styles.footer}>
           <button type="button" className={styles.dangerBtn} onClick={onRemoveBlock}>
-            Remove from Board
+            Remove
           </button>
+          {onDuplicateBlock && (
+            <button type="button" className={styles.secondaryBtn} onClick={onDuplicateBlock}>
+              Duplicate
+            </button>
+          )}
           <button type="button" className={styles.primaryBtn} onClick={onClose}>
             Done
           </button>

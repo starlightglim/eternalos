@@ -13,10 +13,13 @@ interface MobileStyleSheetProps {
   canvasColor?: string;
   onChangeCanvasColor: (hex: string) => void;
   onUpdateLayoutStyle: (patch: Partial<Pick<MobileLayoutConfig, 'themeStyle' | 'gap'>>) => void;
+  onApplyStyleToAll?: (style: MobileBlockStyle) => void;
   onApplyThemePreset: (preset: ThemePreset) => Promise<void>;
   onUploadWallpaper: (file: File) => Promise<void>;
   onResetAutoLayout: () => void;
   onOpenFullAppearance: () => void;
+  onOpenStoryCard?: () => void;
+  onOpenBazaar?: () => void;
   onClose: () => void;
 }
 
@@ -38,10 +41,13 @@ export function MobileStyleSheet({
   canvasColor,
   onChangeCanvasColor,
   onUpdateLayoutStyle,
+  onApplyStyleToAll,
   onApplyThemePreset,
   onUploadWallpaper,
   onResetAutoLayout,
   onOpenFullAppearance,
+  onOpenStoryCard,
+  onOpenBazaar,
   onClose,
 }: MobileStyleSheetProps) {
   const [busy, setBusy] = useState(false);
@@ -79,7 +85,18 @@ export function MobileStyleSheet({
           {error && <div className={styles.errorBox} role="alert">{error}</div>}
 
           <div className={styles.section}>
-            <span className={styles.label}>Mobile Card Style</span>
+            <div className={styles.labelRow}>
+              <span className={styles.label}>Mobile Card Style</span>
+              {onApplyStyleToAll && (
+                <button
+                  type="button"
+                  className={styles.inlineLinkBtn}
+                  onClick={() => onApplyStyleToAll(curStyle)}
+                >
+                  Apply to All Blocks
+                </button>
+              )}
+            </div>
             <div className={styles.pillRow}>
               {MOBILE_STYLE_OPTIONS.map((opt) => (
                 <button
@@ -177,6 +194,35 @@ export function MobileStyleSheet({
               ))}
             </div>
           </div>
+
+          {(onOpenStoryCard || onOpenBazaar) && (
+            <div className={styles.actionRow}>
+              {onOpenStoryCard && (
+                <button
+                  type="button"
+                  className={styles.primaryBtn}
+                  onClick={() => {
+                    onClose();
+                    onOpenStoryCard();
+                  }}
+                >
+                  Save 9:16 Story Card
+                </button>
+              )}
+              {onOpenBazaar && (
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  onClick={() => {
+                    onClose();
+                    onOpenBazaar();
+                  }}
+                >
+                  Publish to Bazaar
+                </button>
+              )}
+            </div>
+          )}
 
           <div className={styles.actionRow}>
             <button type="button" className={styles.secondaryBtn} onClick={onOpenFullAppearance}>
