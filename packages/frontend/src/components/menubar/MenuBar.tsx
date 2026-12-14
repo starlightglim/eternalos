@@ -917,6 +917,19 @@ export function MenuBar() {
     ],
     special: [
       { label: 'Appearance...', action: handleOpenAppearance },
+      { label: 'Mobile Layout...', action: () => {
+        const { openWindow } = useWindowStore.getState();
+        openWindow({
+          id: 'mobile-layout-studio',
+          title: 'Mobile Layout Studio',
+          position: { x: 180, y: 40 },
+          size: { width: 440, height: 680 },
+          minimized: false,
+          maximized: false,
+          contentType: 'mobile-editor',
+        });
+        setActiveMenu(null);
+      }},
       { label: 'Wallpaper...', action: handleOpenWallpaperPicker },
       { label: 'Sticker Book...', action: handleOpenStickerBook },
       { label: 'Bazaar...', action: handleOpenBazaar },

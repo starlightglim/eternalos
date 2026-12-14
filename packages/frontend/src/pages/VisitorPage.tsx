@@ -477,6 +477,20 @@ export function VisitorPage() {
   // Watermark visibility - only show if not hidden by profile setting
   const showWatermark = !profile?.hideWatermark;
 
+  // On mobile, always use MobileBrowser (handles standalone mobile blocks, stickers & empty state cleanly)
+  if (isMobile) {
+    return (
+      <MobileBrowser
+        isVisitorMode={true}
+        visitorItems={items}
+        visitorSavedWindows={savedWindows}
+        visitorProfile={profile ?? undefined}
+        username={username}
+        ownerUid={profile?.uid}
+      />
+    );
+  }
+
   // Empty desktop state
   if (loadingState === 'empty') {
     return (
@@ -501,21 +515,6 @@ export function VisitorPage() {
           {showWatermark && <Watermark />}
         </div>
       </div>
-    );
-  }
-
-  // Loaded state - render the visitor desktop
-  // On mobile, use MobileBrowser for better touch experience
-  if (isMobile) {
-    return (
-      <MobileBrowser
-        isVisitorMode={true}
-        visitorItems={items}
-        visitorSavedWindows={savedWindows}
-        visitorProfile={profile ?? undefined}
-        username={username}
-        ownerUid={profile?.uid}
-      />
     );
   }
 

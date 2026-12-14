@@ -40,6 +40,12 @@ export type {
   AppGrantedPermissions,
   AppGrantApproval,
   UserProfile,
+  MobileBlockShape,
+  MobileBlockStyle,
+  MobileBlockKind,
+  MobileLayoutBlock,
+  MobileStickerOverlay,
+  MobileLayoutConfig,
   SoundType,
   SoundPack,
   CursorState,
@@ -73,7 +79,7 @@ export interface WindowState {
   preMaximizedPosition?: { x: number; y: number };
   preMaximizedSize?: { width: number; height: number };
   // Content information
-  contentType: 'folder' | 'image' | 'text' | 'markdown' | 'code' | 'get-info' | 'about' | 'wallpaper' | 'welcome' | 'search' | 'preferences' | 'trash' | 'audio' | 'video' | 'pdf' | 'calculator' | 'clock' | 'link' | 'appearance' | 'widget' | 'css-editor' | 'sticker-book' | 'share-dialog' | 'profile' | 'agent-chat' | 'bazaar' | 'cursor-creator' | 'developer-studio' | 'app' | 'app-preview' | 'console-player' | 'cartridge-editor' | 'fetch' | 'messenger';
+  contentType: 'folder' | 'image' | 'text' | 'markdown' | 'code' | 'get-info' | 'about' | 'wallpaper' | 'welcome' | 'search' | 'preferences' | 'trash' | 'audio' | 'video' | 'pdf' | 'calculator' | 'clock' | 'link' | 'appearance' | 'widget' | 'css-editor' | 'sticker-book' | 'share-dialog' | 'profile' | 'agent-chat' | 'bazaar' | 'cursor-creator' | 'developer-studio' | 'app' | 'app-preview' | 'console-player' | 'cartridge-editor' | 'fetch' | 'messenger' | 'mobile-editor';
 
   contentId?: string; // Reference to DesktopItem id if applicable
   launchFileId?: string; // Double-clicked file ID to pass to a custom handler app

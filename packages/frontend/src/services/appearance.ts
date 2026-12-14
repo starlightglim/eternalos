@@ -4,6 +4,7 @@
  */
 
 import type { UserProfile } from '../types';
+import type { MobileLayoutConfig } from '../types';
 import { API_URL, apiRequest, getAuthToken } from './transport';
 
 // ============ Wallpaper Upload API ============
@@ -127,6 +128,8 @@ export interface ProfileUpdateRequest {
   analyticsEnabled?: boolean;
   // Sound customization
   soundPack?: { name: string; sounds: Partial<Record<string, string>> };
+  // Mobile modular board layout (null clears back to auto-translation)
+  mobileLayout?: MobileLayoutConfig | null;
 }
 
 export interface ProfileUpdateResponse {
@@ -155,6 +158,7 @@ export interface ProfileUpdateResponse {
     designTokens?: Record<string, string | number | boolean>;
     customCSS?: string;
     hideWatermark?: boolean;
+    mobileLayout?: MobileLayoutConfig;
   };
 }
 

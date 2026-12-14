@@ -1,0 +1,594 @@
+/* MobileBoardBlock — Mixed-shape modular tiles across 5 aesthetic styles */
+
+.block {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.block:active {
+  transform: scale(0.98);
+}
+
+/* ============ SHAPES ============ */
+.shape_rect {
+  border-radius: 2px;
+}
+
+.shape_rounded {
+  border-radius: 16px;
+}
+
+.shape_circle {
+  border-radius: 50%;
+  aspect-ratio: 1 / 1;
+  align-self: center;
+  justify-self: center;
+  width: 100%;
+  max-height: 100%;
+}
+
+.shape_oval {
+  border-radius: 50% / 50%;
+}
+
+.shape_polaroid {
+  border-radius: 2px;
+  padding: 6px 6px 2px 6px;
+  background: #fffdf8 !important;
+  color: #1c1917 !important;
+  border: 1px solid #d6cec0 !important;
+  box-shadow: 0 5px 14px rgba(15, 23, 42, 0.22) !important;
+}
+
+.shape_polaroid .inner {
+  border: 1px solid rgba(28, 25, 23, 0.1);
+  background: #f8f4ec;
+}
+
+.shape_polaroidStatus {
+  padding-bottom: 18px;
+}
+
+.shape_window {
+  border-radius: 0;
+}
+
+.shape_frameless {
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border-radius: 4px;
+}
+
+/* ============ FRAME STYLES ============ */
+
+/* Inherit Desktop Theme */
+.style_inherit {
+  background: var(--window-bg, #ffffff);
+  color: var(--window-text-color, #111827);
+  border: 1.5px solid var(--appearance-window-border, #111111);
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.18);
+  font-family: var(--font-geneva, -apple-system, BlinkMacSystemFont, sans-serif);
+}
+
+/* Retro 98 / Winamp Bevel */
+.style_retro {
+  background: #d4d7de;
+  color: #111318;
+  border-top: 2px solid #ffffff;
+  border-left: 2px solid #ffffff;
+  border-right: 2px solid #2e3340;
+  border-bottom: 2px solid #2e3340;
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.35);
+  font-family: var(--font-monaco, 'Monaco', 'Courier New', monospace);
+}
+
+/* Warm Scrapbook / Zine */
+.style_scrapbook {
+  background: #fffaf0;
+  color: #292018;
+  border: 1.5px solid #292018;
+  box-shadow: 3px 3px 0 rgba(41, 32, 24, 0.22);
+  font-family: var(--font-chicago, 'ChiKareGo2', monospace);
+}
+
+/* Translucent Glass */
+.style_glass {
+  background: rgba(255, 255, 255, 0.58);
+  color: #0f172a;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+}
+
+/* Clean Minimal */
+.style_minimal {
+  background: #ffffff;
+  color: #111827;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+}
+
+/* Window Title Bar (when shape === 'window') */
+.winBar {
+  height: 20px;
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  background: linear-gradient(90deg, #0b246b, #2368b8);
+  color: #ffffff;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.25);
+  font-family: var(--font-chicago, monospace);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.style_inherit .winBar {
+  color: var(--appearance-title-text, #ffffff);
+}
+
+.style_retro .winBar {
+  background: linear-gradient(90deg, #0b246b, #2368b8);
+  color: #ffffff;
+}
+
+.style_scrapbook .winBar {
+  background: #f2e4c9;
+  color: #292018;
+  border-bottom: 1.5px solid #292018;
+}
+
+.style_glass .winBar {
+  background: rgba(255, 255, 255, 0.65);
+  color: #0f172a;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.7);
+}
+
+.style_minimal .winBar {
+  background: #f8fafc;
+  color: #111827;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.winBarDot {
+  width: 7px;
+  height: 7px;
+  border: 1px solid currentColor;
+  flex-shrink: 0;
+}
+
+.winBarTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inner {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+
+.polaroidCaption {
+  padding: 5px 4px 7px;
+  text-align: center;
+  font-family: var(--font-geneva, -apple-system, BlinkMacSystemFont, sans-serif);
+  font-size: 10.5px;
+  line-height: 1.3;
+  font-weight: 600;
+  color: #33302c;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* ============ CONTENT RENDERERS ============ */
+.imageWrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.fullImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.imageCaptionPill {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Folder Portal */
+.folderBody {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 8px;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.folderThumbs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 2px;
+}
+
+.folderThumb {
+  width: 34px;
+  height: 34px;
+  object-fit: cover;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  margin: 0 -7px;
+  border-radius: 3px;
+}
+
+.folderIconWrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.folderName {
+  font-size: 11px;
+  font-weight: 700;
+  max-width: 92%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folderCount {
+  font-size: 9.5px;
+  opacity: 0.72;
+}
+
+/* Status / Bio Card */
+.statusBody {
+  width: 100%;
+  height: 100%;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+  box-sizing: border-box;
+}
+
+.statusPin {
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.statusText {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.35;
+  font-weight: 600;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  word-break: break-word;
+}
+
+/* Sticky Note */
+.stickyBody {
+  width: 100%;
+  height: 100%;
+  padding: 9px;
+  color: #1f1b10;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  overflow: hidden;
+}
+
+.stickyText {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.38;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: hidden;
+}
+
+/* Holiday Tree Mini Preview */
+.treePreview {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #0a1428;
+  overflow: hidden;
+}
+
+.treeMiniCanvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+  display: block;
+}
+
+.treeOverlayBadge {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 4px;
+  padding: 2px 6px;
+  background: rgba(6, 12, 8, 0.86);
+  border: 1px solid #00ff66;
+  color: #00ff66;
+  font-family: var(--font-monaco, monospace);
+  font-size: 9px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.treeBadgeCount {
+  color: #ffd23f;
+  flex-shrink: 0;
+}
+
+/* Guestbook Preview */
+.guestbookBody {
+  width: 100%;
+  height: 100%;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.guestbookTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.guestbookTitle {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.guestbookCount {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.1);
+}
+
+.guestbookSnippet {
+  font-size: 10.5px;
+  line-height: 1.38;
+  opacity: 0.86;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+/* Link Board Preview */
+.linkBoardBody {
+  width: 100%;
+  height: 100%;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.linkBoardTitle {
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.linkBoardChips {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.linkBoardChip {
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.linkBoardEmpty {
+  font-size: 9.5px;
+  opacity: 0.65;
+}
+
+/* Text / Markdown Preview */
+.textBody {
+  width: 100%;
+  height: 100%;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.textTitle {
+  font-size: 11px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.textExcerpt {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.38;
+  opacity: 0.8;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+}
+
+/* Single Link Tile */
+.linkBody {
+  width: 100%;
+  height: 100%;
+  padding: 6px 9px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+}
+
+.linkMeta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.linkName {
+  font-size: 10.5px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.linkDomain {
+  font-size: 9px;
+  opacity: 0.65;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.linkArrow {
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0.65;
+}
+
+/* Fallback / Video / PDF / App */
+.fallbackBody {
+  width: 100%;
+  height: 100%;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.fallbackLabel {
+  font-size: 10.5px;
+  font-weight: 700;
+  max-width: 94%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mediaPill {
+  font-size: 8.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(15, 23, 42, 0.14);
+  letter-spacing: 0.04em;
+}
+
+/* ============ EDIT MODE OVERLAYS ============ */
+.editing {
+  outline: 1.5px dashed rgba(37, 99, 235, 0.65);
+  outline-offset: 1px;
+}
+
+.selected {
+  outline: 2.5px solid #2563eb !important;
+  outline-offset: 2px;
+  z-index: 4;
+}
+
+.editBadge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #ffffff;
+  font-family: var(--font-monaco, monospace);
+  font-size: 9px;
+  font-weight: 700;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.privateTag {
+  color: #fde047;
+}

@@ -8,7 +8,7 @@
  */
 
 import type { Env } from '../index';
-import type { DesktopItem, UserProfile, SoundPack, UserRecord, WindowStyleOverride } from '../types';
+import type { DesktopItem, MobileLayoutConfig, UserProfile, SoundPack, UserRecord, WindowStyleOverride } from '../types';
 
 /**
  * True when the account behind `uid` is soft-deleted (`deletedAt` set on its
@@ -58,6 +58,7 @@ interface VisitorResponse {
   variants?: Record<string, string>;
   // Sound customization
   soundPack?: SoundPack;
+  mobileLayout?: MobileLayoutConfig;
   // Profile fields
   bio?: string;
   profileLinks?: { title: string; url: string }[];
@@ -109,6 +110,7 @@ function buildVisitorResponse(
     designTokens: data.profile?.designTokens,
     variants: data.profile?.variants,
     soundPack: data.profile?.soundPack,
+    mobileLayout: data.profile?.mobileLayout,
     bio: data.profile?.bio,
     profileLinks: data.profile?.profileLinks,
     shareDescription: data.profile?.shareDescription,

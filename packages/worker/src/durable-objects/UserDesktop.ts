@@ -12,6 +12,12 @@ import type {
   CustomCSSVersion,
   DesktopItem,
   UserProfile,
+  MobileLayoutConfig,
+  MobileLayoutBlock,
+  MobileBlockShape,
+  MobileBlockStyle,
+  MobileBlockKind,
+  MobileStickerOverlay,
   GuestbookConfig,
   GuestbookEntry,
   HolidayTrinketKind,
@@ -87,6 +93,7 @@ const CLEARABLE_APPEARANCE_FIELDS: ReadonlySet<keyof UserProfile> = new Set([
   'customCSS',
   'designTokens',
   'variants',
+  'mobileLayout',
 ]);
 
 /**
@@ -153,6 +160,7 @@ const VISITOR_PROFILE_FIELDS = [
   'profileLinks',
   'shareDescription',
   'soundPack',
+  'mobileLayout',
 ] as const satisfies readonly (keyof UserProfile)[];
 
 export type VisitorProfile = Pick<UserProfile, (typeof VISITOR_PROFILE_FIELDS)[number]>;
@@ -1321,6 +1329,7 @@ export class UserDesktop {
       'shareDescription',
       'analyticsEnabled',
       'soundPack',
+      'mobileLayout',
     ];
     const filteredUpdates: Partial<UserProfile> = {};
 
@@ -1658,6 +1667,96 @@ export class UserDesktop {
           }
         }
       }
+    }
+
+    // Validate & sanitize mobileLayout (bounded modular board + first-party stickers)
+    if (filteredUpdates.mobileLayout !== undefined && filteredUpdates.mobileLayout !== null) {
+      const raw = filteredUpdates.mobileLayout as unknown;
+      if (typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new HttpError(400, 'Invalid mobileLayout format');
+      }
+      const cfg = raw as Record<string, unknown>;
+      const validShapes = new Set<MobileBlockShape>([
+        'rect', 'rounded', 'circle', 'oval', 'polaroid', 'window', 'frameless',
+      ]);
+      const validStyles = new Set<MobileBlockStyle>([
+        'inherit', 'retro', 'scrapbook', 'glass', 'minimal',
+      ]);
+      const validKinds = new Set<MobileBlockKind>(['item', 'profile', 'music-deck', 'status']);
+      const validGaps = new Set(['tight', 'normal', 'airy']);
+
+      const rawBlocks = Array.isArray(cfg.blocks) ? cfg.blocks : [];
+      const blocks: MobileLayoutBlock[] = [];
+      for (const b of rawBlocks.slice(0, 48)) {
+        if (!b || typeof b !== 'object' || Array.isArray(b)) continue;
+        const br = b as Record<string, unknown>;
+        if (typeof br.id !== 'string' || br.id.length === 0 || br.id.length > 100) continue;
+        if (typeof br.kind !== 'string' || !validKinds.has(br.kind as MobileBlockKind)) continue;
+        const colSpan = Number(br.colSpan);
+        const rowSpan = Number(br.rowSpan);
+        const clampedCol = (colSpan >= 1 && colSpan <= 4 ? Math.round(colSpan) : 2) as 1 | 2 | 3 | 4;
+        const clampedRow = (rowSpan >= 1 && rowSpan <= 3 ? Math.round(rowSpan) : 2) as 1 | 2 | 3;
+        const shape: MobileBlockShape =
+          typeof br.shape === 'string' && validShapes.has(br.shape as MobileBlockShape)
+            ? (br.shape as MobileBlockShape)
+            : 'rect';
+        const block: MobileLayoutBlock = {
+          id: br.id,
+          kind: br.kind as MobileBlockKind,
+          colSpan: clampedCol,
+          rowSpan: clampedRow,
+          shape,
+        };
+        if (typeof br.itemId === 'string' && br.itemId.length > 0 && br.itemId.length <= 120) {
+          block.itemId = br.itemId;
+        }
+        if (typeof br.tilt === 'number' && Number.isFinite(br.tilt)) {
+          block.tilt = Math.max(-6, Math.min(6, Math.round(br.tilt * 10) / 10));
+        }
+        if (typeof br.caption === 'string') {
+          const cleanCaption = sanitizePlainText(br.caption, 160);
+          if (cleanCaption) block.caption = cleanCaption;
+        }
+        if (typeof br.frameStyle === 'string' && validStyles.has(br.frameStyle as MobileBlockStyle)) {
+          block.frameStyle = br.frameStyle as MobileBlockStyle;
+        }
+        blocks.push(block);
+      }
+
+      const rawStickers = Array.isArray(cfg.stickers) ? cfg.stickers : [];
+      const stickers: MobileStickerOverlay[] = [];
+      for (const s of rawStickers.slice(0, 24)) {
+        if (!s || typeof s !== 'object' || Array.isArray(s)) continue;
+        const sr = s as Record<string, unknown>;
+        if (typeof sr.id !== 'string' || sr.id.length === 0 || sr.id.length > 100) continue;
+        if (typeof sr.src !== 'string' || sr.src.length === 0 || sr.src.length > 512) continue;
+        if (sr.src.includes('..') || sr.src.includes('\\')) continue;
+        const safeSrc =
+          /^builtin:[a-z0-9_-]{1,40}$/i.test(sr.src) ||
+          /^\/api\/sticker-book\/[A-Za-z0-9._~/%-]+$/.test(sr.src) ||
+          /^\/api\/files\/[A-Za-z0-9._~/%-]+$/.test(sr.src);
+        if (!safeSrc) continue;
+        const x = typeof sr.x === 'number' && Number.isFinite(sr.x) ? Math.max(0, Math.min(100, Math.round(sr.x * 10) / 10)) : 50;
+        const y = typeof sr.y === 'number' && Number.isFinite(sr.y) ? Math.max(0, Math.min(100, Math.round(sr.y * 10) / 10)) : 20;
+        const size = typeof sr.size === 'number' && Number.isFinite(sr.size) ? Math.max(32, Math.min(140, Math.round(sr.size))) : 64;
+        const rotation = typeof sr.rotation === 'number' && Number.isFinite(sr.rotation) ? Math.max(-45, Math.min(45, Math.round(sr.rotation))) : 0;
+        stickers.push({ id: sr.id, src: sr.src, x, y, size, rotation });
+      }
+
+      const sanitizedLayout: MobileLayoutConfig = {
+        customized: cfg.customized === true,
+        themeStyle:
+          typeof cfg.themeStyle === 'string' && validStyles.has(cfg.themeStyle as MobileBlockStyle)
+            ? (cfg.themeStyle as MobileBlockStyle)
+            : 'inherit',
+        gap:
+          typeof cfg.gap === 'string' && validGaps.has(cfg.gap)
+            ? (cfg.gap as 'tight' | 'normal' | 'airy')
+            : 'normal',
+        blocks,
+        ...(stickers.length > 0 ? { stickers } : {}),
+      };
+      filteredUpdates.mobileLayout = sanitizedLayout;
     }
 
     // Apply the update. `null` values (gated above to the clearable

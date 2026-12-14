@@ -1,0 +1,392 @@
+/* MobileBoard — Touch-first 4-column modular scrapbook/retro-web mobile canvas */
+
+:where(.mobileShell) {
+  background-color: var(--custom-desktop-color, var(--platinum, #c0c0c0));
+}
+
+.mobileShell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100dvh;
+  position: relative;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.embeddedShell {
+  height: 100%;
+}
+
+/* Top Bar */
+.topBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: max(8px, env(safe-area-inset-top)) 10px 8px;
+  background: rgba(255, 255, 255, 0.82);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.12);
+  backdrop-filter: blur(12px);
+  color: #111827;
+  z-index: 20;
+  flex-shrink: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+}
+
+.embeddedShell .topBar {
+  padding-top: 8px;
+}
+
+.bar_retro {
+  background: #c8ccd4;
+  border-bottom: 2px solid #2b303c;
+  backdrop-filter: none;
+  font-family: var(--font-monaco, monospace);
+}
+
+.bar_scrapbook {
+  background: #fffaf0;
+  border-bottom: 1.5px solid #292018;
+  backdrop-filter: none;
+  font-family: var(--font-chicago, monospace);
+}
+
+.topLeft {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.handleBadge {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topRight {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.topBtn {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  background: rgba(255, 255, 255, 0.85);
+  color: #111827;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.bar_retro .topBtn {
+  border-radius: 0;
+  height: 24px;
+  background: #d4d7de;
+  border-top: 2px solid #ffffff;
+  border-left: 2px solid #ffffff;
+  border-right: 2px solid #2b303c;
+  border-bottom: 2px solid #2b303c;
+  font-size: 10px;
+}
+
+.topBtnActive {
+  background: #111827 !important;
+  color: #ffffff !important;
+  border-color: #111827 !important;
+}
+
+/* Scrollable Board Area */
+.scrollArea {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 12px 12px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: relative;
+  z-index: 2;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Profile Bio Card */
+.profileCard {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  backdrop-filter: blur(10px);
+  color: #111827;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+}
+
+.card_retro {
+  border-radius: 0;
+  background: #d4d7de;
+  border-top: 2px solid #ffffff;
+  border-left: 2px solid #ffffff;
+  border-right: 2px solid #2b303c;
+  border-bottom: 2px solid #2b303c;
+  backdrop-filter: none;
+  font-family: var(--font-monaco, monospace);
+}
+
+.card_scrapbook {
+  border-radius: 4px;
+  background: #fffaf0;
+  border: 1.5px solid #292018;
+  box-shadow: 2px 2px 0 rgba(41, 32, 24, 0.18);
+  backdrop-filter: none;
+}
+
+.bio {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.42;
+}
+
+.profileLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.profileChip {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  background: #ffffff;
+  color: #111827;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.editBanner {
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(17, 24, 39, 0.86);
+  color: #ffffff;
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* 4-Column Dense Modular Board */
+.boardStage {
+  position: relative;
+  width: 100%;
+  min-height: 260px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 86px;
+  grid-auto-flow: dense;
+  width: 100%;
+}
+
+.gap_tight {
+  gap: 6px;
+}
+
+.gap_normal {
+  gap: 11px;
+}
+
+.gap_airy {
+  gap: 16px;
+}
+
+/* Freeform Sticker Overlay Layer */
+.stickerLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+  overflow: visible;
+}
+
+.stickerLayerEditable {
+  pointer-events: none;
+}
+
+.stickerItem {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  touch-action: none;
+}
+
+.stickerLayerEditable .stickerItem {
+  pointer-events: auto;
+  cursor: grab;
+  outline: 1.5px dashed rgba(37, 99, 235, 0.65);
+  border-radius: 6px;
+}
+
+.stickerSelected {
+  outline: 2.5px solid #2563eb !important;
+  background: rgba(37, 99, 235, 0.1);
+}
+
+.stickerImg {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.25));
+  pointer-events: none;
+}
+
+/* Empty / Error State */
+.stateCard {
+  margin: auto 0;
+  padding: 28px 18px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  color: #111827;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+}
+
+.stateCard p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #475569;
+  max-width: 280px;
+  line-height: 1.45;
+}
+
+.retryBtn {
+  margin-top: 4px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: none;
+  background: #111827;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Bottom Bar */
+.bottomBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px max(10px, env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.88);
+  border-top: 1px solid rgba(15, 23, 42, 0.12);
+  backdrop-filter: blur(12px);
+  z-index: 20;
+  flex-shrink: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+}
+
+.embeddedShell .bottomBar {
+  padding-bottom: 8px;
+}
+
+.dockBtn,
+.dockBtnPrimary {
+  flex: 1;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: #ffffff;
+  color: #111827;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dockBtnPrimary {
+  background: #111827;
+  border-color: #111827;
+  color: #ffffff;
+}
+
+.dockBtnActive {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.visitorTag {
+  font-size: 12px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.visitorBtns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ctaLink {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: #111827;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.toast {
+  position: fixed;
+  bottom: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: #111827;
+  color: #ffffff;
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  z-index: 9600;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+  white-space: nowrap;
+}
+
+.embeddedShell .toast {
+  position: absolute;
+}

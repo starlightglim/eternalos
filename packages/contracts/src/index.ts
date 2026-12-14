@@ -515,6 +515,75 @@ export interface UserProfile {
   // validates the URL prefix (/api/sounds/…), not the slot names, so keys are
   // deliberately not constrained to a fixed enum here.
   soundPack?: { name: string; sounds: Partial<Record<string, string>> };
+  // Mobile-first modular board layout & sticker overlay configuration
+  mobileLayout?: MobileLayoutConfig;
+}
+
+// ---------------------------------------------------------------------------
+// Mobile-first modular board layout
+// ---------------------------------------------------------------------------
+
+export type MobileBlockShape =
+  | 'rect'
+  | 'rounded'
+  | 'circle'
+  | 'oval'
+  | 'polaroid'
+  | 'window'
+  | 'frameless';
+
+export type MobileBlockStyle =
+  | 'inherit'
+  | 'retro'
+  | 'scrapbook'
+  | 'glass'
+  | 'minimal';
+
+export type MobileBlockKind = 'item' | 'profile' | 'music-deck' | 'status';
+
+export interface MobileLayoutBlock {
+  id: string;
+  kind: MobileBlockKind;
+  /** DesktopItem ID when kind === 'item' */
+  itemId?: string;
+  /** Width in columns on the 4-column mobile grid */
+  colSpan: 1 | 2 | 3 | 4;
+  /** Height in grid rows */
+  rowSpan: 1 | 2 | 3;
+  shape: MobileBlockShape;
+  /** Optional subtle scrapbook tilt in degrees (-6 to 6) */
+  tilt?: number;
+  /** Optional custom caption, label, or status text */
+  caption?: string;
+  /** Optional per-block visual style override */
+  frameStyle?: MobileBlockStyle;
+}
+
+export interface MobileStickerOverlay {
+  id: string;
+  /** First-party '/api/sticker-book/...' or '/api/files/...' or 'builtin:...' */
+  src: string;
+  /** Horizontal position in percent (0..100) across the board */
+  x: number;
+  /** Vertical position in percent (0..100) down the board */
+  y: number;
+  /** Display size in pixels (32..140) */
+  size: number;
+  /** Rotation in degrees (-45..45) */
+  rotation: number;
+}
+
+export interface MobileLayoutConfig {
+  /** When true, render these explicit blocks; otherwise auto-translate desktop items */
+  customized?: boolean;
+  /** Global mobile card visual preset */
+  themeStyle?: MobileBlockStyle;
+  /** Grid gap density */
+  gap?: 'tight' | 'normal' | 'airy';
+  /** Ordered list of blocks on the 4-column mobile board (max 48) */
+  blocks: MobileLayoutBlock[];
+  /** Freeform sticker overlay layer on top of the mobile board (max 24) */
+  stickers?: MobileStickerOverlay[];
 }
 
 // ---------------------------------------------------------------------------

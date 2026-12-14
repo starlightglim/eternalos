@@ -3,7 +3,7 @@
  * desktop, including the flat appearance → profile transform.
  */
 
-import type { DesktopItem, UserProfile } from '../types';
+import type { DesktopItem, MobileLayoutConfig, UserProfile } from '../types';
 import { ApiError, publicGet } from './transport';
 import type { SavedWindowState } from './desktop';
 
@@ -27,6 +27,8 @@ interface VisitorApiResponse {
   variants?: Record<string, string>;
   // Sound customization
   soundPack?: { name: string; sounds: Record<string, string> };
+  // Mobile modular board layout
+  mobileLayout?: MobileLayoutConfig;
   // Profile fields
   bio?: string;
   profileLinks?: { title: string; url: string }[];
@@ -72,6 +74,7 @@ export async function fetchVisitorDesktop(username: string, signal?: AbortSignal
       designTokens: data.designTokens,
       variants: data.variants,
       soundPack: data.soundPack,
+      mobileLayout: data.mobileLayout,
       bio: data.bio,
       profileLinks: data.profileLinks,
       shareDescription: data.shareDescription,

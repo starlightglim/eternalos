@@ -34,6 +34,7 @@ const CSSEditor = lazy(() => import('../viewers/CSSEditor').then(({ CSSEditor: c
 const StickerBook = lazy(() => import('../viewers/StickerBook').then(({ StickerBook: component }) => ({ default: component })));
 const BazaarWindow = lazy(() => import('../viewers/BazaarWindow').then(({ BazaarWindow: component }) => ({ default: component })));
 const MessengerWindow = lazy(() => import('../viewers/MessengerWindow').then(({ MessengerWindow: component }) => ({ default: component })));
+const MobileLayoutStudio = lazy(() => import('../mobile/MobileLayoutStudio').then(({ MobileLayoutStudio: component }) => ({ default: component })));
 const CursorCreator = lazy(() => import('../viewers/CursorCreator').then(({ CursorCreator: component }) => ({ default: component })));
 const ShareDialog = lazy(() => import('../viewers/ShareDialog').then(({ ShareDialog: component }) => ({ default: component })));
 const ProfileWindow = lazy(() => import('../viewers/ProfileWindow').then(({ ProfileWindow: component }) => ({ default: component })));
@@ -211,7 +212,7 @@ function MissingContent({ message, dark = false }: { message: string; dark?: boo
  * Renders content inside a window based on its type
  * Uses real viewers for images and text, folder view for folders
  */
-const WindowContent = memo(function WindowContent({
+export const WindowContent = memo(function WindowContent({
   windowId,
   contentType,
   contentId,
@@ -362,6 +363,9 @@ const WindowContent = memo(function WindowContent({
 
     case 'messenger':
       return <MessengerWindow />;
+
+    case 'mobile-editor':
+      return <MobileLayoutStudio />;
 
     case 'cursor-creator':
       return <CursorCreator />;
