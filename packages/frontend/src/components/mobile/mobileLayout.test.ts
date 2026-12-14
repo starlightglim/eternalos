@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vitest';
-import type { DesktopItem, UserProfile } from '../../types';
-import { buildAutoMobileLayout, resolveMobileLayout } from './mobileLayout';
+import type { DesktopItem, MobileLayoutBlock, UserProfile } from '../../types';
+import {
+  buildAutoMobileLayout,
+  insertBlockAt,
+  placeBlockAt,
+  pointerToGridCell,
+  resolveMobileLayout,
+} from './mobileLayout';
 
 function makeItem(overrides: Partial<DesktopItem> & Pick<DesktopItem, 'id' | 'type' | 'name'>): DesktopItem {
   return {
@@ -75,5 +81,41 @@ describe('mobileLayout auto-translation and resolution', () => {
     const visitorResolved = resolveMobileLayout(profile, items, true);
     expect(visitorResolved.blocks.map((b) => b.id)).toEqual(['b1', 'b3']);
     expect(visitorResolved.themeStyle).toBe('scrapbook');
+  });
+
+  test('placeBlockAt allows intentional empty gaps and nudges only colliding blocks', () => {
+    const initial: MobileLayoutBlock[] = [
+      { id: 'a', kind: 'status', col: 1, row: 1, colSpan: 2, rowSpan: 2, shape: 'rect' },
+      { id: 'b', kind: 'status', col: 3, row: 1, colSpan: 2, rowSpan: 2, shape: 'circle' },
+    ];
+
+    // Move 'a' to row 5, col 3 (leaving rows 1..4 on left intentionally empty!)
+    const moved = placeBlockAt(initial, 'a', 3, 5);
+    expect(moved.find((x) => x.id === 'a')).toMatchObject({ col: 3, row: 5 });
+    expect(moved.find((x) => x.id === 'b')).toMatchObject({ col: 3, row: 1 });
+
+    // Now move 'a' right onto 'b' at (3, 1) -> 'a' wins (3, 1), 'b' shifts down to row 3
+    const collided = placeBlockAt(moved, 'a', 3, 1);
+    expect(collided.find((x) => x.id === 'a')).toMatchObject({ col: 3, row: 1 });
+    expect(collided.find((x) => x.id === 'b')).toMatchObject({ col: 3, row: 3 });
+  });
+
+  test('insertBlockAt drops a file into a specific chosen cell and pointerToGridCell clamps cleanly', () => {
+    const existing: MobileLayoutBlock[] = [
+      { id: 'a', kind: 'status', col: 1, row: 1, colSpan: 2, rowSpan: 2, shape: 'rect' },
+    ];
+    const added = insertBlockAt(
+      existing,
+      { id: 'new-1', kind: 'music-deck', colSpan: 3, rowSpan: 2, shape: 'window' },
+      2,
+      3
+    );
+    expect(added.find((x) => x.id === 'new-1')).toMatchObject({ col: 2, row: 3, colSpan: 3, rowSpan: 2 });
+    expect(added.find((x) => x.id === 'a')).toMatchObject({ col: 1, row: 1 });
+
+    // Far right pointer for a 3-col block clamps to col 2 (2 + 3 - 1 = 4)
+    const cell = pointerToGridCell(380, 180, { left: 0, top: 0, width: 360 }, 8, 3, 2, 10);
+    expect(cell.col).toBe(2);
+    expect(cell.row).toBeGreaterThanOrEqual(1);
   });
 });

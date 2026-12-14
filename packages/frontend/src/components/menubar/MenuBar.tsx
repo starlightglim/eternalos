@@ -922,8 +922,8 @@ export function MenuBar() {
         openWindow({
           id: 'mobile-layout-studio',
           title: 'Mobile Layout Studio',
-          position: { x: 180, y: 40 },
-          size: { width: 440, height: 680 },
+          position: { x: 100, y: 36 },
+          size: { width: 720, height: 670 },
           minimized: false,
           maximized: false,
           contentType: 'mobile-editor',

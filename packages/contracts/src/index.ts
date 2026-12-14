@@ -546,10 +546,14 @@ export interface MobileLayoutBlock {
   kind: MobileBlockKind;
   /** DesktopItem ID when kind === 'item' */
   itemId?: string;
+  /** Explicit 1-based column start on the 4-column grid (1..4) */
+  col?: number;
+  /** Explicit 1-based row start on the mobile grid (1..40) */
+  row?: number;
   /** Width in columns on the 4-column mobile grid */
   colSpan: 1 | 2 | 3 | 4;
   /** Height in grid rows */
-  rowSpan: 1 | 2 | 3;
+  rowSpan: 1 | 2 | 3 | 4;
   shape: MobileBlockShape;
   /** Optional subtle scrapbook tilt in degrees (-6 to 6) */
   tilt?: number;

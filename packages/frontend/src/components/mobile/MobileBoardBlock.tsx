@@ -40,8 +40,12 @@ interface MobileBoardBlockProps {
   globalStyle: MobileBlockStyle;
   editMode: boolean;
   selected: boolean;
+  dragging?: boolean;
+  dragOffset?: { x: number; y: number } | null;
   isVisitorMode: boolean;
   onActivate: () => void;
+  onDragPointerDown?: (e: React.PointerEvent) => void;
+  onResizePointerDown?: (e: React.PointerEvent) => void;
 }
 
 function getDomain(url?: string): string {
@@ -61,8 +65,12 @@ export function MobileBoardBlock({
   globalStyle,
   editMode,
   selected,
+  dragging = false,
+  dragOffset = null,
   isVisitorMode,
   onActivate,
+  onDragPointerDown,
+  onResizePointerDown,
 }: MobileBoardBlockProps) {
   const effectiveStyle: MobileBlockStyle =
     block.frameStyle && block.frameStyle !== 'inherit' ? block.frameStyle : globalStyle;
@@ -117,10 +125,22 @@ export function MobileBoardBlock({
   const showPolaroidFoot = block.shape === 'polaroid' && block.kind !== 'status';
   const isStatusPolaroid = block.shape === 'polaroid' && block.kind === 'status';
 
+  const baseTransform = block.tilt ? `rotate(${block.tilt}deg)` : '';
+  const dragTransform =
+    dragging && dragOffset
+      ? `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0) scale(1.03) ${baseTransform}`.trim()
+      : baseTransform || undefined;
+
   const gridStyle: React.CSSProperties = {
-    gridColumn: `span ${block.colSpan}`,
-    gridRow: `span ${block.rowSpan}`,
-    ...(block.tilt ? { transform: `rotate(${block.tilt}deg)` } : {}),
+    gridColumn:
+      typeof block.col === 'number'
+        ? `${block.col} / span ${block.colSpan}`
+        : `span ${block.colSpan}`,
+    gridRow:
+      typeof block.row === 'number'
+        ? `${block.row} / span ${block.rowSpan}`
+        : `span ${block.rowSpan}`,
+    ...(dragTransform ? { transform: dragTransform } : {}),
   };
 
   const renderContent = () => {
@@ -339,44 +359,73 @@ export function MobileBoardBlock({
       style={gridStyle}
       className={[
         styles.block,
-        styles[`shape_${block.shape}`],
-        isStatusPolaroid ? styles.shape_polaroidStatus : '',
-        styles[`style_${effectiveStyle}`],
         editMode ? styles.editing : '',
         selected ? styles.selected : '',
+        dragging ? styles.dragging : '',
       ]
         .filter(Boolean)
         .join(' ')}
-      onClick={onActivate}
+      onPointerDown={editMode ? onDragPointerDown : undefined}
+      onClick={editMode ? undefined : onActivate}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           onActivate();
         }
       }}
-      aria-label={editMode ? `Edit ${label} block` : `Open ${label}`}
+      aria-label={editMode ? `Move or edit ${label} block` : `Open ${label}`}
     >
-      {showWindowBar && (
-        <div
-          className={styles.winBar}
-          {...(effectiveStyle === 'inherit' ? { 'eos-part': 'titlebar' } : {})}
-        >
-          <span className={styles.winBarDot} aria-hidden="true" />
-          <span className={styles.winBarTitle}>{label}</span>
-        </div>
-      )}
+      <div
+        className={[
+          styles.surface,
+          styles[`shape_${block.shape}`],
+          isStatusPolaroid ? styles.shape_polaroidStatus : '',
+          styles[`style_${effectiveStyle}`],
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
+        {showWindowBar && (
+          <div
+            className={styles.winBar}
+            {...(effectiveStyle === 'inherit' ? { 'eos-part': 'titlebar' } : {})}
+          >
+            <span className={styles.winBarDot} aria-hidden="true" />
+            <span className={styles.winBarTitle}>{label}</span>
+          </div>
+        )}
 
-      <div className={styles.inner}>{renderContent()}</div>
+        <div className={styles.inner}>{renderContent()}</div>
 
-      {showPolaroidFoot && <div className={styles.polaroidCaption}>{label}</div>}
+        {showPolaroidFoot && <div className={styles.polaroidCaption}>{label}</div>}
+      </div>
 
       {editMode && (
-        <div className={styles.editBadge} aria-hidden="true">
-          <span>
-            {block.colSpan}×{block.rowSpan}
-          </span>
-          {!isVisitorMode && item && !item.isPublic && (
-            <span className={styles.privateTag}>PRIV</span>
+        <div className={styles.editOverlay} data-theme-immune="true">
+          <div className={styles.editBadge} aria-hidden="true">
+            <span>
+              {block.colSpan}×{block.rowSpan}
+            </span>
+            {!isVisitorMode && item && !item.isPublic && (
+              <span className={styles.privateTag}>PRIV</span>
+            )}
+          </div>
+          {onResizePointerDown && (
+            <button
+              type="button"
+              className={styles.resizeHandle}
+              aria-label={`Resize ${label}`}
+              title="Drag to resize"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onResizePointerDown(e);
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true">
+                <path d="M9.5 1.5L1.5 9.5M9.5 5.5L5.5 9.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+            </button>
           )}
         </div>
       )}

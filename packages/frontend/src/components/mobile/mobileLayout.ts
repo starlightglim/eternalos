@@ -26,10 +26,18 @@ export interface PlayableMobileTrack {
   src: string;
 }
 
+export const MOBILE_GRID_COLS = 4;
+export const MOBILE_MAX_ROWS = 40;
+
+export interface PlacedMobileBlock extends MobileLayoutBlock {
+  col: number;
+  row: number;
+}
+
 export const MOBILE_SIZE_PRESETS: ReadonlyArray<{
   label: string;
   colSpan: 1 | 2 | 3 | 4;
-  rowSpan: 1 | 2 | 3;
+  rowSpan: 1 | 2 | 3 | 4;
 }> = [
   { label: '1×1 Mini', colSpan: 1, rowSpan: 1 },
   { label: '1×2 Tall', colSpan: 1, rowSpan: 2 },
@@ -372,9 +380,202 @@ export function buildAutoMobileLayout(
     customized: false,
     themeStyle: 'inherit',
     gap: 'normal',
-    blocks,
+    blocks: assignBlockCoordinates(blocks),
     ...(stickers.length > 0 ? { stickers } : {}),
   };
+}
+
+/** Clamp grid coordinates & spans inside the 4-column board. */
+export function clampBlockRect(
+  col: number,
+  row: number,
+  colSpan: number,
+  rowSpan: number
+): { col: number; row: number; colSpan: 1 | 2 | 3 | 4; rowSpan: 1 | 2 | 3 | 4 } {
+  const cs = Math.max(1, Math.min(MOBILE_GRID_COLS, Math.round(colSpan))) as 1 | 2 | 3 | 4;
+  const rs = Math.max(1, Math.min(4, Math.round(rowSpan))) as 1 | 2 | 3 | 4;
+  const maxCol = MOBILE_GRID_COLS - cs + 1;
+  const c = Math.max(1, Math.min(maxCol, Math.round(col)));
+  const r = Math.max(1, Math.min(MOBILE_MAX_ROWS, Math.round(row)));
+  return { col: c, row: r, colSpan: cs, rowSpan: rs };
+}
+
+/** True when two placed rectangles share at least one grid cell. */
+export function blocksOverlap(
+  a: { col: number; row: number; colSpan: number; rowSpan: number },
+  b: { col: number; row: number; colSpan: number; rowSpan: number }
+): boolean {
+  return (
+    a.col < b.col + b.colSpan &&
+    a.col + a.colSpan > b.col &&
+    a.row < b.row + b.rowSpan &&
+    a.row + a.rowSpan > b.row
+  );
+}
+
+/** Find the first non-overlapping (col, row) slot for a given span starting at `startRow`. */
+export function findOpenSlot(
+  placed: ReadonlyArray<{ col: number; row: number; colSpan: number; rowSpan: number }>,
+  colSpan: number,
+  rowSpan: number,
+  startRow = 1
+): { col: number; row: number } {
+  const cs = Math.max(1, Math.min(MOBILE_GRID_COLS, Math.round(colSpan)));
+  const rs = Math.max(1, Math.min(4, Math.round(rowSpan)));
+  const maxCol = MOBILE_GRID_COLS - cs + 1;
+  for (let r = Math.max(1, startRow); r <= MOBILE_MAX_ROWS; r++) {
+    for (let c = 1; c <= maxCol; c++) {
+      const candidate = { col: c, row: r, colSpan: cs, rowSpan: rs };
+      if (!placed.some((p) => blocksOverlap(p, candidate))) {
+        return { col: c, row: r };
+      }
+    }
+  }
+  return { col: 1, row: MOBILE_MAX_ROWS };
+}
+
+/**
+ * Guarantee every block has valid explicit (col, row) coordinates while preserving
+ * user-placed coordinates (including intentional empty whitespace!).
+ */
+export function assignBlockCoordinates(blocks: ReadonlyArray<MobileLayoutBlock>): PlacedMobileBlock[] {
+  const placed: PlacedMobileBlock[] = [];
+  const unplaced: MobileLayoutBlock[] = [];
+
+  for (const b of blocks) {
+    if (typeof b.col === 'number' && typeof b.row === 'number' && Number.isFinite(b.col) && Number.isFinite(b.row)) {
+      const rect = clampBlockRect(b.col, b.row, b.colSpan, b.rowSpan);
+      placed.push({ ...b, ...rect });
+    } else {
+      unplaced.push(b);
+    }
+  }
+
+  for (const b of unplaced) {
+    const slot = findOpenSlot(placed, b.colSpan, b.rowSpan, 1);
+    const rect = clampBlockRect(slot.col, slot.row, b.colSpan, b.rowSpan);
+    placed.push({ ...b, ...rect });
+  }
+
+  // Keep original block order in the returned array
+  const byId = new Map(placed.map((p) => [p.id, p]));
+  return blocks.map((b) => byId.get(b.id)!);
+}
+
+/**
+ * Resolve collisions after moving/inserting an anchor block at its exact chosen (col, row).
+ * Only blocks overlapping the anchor (or cascading downwards) are nudged down; untouched
+ * blocks stay exactly where the user put them.
+ */
+function resolveCollisionsFromAnchor(
+  blocks: PlacedMobileBlock[],
+  anchorId: string
+): PlacedMobileBlock[] {
+  const next = blocks.map((b) => ({ ...b }));
+  const queue: string[] = [anchorId];
+  let safety = 0;
+
+  while (queue.length > 0 && safety < 200) {
+    safety++;
+    const curId = queue.shift()!;
+    const cur = next.find((b) => b.id === curId);
+    if (!cur) continue;
+
+    for (const other of next) {
+      if (other.id === cur.id) continue;
+      if (blocksOverlap(cur, other)) {
+        const pushedRow = Math.min(MOBILE_MAX_ROWS, cur.row + cur.rowSpan);
+        if (other.row !== pushedRow) {
+          other.row = pushedRow;
+          queue.push(other.id);
+        }
+      }
+    }
+  }
+
+  return next;
+}
+
+/** Move and/or resize a single block to an exact (col, row) cell. */
+export function placeBlockAt(
+  blocks: ReadonlyArray<MobileLayoutBlock>,
+  blockId: string,
+  targetCol: number,
+  targetRow: number,
+  targetColSpan?: 1 | 2 | 3 | 4,
+  targetRowSpan?: 1 | 2 | 3 | 4
+): PlacedMobileBlock[] {
+  const placed = assignBlockCoordinates(blocks);
+  const updated = placed.map((b) => {
+    if (b.id !== blockId) return b;
+    const rect = clampBlockRect(
+      targetCol,
+      targetRow,
+      targetColSpan ?? b.colSpan,
+      targetRowSpan ?? b.rowSpan
+    );
+    return { ...b, ...rect };
+  });
+  return resolveCollisionsFromAnchor(updated, blockId);
+}
+
+/** Insert a brand-new block at an explicit (col, row) or the first free slot. */
+export function insertBlockAt(
+  blocks: ReadonlyArray<MobileLayoutBlock>,
+  newBlock: MobileLayoutBlock,
+  targetCol?: number,
+  targetRow?: number
+): PlacedMobileBlock[] {
+  const placed = assignBlockCoordinates(blocks);
+  const pos =
+    typeof targetCol === 'number' && typeof targetRow === 'number'
+      ? { col: targetCol, row: targetRow }
+      : findOpenSlot(placed, newBlock.colSpan, newBlock.rowSpan, 1);
+  const rect = clampBlockRect(pos.col, pos.row, newBlock.colSpan, newBlock.rowSpan);
+  const withNew: PlacedMobileBlock[] = [...placed, { ...newBlock, ...rect }];
+  return resolveCollisionsFromAnchor(withNew, newBlock.id);
+}
+
+/** Total rows to display on the mobile grid (leaves open drop rows in Edit Mode). */
+export function computeBoardRows(
+  blocks: ReadonlyArray<MobileLayoutBlock>,
+  editMode: boolean
+): number {
+  const placed = assignBlockCoordinates(blocks);
+  let maxEnd = 0;
+  for (const b of placed) {
+    const end = b.row + b.rowSpan - 1;
+    if (end > maxEnd) maxEnd = end;
+  }
+  if (editMode) {
+    return Math.min(MOBILE_MAX_ROWS, Math.max(7, maxEnd + 3));
+  }
+  return Math.max(1, maxEnd);
+}
+
+/** Map a viewport pointer coordinate onto a clamped (col, row) cell inside the grid container. */
+export function pointerToGridCell(
+  clientX: number,
+  clientY: number,
+  gridRect: { left: number; top: number; width: number },
+  gapPx: number,
+  colSpan: number,
+  rowSpan: number,
+  maxRow = MOBILE_MAX_ROWS,
+  offsetX = 0,
+  offsetY = 0
+): { col: number; row: number } {
+  const cellWidth = (gridRect.width - gapPx * (MOBILE_GRID_COLS - 1)) / MOBILE_GRID_COLS;
+  const step = Math.max(12, cellWidth + gapPx);
+  const relX = clientX - gridRect.left - offsetX;
+  const relY = clientY - gridRect.top - offsetY;
+
+  // Snap based on the block's top-left corner (rounded to nearest cell when dragging a block with offset,
+  // or floored to the exact hovered cell when dropping from Files palette with offset 0)
+  const rawCol = offsetX !== 0 ? Math.round(relX / step) + 1 : Math.floor(relX / step) + 1;
+  const rawRow = offsetY !== 0 ? Math.round(relY / step) + 1 : Math.floor(relY / step) + 1;
+  const clamped = clampBlockRect(rawCol, Math.min(maxRow, Math.max(1, rawRow)), colSpan, rowSpan);
+  return { col: clamped.col, row: clamped.row };
 }
 
 /**
@@ -400,7 +601,7 @@ export function resolveMobileLayout(
     itemById.set(item.id, item);
   }
 
-  const blocks = (saved.blocks ?? []).filter((b) => {
+  const filtered = (saved.blocks ?? []).filter((b) => {
     if (b.kind !== 'item') return true;
     return Boolean(b.itemId && itemById.has(b.itemId));
   });
@@ -409,7 +610,7 @@ export function resolveMobileLayout(
     customized: true,
     themeStyle: saved.themeStyle || 'inherit',
     gap: saved.gap || 'normal',
-    blocks,
+    blocks: assignBlockCoordinates(filtered),
     stickers: saved.stickers ?? [],
   };
 }

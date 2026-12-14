@@ -2,19 +2,32 @@
 
 .block {
   position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
+  overflow: visible;
   cursor: pointer;
   box-sizing: border-box;
-  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  transition: transform 0.14s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
 .block:active {
   transform: scale(0.98);
+}
+
+.surface {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  transition: box-shadow 0.14s ease;
 }
 
 /* ============ SHAPES ============ */
@@ -561,20 +574,47 @@
 
 /* ============ EDIT MODE OVERLAYS ============ */
 .editing {
-  outline: 1.5px dashed rgba(37, 99, 235, 0.65);
-  outline-offset: 1px;
+  outline: 1.5px dashed rgba(59, 130, 246, 0.78);
+  outline-offset: 2px;
+  border-radius: 6px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.editing:active {
+  transform: none;
+}
+
+.dragging {
+  cursor: grabbing;
+  z-index: 60 !important;
+  opacity: 0.92;
+  transition: none !important;
+  pointer-events: none;
+}
+
+.dragging .surface {
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.38) !important;
 }
 
 .selected {
   outline: 2.5px solid #2563eb !important;
   outline-offset: 2px;
-  z-index: 4;
+  z-index: 10;
+}
+
+.editOverlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
 }
 
 .editBadge {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: 3px;
+  right: 3px;
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -586,9 +626,33 @@
   font-size: 9px;
   font-weight: 700;
   pointer-events: none;
-  z-index: 5;
 }
 
 .privateTag {
   color: #fde047;
+}
+
+.resizeHandle {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.9);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: nwse-resize;
+  touch-action: none;
+  pointer-events: auto;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.34);
+}
+
+.resizeHandle:active {
+  background: #2563eb;
+  transform: scale(1.08);
 }

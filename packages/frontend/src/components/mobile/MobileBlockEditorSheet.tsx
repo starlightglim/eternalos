@@ -18,12 +18,9 @@ import styles from './MobileSheets.module.css';
 
 interface MobileBlockEditorSheetProps {
   block?: MobileLayoutBlock;
-  blockIndex?: number;
-  totalBlocks?: number;
   linkedItem?: DesktopItem;
   sticker?: MobileStickerOverlay;
   onUpdateBlock?: (patch: Partial<MobileLayoutBlock>) => void;
-  onMoveBlock?: (delta: number) => void;
   onRemoveBlock?: () => void;
   onToggleItemPublic?: (item: DesktopItem) => void;
   onUpdateSticker?: (patch: Partial<MobileStickerOverlay>) => void;
@@ -33,12 +30,9 @@ interface MobileBlockEditorSheetProps {
 
 export function MobileBlockEditorSheet({
   block,
-  blockIndex = 0,
-  totalBlocks = 1,
   linkedItem,
   sticker,
   onUpdateBlock,
-  onMoveBlock,
   onRemoveBlock,
   onToggleItemPublic,
   onUpdateSticker,
@@ -232,38 +226,18 @@ export function MobileBlockEditorSheet({
             />
           </div>
 
-          {/* Order & Visibility */}
-          <div className={styles.actionRow}>
-            {onMoveBlock && (
-              <>
-                <button
-                  type="button"
-                  className={styles.secondaryBtn}
-                  disabled={blockIndex <= 0}
-                  onClick={() => onMoveBlock(-1)}
-                >
-                  ← Earlier
-                </button>
-                <button
-                  type="button"
-                  className={styles.secondaryBtn}
-                  disabled={blockIndex >= totalBlocks - 1}
-                  onClick={() => onMoveBlock(1)}
-                >
-                  Later →
-                </button>
-              </>
-            )}
-            {linkedItem && onToggleItemPublic && (
+          {/* Visibility toggle (only when linked to a desktop item) */}
+          {linkedItem && onToggleItemPublic && (
+            <div className={styles.actionRow}>
               <button
                 type="button"
                 className={styles.secondaryBtn}
                 onClick={() => onToggleItemPublic(linkedItem)}
               >
-                {linkedItem.isPublic ? 'Public ✓' : 'Private (Make Public)'}
+                {linkedItem.isPublic ? 'Visible to Visitors (Public ✓)' : 'Hidden from Visitors (Make Public)'}
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
         <footer className={styles.footer}>

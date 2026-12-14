@@ -1694,8 +1694,8 @@ export class UserDesktop {
         if (typeof br.kind !== 'string' || !validKinds.has(br.kind as MobileBlockKind)) continue;
         const colSpan = Number(br.colSpan);
         const rowSpan = Number(br.rowSpan);
-        const clampedCol = (colSpan >= 1 && colSpan <= 4 ? Math.round(colSpan) : 2) as 1 | 2 | 3 | 4;
-        const clampedRow = (rowSpan >= 1 && rowSpan <= 3 ? Math.round(rowSpan) : 2) as 1 | 2 | 3;
+        const clampedColSpan = (colSpan >= 1 && colSpan <= 4 ? Math.round(colSpan) : 2) as 1 | 2 | 3 | 4;
+        const clampedRowSpan = (rowSpan >= 1 && rowSpan <= 4 ? Math.round(rowSpan) : 2) as 1 | 2 | 3 | 4;
         const shape: MobileBlockShape =
           typeof br.shape === 'string' && validShapes.has(br.shape as MobileBlockShape)
             ? (br.shape as MobileBlockShape)
@@ -1703,10 +1703,17 @@ export class UserDesktop {
         const block: MobileLayoutBlock = {
           id: br.id,
           kind: br.kind as MobileBlockKind,
-          colSpan: clampedCol,
-          rowSpan: clampedRow,
+          colSpan: clampedColSpan,
+          rowSpan: clampedRowSpan,
           shape,
         };
+        if (typeof br.col === 'number' && Number.isFinite(br.col)) {
+          const maxCol = 5 - clampedColSpan;
+          block.col = Math.max(1, Math.min(maxCol, Math.round(br.col)));
+        }
+        if (typeof br.row === 'number' && Number.isFinite(br.row)) {
+          block.row = Math.max(1, Math.min(40, Math.round(br.row)));
+        }
         if (typeof br.itemId === 'string' && br.itemId.length > 0 && br.itemId.length <= 120) {
           block.itemId = br.itemId;
         }

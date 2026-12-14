@@ -1,16 +1,17 @@
 /**
- * MobileBoard — Touch-first 4-column modular scrapbook/bento desktop for phones
+ * MobileBoard — Full-bleed, clutter-free 4-column modular canvas for phones
  * and the Desktop Mobile Layout Studio phone preview.
  *
- * Powers both Owner mode (View + Edit modes, + Add, Style, All Files, Chat, Share,
- * Mobile-First Onboarding) and Visitor mode (/@username public board, Folder Sheet,
- * swipeable Lightbox, inline Music Module, Touch Sheet Viewers, Try Vibe).
+ * Features direct on-canvas drag-to-place onto explicit (col, row) grid cells,
+ * live corner-handle resizing, drag-and-drop directly from Files / Modules / Stickers
+ * (and native OS file drops), freeform sticker overlays, and zero heavy header/footer bars.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type {
   DesktopItem,
+  MobileLayoutBlock,
   MobileLayoutConfig,
   MobileStickerOverlay,
   UserProfile,
@@ -35,19 +36,32 @@ import type { ThemePreset } from '../../utils/onboardingPresets';
 import { EffectsOverlay } from '../../effects/EffectsOverlay';
 import { RoomSoundtrackPill } from '../menubar/RoomSoundtrackPill';
 import {
+  assignBlockCoordinates,
   buildAutoMobileLayout,
+  clampBlockRect,
   collectPlayableTracks,
+  computeBoardRows,
   defaultBlockForItem,
+  insertBlockAt,
+  MOBILE_GRID_COLS,
+  placeBlockAt,
+  pointerToGridCell,
   resolveMobileLayout,
   resolveMobileStickerSrc,
+  type PlacedMobileBlock,
 } from './mobileLayout';
+import {
+  subscribePaletteDrag,
+  type ActivePaletteDrag,
+  type MobilePaletteDragPayload,
+} from './mobileDragState';
 import { MobileBoardBlock } from './MobileBoardBlock';
+import { MobileFilesPalette } from './MobileFilesPalette';
 import { MobileLightbox } from './MobileLightbox';
 import { MobileFolderSheet } from './MobileFolderSheet';
 import { MobileViewerSheet, type MobileSheetTarget } from './MobileViewerSheet';
 import { MobileAllFilesSheet } from './MobileAllFilesSheet';
 import { MobileBlockEditorSheet } from './MobileBlockEditorSheet';
-import { MobileAddBlockSheet } from './MobileAddBlockSheet';
 import { MobileStyleSheet } from './MobileStyleSheet';
 import { MobileOnboardingWizard } from './MobileOnboardingWizard';
 import styles from './MobileBoard.module.css';
@@ -65,6 +79,35 @@ export interface MobileBoardProps {
   embeddedPreview?: boolean;
   /** Optional initial Edit Mode state (e.g. true inside Desktop Studio) */
   initialEditMode?: boolean;
+  /** Callback ref registered by Desktop Studio so clicking items in its left sidebar inserts them cleanly */
+  onRegisterBoardActions?: (actions: {
+    placePayload: (payload: MobilePaletteDragPayload, cell?: { col: number; row: number }) => Promise<void>;
+    uploadFiles: (files: FileList, cell?: { col: number; row: number }) => Promise<void>;
+  } | null) => void;
+}
+
+const GAP_PX: Record<'tight' | 'normal' | 'airy', number> = {
+  tight: 6,
+  normal: 10,
+  airy: 15,
+};
+
+interface ActiveBlockDrag {
+  blockId: string;
+  colSpan: 1 | 2 | 3 | 4;
+  rowSpan: 1 | 2 | 3 | 4;
+  dx: number;
+  dy: number;
+  targetCol: number;
+  targetRow: number;
+}
+
+interface ActiveBlockResize {
+  blockId: string;
+  col: number;
+  row: number;
+  colSpan: 1 | 2 | 3 | 4;
+  rowSpan: 1 | 2 | 3 | 4;
 }
 
 export function MobileBoard({
@@ -78,6 +121,7 @@ export function MobileBoard({
   onRetry,
   embeddedPreview = false,
   initialEditMode = false,
+  onRegisterBoardActions,
 }: MobileBoardProps) {
   const storeItems = useDesktopStore((s) => s.items);
   const storeLoading = useDesktopStore((s) => s.loading);
@@ -99,7 +143,6 @@ export function MobileBoard({
   const activeProfile = isVisitorMode ? visitorProfile : authProfile;
   const displayUsername = username || activeProfile?.username || user?.username || 'eternalos';
 
-  // Poll Messenger unread counts on phone owner mode
   useEffect(() => {
     if (isVisitorMode || embeddedPreview || !user) return;
     void refreshSocialOverview();
@@ -128,29 +171,79 @@ export function MobileBoard({
     !wasDismissedLocally &&
     Boolean(activeProfile?.isNewUser);
 
-  // Edit & sheet states
+  // Interaction & overlay states
   const [editMode, setEditMode] = useState(initialEditMode && !isVisitorMode);
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [selectedStickerId, setSelectedStickerId] = useState<string | null>(null);
+  const [targetCell, setTargetCell] = useState<{ col: number; row: number } | null>(null);
+  const [showFilesTray, setShowFilesTray] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
   const [openFolder, setOpenFolder] = useState<DesktopItem | null>(null);
   const [lightboxState, setLightboxState] = useState<{ images: DesktopItem[]; index: number } | null>(null);
   const [viewerSheet, setViewerSheet] = useState<MobileSheetTarget | null>(null);
   const [showAllFiles, setShowAllFiles] = useState(false);
-  const [showAddSheet, setShowAddSheet] = useState(false);
   const [showStyleSheet, setShowStyleSheet] = useState(false);
   const [stealingVibe, setStealingVibe] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Direct manipulation states
+  const [blockDrag, setBlockDrag] = useState<ActiveBlockDrag | null>(null);
+  const [blockResize, setBlockResize] = useState<ActiveBlockResize | null>(null);
+  const [paletteDrag, setPaletteDrag] = useState<ActivePaletteDrag | null>(null);
+  const [paletteDropPreview, setPaletteDropPreview] = useState<
+    | { kind: 'sticker'; x: number; y: number; previewUrl: string }
+    | { kind: 'block'; col: number; row: number; colSpan: 1 | 2 | 3 | 4; rowSpan: 1 | 2 | 3 | 4; label: string }
+    | null
+  >(null);
+  const [nativeDropCell, setNativeDropCell] = useState<{ col: number; row: number } | null>(null);
+
+  const boardRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [cellSizePx, setCellSizePx] = useState(82);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2400);
   }, []);
 
-  // Resolve active modular board layout
+  // Resolve active modular board layout (every block guaranteed explicit col/row!)
   const layout = useMemo<MobileLayoutConfig>(
     () => resolveMobileLayout(activeProfile, items, isVisitorMode),
     [activeProfile, items, isVisitorMode]
   );
+
+  const placedBlocks = useMemo<PlacedMobileBlock[]>(
+    () => assignBlockCoordinates(layout.blocks),
+    [layout.blocks]
+  );
+
+  const gapMode = layout.gap || 'normal';
+  const gapPx = GAP_PX[gapMode];
+  const totalRows = useMemo(
+    () => computeBoardRows(placedBlocks, editMode),
+    [placedBlocks, editMode]
+  );
+
+  // Keep square cell size synced to exact measured grid width
+  useEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 40) {
+        const next = Math.max(48, Math.floor((w - gapPx * (MOBILE_GRID_COLS - 1)) / MOBILE_GRID_COLS));
+        setCellSizePx(next);
+      }
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [gapPx, placedBlocks.length, editMode]);
 
   const itemById = useMemo(() => {
     const map = new Map<string, DesktopItem>();
@@ -169,18 +262,18 @@ export function MobileBoard({
 
   const pinnedItemIds = useMemo(() => {
     const set = new Set<string>();
-    for (const b of layout.blocks) {
+    for (const b of placedBlocks) {
       if (b.kind === 'item' && b.itemId) set.add(b.itemId);
     }
     return set;
-  }, [layout.blocks]);
+  }, [placedBlocks]);
 
   const boardImages = useMemo(
     () =>
-      layout.blocks
+      placedBlocks
         .map((b) => (b.kind === 'item' && b.itemId ? itemById.get(b.itemId) : undefined))
         .filter((it): it is DesktopItem => Boolean(it && it.type === 'image' && it.r2Key)),
-    [layout.blocks, itemById]
+    [placedBlocks, itemById]
   );
 
   // Debounced server persistence for mobileLayout edits
@@ -207,7 +300,7 @@ export function MobileBoard({
         void updateProfile({ mobileLayout: nextLayout }).catch((err) => {
           console.error('Failed to save mobileLayout:', err);
         });
-      }, 320);
+      }, 280);
     },
     [isVisitorMode]
   );
@@ -218,11 +311,11 @@ export function MobileBoard({
     };
   }, []);
 
-  /** Materialize current layout as `customized: true` before mutating. */
+  /** Materialize current layout as `customized: true` with explicit coordinates before mutating. */
   const mutateLayout = useCallback(
     (updater: (cur: MobileLayoutConfig) => MobileLayoutConfig) => {
       const base: MobileLayoutConfig = layout.customized
-        ? layout
+        ? { ...layout, blocks: assignBlockCoordinates(layout.blocks) }
         : {
             ...buildAutoMobileLayout(items, activeProfile, false),
             customized: true,
@@ -238,7 +331,7 @@ export function MobileBoard({
     [layout, items, activeProfile, commitMobileLayout]
   );
 
-  // Wallpaper styling matching desktop
+  // Wallpaper styling matching desktop identically
   const designTokens = appearance.designTokens ?? activeProfile?.designTokens ?? {};
   const wallpaperTileSize = Number(designTokens['desktop.wallpaper.tileSize']) || 0;
   const wallpaperClass = activeProfile?.wallpaper?.startsWith('custom:')
@@ -263,7 +356,7 @@ export function MobileBoard({
     return { ...base, backgroundSize: 'cover', backgroundRepeat: 'no-repeat', backgroundPosition: 'center' };
   }, [activeProfile, wallpaperTileSize]);
 
-  // Open any DesktopItem in the rethought mobile UX (Folder Sheet, Lightbox, or Touch Viewer Sheet)
+  // Open any DesktopItem in the rethought mobile UX
   const openDesktopItem = useCallback(
     (item: DesktopItem, folderImages?: DesktopItem[], imageIdx?: number) => {
       if (item.type === 'folder') {
@@ -306,17 +399,550 @@ export function MobileBoard({
         windowId: `mobile-${contentType}-${item.id}`,
         title: item.name,
         contentType,
-        contentId: item.type === 'cartridge'
-          ? item.cartridgeRef?.packId ?? (item.cartridgeRef?.draftId ? `draft:${item.cartridgeRef.draftId}` : item.id)
-          : item.id,
+        contentId:
+          item.type === 'cartridge'
+            ? item.cartridgeRef?.packId ??
+              (item.cartridgeRef?.draftId ? `draft:${item.cartridgeRef.draftId}` : item.id)
+            : item.id,
         item,
       });
     },
     [boardImages]
   );
 
+  // Upload a single file to the desktop (defaults public for mobile board drops)
+  const handleUploadFileToDesktop = useCallback(
+    async (file: File, parentId: string | null = null): Promise<DesktopItem | null> => {
+      if (!isApiConfigured) {
+        showToast('Uploads require server connection.');
+        return null;
+      }
+      const res = await uploadFile(file, parentId, { x: 0, y: 0 });
+      const uploaded = res.item;
+      if (uploaded) {
+        const canonical = await addItem({ ...uploaded, isPublic: true });
+        if (canonical && !canonical.isPublic) {
+          await updateItem(canonical.id, { isPublic: true });
+        }
+        return canonical ?? uploaded;
+      }
+      return null;
+    },
+    [addItem, updateItem, showToast]
+  );
+
+  // Place ANY dragged or tapped payload (Desktop File, Module, or Sticker) at exact target cell / coords
+  const placePayloadAt = useCallback(
+    async (
+      payload: MobilePaletteDragPayload,
+      cell?: { col: number; row: number },
+      stickerPercent?: { x: number; y: number }
+    ) => {
+      if (isVisitorMode) return;
+      const dropCell = cell ?? targetCell ?? undefined;
+
+      if (payload.kind === 'sticker') {
+        const newId = `st-${Date.now()}`;
+        const x = stickerPercent?.x ?? 50;
+        const y = stickerPercent?.y ?? 25;
+        mutateLayout((cur) => ({
+          ...cur,
+          stickers: [
+            ...(cur.stickers ?? []),
+            { id: newId, src: payload.src, x, y, size: 64, rotation: -6 },
+          ],
+        }));
+        setEditMode(true);
+        setTargetCell(null);
+        showToast('Sticker placed — drag anywhere!');
+        return;
+      }
+
+      if (payload.kind === 'item') {
+        const existingBlock = placedBlocks.find(
+          (b) => b.kind === 'item' && b.itemId === payload.item.id
+        );
+        if (existingBlock && dropCell) {
+          mutateLayout((cur) => ({
+            ...cur,
+            blocks: placeBlockAt(cur.blocks, existingBlock.id, dropCell.col, dropCell.row),
+          }));
+          setTargetCell(null);
+          showToast(`Moved "${payload.item.name}"`);
+          return;
+        }
+        if (existingBlock) {
+          setSelectedBlockId(existingBlock.id);
+          showToast(`"${payload.item.name}" is already on your board`);
+          return;
+        }
+        const def = defaultBlockForItem(payload.item, placedBlocks.length);
+        mutateLayout((cur) => ({
+          ...cur,
+          blocks: insertBlockAt(cur.blocks, def, dropCell?.col, dropCell?.row),
+        }));
+        setTargetCell(null);
+        showToast(`Placed "${payload.item.name}"`);
+        return;
+      }
+
+      if (payload.kind === 'music-deck') {
+        const newBlock: MobileLayoutBlock = {
+          id: `music-${Date.now()}`,
+          kind: 'music-deck',
+          colSpan: 3,
+          rowSpan: 2,
+          shape: 'window',
+        };
+        mutateLayout((cur) => ({
+          ...cur,
+          blocks: insertBlockAt(cur.blocks, newBlock, dropCell?.col, dropCell?.row),
+        }));
+        setTargetCell(null);
+        showToast('Music deck placed');
+        return;
+      }
+
+      if (payload.kind === 'status') {
+        const newId = `status-${Date.now()}`;
+        const newBlock: MobileLayoutBlock = {
+          id: newId,
+          kind: 'status',
+          colSpan: 1,
+          rowSpan: 2,
+          shape: 'rect',
+          caption: `@${displayUsername} ✦`,
+        };
+        mutateLayout((cur) => ({
+          ...cur,
+          blocks: insertBlockAt(cur.blocks, newBlock, dropCell?.col, dropCell?.row),
+        }));
+        setTargetCell(null);
+        setSelectedBlockId(newId);
+        return;
+      }
+
+      const now = Date.now();
+      if (payload.kind === 'new-folder') {
+        const created = await addItem({
+          id: `folder-${now}`,
+          type: 'folder',
+          name: 'Photos',
+          parentId: null,
+          position: { x: 0, y: 0 },
+          isPublic: true,
+          createdAt: now,
+          updatedAt: now,
+        });
+        if (!created) return;
+        const newBlock: MobileLayoutBlock = {
+          id: `blk-${created.id}`,
+          kind: 'item',
+          itemId: created.id,
+          colSpan: 2,
+          rowSpan: 2,
+          shape: 'circle',
+        };
+        mutateLayout((cur) => ({
+          ...cur,
+          blocks: insertBlockAt(cur.blocks, newBlock, dropCell?.col, dropCell?.row),
+        }));
+        setTargetCell(null);
+        showToast('Folder placed');
+        return;
+      }
+
+      if (payload.kind === 'new-note') {
+        const created = await addItem({
+          id: `note-${now}`,
+          type: 'widget',
+          name: 'Note',
+          parentId: null,
+          position: { x: 0, y: 0 },
+          isPublic: true,
+          widgetType: 'sticky-note',
+          widgetConfig: { color: '#fff49c', text: 'Tap to write…' },
+          createdAt: now,
+          updatedAt: now,
+        });
+        if (!created) return;
+        const newBlock: MobileLayoutBlock = {
+          id: `blk-${created.id}`,
+          kind: 'item',
+          itemId: created.id,
+          colSpan: 2,
+          rowSpan: 2,
+          shape: 'rect',
+          tilt: -1,
+        };
+        mutateLayout((cur) => ({
+          ...cur,
+          blocks: insertBlockAt(cur.blocks, newBlock, dropCell?.col, dropCell?.row),
+        }));
+        setTargetCell(null);
+        showToast('Sticky note placed');
+        return;
+      }
+
+      if (payload.kind === 'new-link') {
+        const created = await addItem({
+          id: `link-${now}`,
+          type: 'link',
+          name: 'My Link',
+          url: 'https://eternalos.me',
+          parentId: null,
+          position: { x: 0, y: 0 },
+          isPublic: true,
+          createdAt: now,
+          updatedAt: now,
+        });
+        if (!created) return;
+        const newBlock: MobileLayoutBlock = {
+          id: `blk-${created.id}`,
+          kind: 'item',
+          itemId: created.id,
+          colSpan: 2,
+          rowSpan: 1,
+          shape: 'rounded',
+        };
+        mutateLayout((cur) => ({
+          ...cur,
+          blocks: insertBlockAt(cur.blocks, newBlock, dropCell?.col, dropCell?.row),
+        }));
+        setTargetCell(null);
+        setSelectedBlockId(newBlock.id);
+        return;
+      }
+
+      if (payload.kind === 'new-tree' || payload.kind === 'new-guestbook') {
+        const isTree = payload.kind === 'new-tree';
+        const created = await addItem({
+          id: `widget-${isTree ? 'holiday-tree' : 'guestbook'}-${now}`,
+          type: 'widget',
+          name: isTree ? 'Holiday Tree' : 'Guestbook',
+          parentId: null,
+          position: { x: 0, y: 0 },
+          isPublic: true,
+          widgetType: isTree ? 'holiday-tree' : 'guestbook',
+          widgetConfig: isTree
+            ? { treeStyle: 'classic', unlockAt: defaultNextNewYearMs(), ornaments: [] }
+            : { entries: [] },
+          createdAt: now,
+          updatedAt: now,
+        });
+        if (!created) return;
+        const newBlock: MobileLayoutBlock = {
+          id: `blk-${created.id}`,
+          kind: 'item',
+          itemId: created.id,
+          colSpan: isTree ? 2 : 4,
+          rowSpan: 2,
+          shape: 'window',
+        };
+        mutateLayout((cur) => ({
+          ...cur,
+          blocks: insertBlockAt(cur.blocks, newBlock, dropCell?.col, dropCell?.row),
+        }));
+        setTargetCell(null);
+        showToast(isTree ? 'Holiday Tree placed' : 'Guestbook placed');
+      }
+    },
+    [isVisitorMode, targetCell, mutateLayout, placedBlocks, displayUsername, addItem, showToast]
+  );
+
+  // Upload one or more device files directly into a specific cell (or open slot)
+  const handleUploadFilesToBoard = useCallback(
+    async (files: FileList, cell?: { col: number; row: number }) => {
+      if (isVisitorMode) return;
+      const list = Array.from(files).slice(0, 6);
+      let curCol = cell?.col;
+      let curRow = cell?.row;
+      for (const file of list) {
+        const created = await handleUploadFileToDesktop(file, null);
+        if (!created) continue;
+        const def = defaultBlockForItem(created, placedBlocks.length);
+        mutateLayout((cur) => ({
+          ...cur,
+          blocks: insertBlockAt(cur.blocks, def, curCol, curRow),
+        }));
+        // Subsequent files in a multi-file drop flow cleanly into next open slots
+        curCol = undefined;
+        curRow = undefined;
+      }
+      setTargetCell(null);
+      if (list.length > 0) {
+        showToast(list.length === 1 ? `Added "${list[0].name}"` : `Added ${list.length} files`);
+      }
+    },
+    [isVisitorMode, handleUploadFileToDesktop, placedBlocks.length, mutateLayout, showToast]
+  );
+
+  // Register actions for Desktop Studio sidebar
+  useEffect(() => {
+    if (!onRegisterBoardActions) return;
+    if (isVisitorMode) {
+      onRegisterBoardActions(null);
+      return;
+    }
+    onRegisterBoardActions({
+      placePayload: (payload, cell) => placePayloadAt(payload, cell),
+      uploadFiles: (files, cell) => handleUploadFilesToBoard(files, cell),
+    });
+    return () => onRegisterBoardActions(null);
+  }, [onRegisterBoardActions, isVisitorMode, placePayloadAt, handleUploadFilesToBoard]);
+
+  // Subscribe to pointer drags from MobileFilesPalette (Desktop Studio sidebar OR Phone tray)
+  const placePayloadRef = useRef(placePayloadAt);
+  useEffect(() => {
+    placePayloadRef.current = placePayloadAt;
+  }, [placePayloadAt]);
+
+  useEffect(() => {
+    if (isVisitorMode) return;
+    return subscribePaletteDrag(
+      (drag) => {
+        setPaletteDrag(drag);
+        if (!drag || !gridRef.current || !boardRef.current) {
+          setPaletteDropPreview(null);
+          return;
+        }
+        const bRect = boardRef.current.getBoundingClientRect();
+        const inside =
+          drag.clientX >= bRect.left - 12 &&
+          drag.clientX <= bRect.right + 12 &&
+          drag.clientY >= bRect.top - 12 &&
+          drag.clientY <= bRect.bottom + 12;
+        if (!inside) {
+          setPaletteDropPreview(null);
+          return;
+        }
+        if (drag.payload.kind === 'sticker') {
+          setPaletteDropPreview({
+            kind: 'sticker',
+            x: Math.max(4, Math.min(96, ((drag.clientX - bRect.left) / Math.max(1, bRect.width)) * 100)),
+            y: Math.max(4, Math.min(96, ((drag.clientY - bRect.top) / Math.max(1, bRect.height)) * 100)),
+            previewUrl: drag.payload.previewUrl,
+          });
+          return;
+        }
+        const gRect = gridRef.current.getBoundingClientRect();
+        const cell = pointerToGridCell(
+          drag.clientX,
+          drag.clientY,
+          gRect,
+          gapPx,
+          drag.payload.colSpan,
+          drag.payload.rowSpan,
+          totalRows
+        );
+        setPaletteDropPreview({
+          kind: 'block',
+          col: cell.col,
+          row: cell.row,
+          colSpan: drag.payload.colSpan,
+          rowSpan: drag.payload.rowSpan,
+          label: drag.payload.label,
+        });
+      },
+      (drag) => {
+        setPaletteDropPreview(null);
+        const gridEl = gridRef.current;
+        const boardEl = boardRef.current;
+        if (!gridEl || !boardEl) return false;
+        const bRect = boardEl.getBoundingClientRect();
+        const overBoard =
+          drag.clientX >= bRect.left - 12 &&
+          drag.clientX <= bRect.right + 12 &&
+          drag.clientY >= bRect.top - 12 &&
+          drag.clientY <= bRect.bottom + 12;
+        if (!overBoard) return false;
+
+        if (drag.payload.kind === 'sticker') {
+          const x = Math.max(
+            4,
+            Math.min(96, Math.round(((drag.clientX - bRect.left) / Math.max(1, bRect.width)) * 1000) / 10)
+          );
+          const y = Math.max(
+            4,
+            Math.min(96, Math.round(((drag.clientY - bRect.top) / Math.max(1, bRect.height)) * 1000) / 10)
+          );
+          void placePayloadRef.current(drag.payload, undefined, { x, y });
+          setShowFilesTray(false);
+          return true;
+        }
+
+        const gRect = gridEl.getBoundingClientRect();
+        const cell = pointerToGridCell(
+          drag.clientX,
+          drag.clientY,
+          gRect,
+          gapPx,
+          drag.payload.colSpan,
+          drag.payload.rowSpan,
+          totalRows
+        );
+        void placePayloadRef.current(drag.payload, cell);
+        setShowFilesTray(false);
+        return true;
+      }
+    );
+  }, [isVisitorMode, gapPx, totalRows]);
+
+  // Direct block drag-to-place handler (Edit Mode)
+  const handleBlockDragPointerDown = (e: React.PointerEvent, block: PlacedMobileBlock) => {
+    if (!editMode) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.stopPropagation();
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const pointerId = e.pointerId;
+    const blockRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const grabOffsetX = Math.max(0, startX - blockRect.left);
+    const grabOffsetY = Math.max(0, startY - blockRect.top);
+    let dragging = false;
+    let lastCol = block.col;
+    let lastRow = block.row;
+
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!dragging) {
+        if (Math.hypot(dx, dy) < 6) return;
+        dragging = true;
+      }
+      ev.preventDefault();
+      const gridEl = gridRef.current;
+      if (gridEl) {
+        const gRect = gridEl.getBoundingClientRect();
+        const cell = pointerToGridCell(
+          ev.clientX,
+          ev.clientY,
+          gRect,
+          gapPx,
+          block.colSpan,
+          block.rowSpan,
+          totalRows,
+          grabOffsetX,
+          grabOffsetY
+        );
+        lastCol = cell.col;
+        lastRow = cell.row;
+      }
+      setBlockDrag({
+        blockId: block.id,
+        colSpan: block.colSpan,
+        rowSpan: block.rowSpan,
+        dx,
+        dy,
+        targetCol: lastCol,
+        targetRow: lastRow,
+      });
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      cleanup();
+      setBlockDrag(null);
+      if (dragging) {
+        mutateLayout((cur) => ({
+          ...cur,
+          blocks: placeBlockAt(cur.blocks, block.id, lastCol, lastRow),
+        }));
+      } else {
+        setSelectedStickerId(null);
+        setSelectedBlockId(block.id);
+      }
+    };
+
+    const onCancel = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      cleanup();
+      setBlockDrag(null);
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+  };
+
+  // Direct bottom-right corner resize handler (Edit Mode)
+  const handleBlockResizePointerDown = (e: React.PointerEvent, block: PlacedMobileBlock) => {
+    if (!editMode) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.stopPropagation();
+    e.preventDefault();
+
+    const pointerId = e.pointerId;
+    const step = Math.max(20, cellSizePx + gapPx);
+    let nextCs: 1 | 2 | 3 | 4 = block.colSpan;
+    let nextRs: 1 | 2 | 3 | 4 = block.rowSpan;
+
+    setBlockResize({
+      blockId: block.id,
+      col: block.col,
+      row: block.row,
+      colSpan: block.colSpan,
+      rowSpan: block.rowSpan,
+    });
+
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      ev.preventDefault();
+      const gridEl = gridRef.current;
+      if (!gridEl) return;
+      const gRect = gridEl.getBoundingClientRect();
+      const blockLeft = gRect.left + (block.col - 1) * step;
+      const blockTop = gRect.top + (block.row - 1) * step;
+      const maxCols = MOBILE_GRID_COLS - block.col + 1;
+      const rawCols = Math.round((ev.clientX - blockLeft + gapPx * 0.5) / step);
+      const rawRows = Math.round((ev.clientY - blockTop + gapPx * 0.5) / step);
+      nextCs = Math.max(1, Math.min(maxCols, rawCols)) as 1 | 2 | 3 | 4;
+      nextRs = Math.max(1, Math.min(4, rawRows)) as 1 | 2 | 3 | 4;
+      setBlockResize({
+        blockId: block.id,
+        col: block.col,
+        row: block.row,
+        colSpan: nextCs,
+        rowSpan: nextRs,
+      });
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      cleanup();
+      setBlockResize(null);
+      mutateLayout((cur) => ({
+        ...cur,
+        blocks: placeBlockAt(cur.blocks, block.id, block.col, block.row, nextCs, nextRs),
+      }));
+    };
+
+    const onCancel = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      cleanup();
+      setBlockResize(null);
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+  };
+
   // Sticker drag handling in Edit Mode
-  const boardRef = useRef<HTMLDivElement>(null);
   const dragStickerRef = useRef<{
     id: string;
     moved: boolean;
@@ -361,215 +987,43 @@ export function MobileBoard({
     }
   };
 
-  // Owner quick-creation & upload handlers
-  const handleUploadFileToDesktop = useCallback(
-    async (file: File, parentId: string | null = null): Promise<DesktopItem | null> => {
-      if (!isApiConfigured) {
-        showToast('Uploads require server connection.');
-        return null;
-      }
-      const res = await uploadFile(file, parentId, { x: 0, y: 0 });
-      const uploaded = res.item;
-      if (uploaded) {
-        // Sync directly into store and default public for mobile board uploads
-        const canonical = await addItem({ ...uploaded, isPublic: true });
-        if (canonical && !canonical.isPublic) {
-          await updateItem(canonical.id, { isPublic: true });
-        }
-        return canonical ?? uploaded;
-      }
-      return null;
-    },
-    [addItem, updateItem, showToast]
-  );
+  // Native OS file drag-and-drop right onto any grid cell
+  const handleNativeDragOver = (e: React.DragEvent) => {
+    if (isVisitorMode) return;
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    const gridEl = gridRef.current;
+    if (gridEl) {
+      const cell = pointerToGridCell(
+        e.clientX,
+        e.clientY,
+        gridEl.getBoundingClientRect(),
+        gapPx,
+        2,
+        2,
+        totalRows
+      );
+      setNativeDropCell(cell);
+    }
+  };
 
-  const handleUploadPhotoBlock = useCallback(
-    async (file: File) => {
-      const created = await handleUploadFileToDesktop(file, null);
-      if (!created) return;
-      mutateLayout((cur) => ({
-        ...cur,
-        blocks: [
-          {
-            id: `blk-${created.id}`,
-            kind: 'item',
-            itemId: created.id,
-            colSpan: 2,
-            rowSpan: 2,
-            shape: 'rect',
-          },
-          ...cur.blocks,
-        ],
-      }));
-      showToast('Photo added to board');
-    },
-    [handleUploadFileToDesktop, mutateLayout, showToast]
-  );
+  const handleNativeDragLeave = (e: React.DragEvent) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setNativeDropCell(null);
+  };
 
-  const handleUploadAudioBlock = useCallback(
-    async (file: File) => {
-      const created = await handleUploadFileToDesktop(file, null);
-      if (!created) return;
-      mutateLayout((cur) => {
-        const hasMusicDeck = cur.blocks.some((b) => b.kind === 'music-deck');
-        if (hasMusicDeck) return cur;
-        return {
-          ...cur,
-          blocks: [
-            ...cur.blocks,
-            {
-              id: `blk-${created.id}`,
-              kind: 'item',
-              itemId: created.id,
-              colSpan: 3,
-              rowSpan: 2,
-              shape: 'window',
-            },
-          ],
-        };
-      });
-      showToast('Track added to music deck');
-    },
-    [handleUploadFileToDesktop, mutateLayout, showToast]
-  );
-
-  const handleCreateFolderBlock = useCallback(
-    async (name: string) => {
-      const now = Date.now();
-      const created = await addItem({
-        id: `folder-${now}`,
-        type: 'folder',
-        name,
-        parentId: null,
-        position: { x: 0, y: 0 },
-        isPublic: true,
-        createdAt: now,
-        updatedAt: now,
-      });
-      if (!created) return;
-      mutateLayout((cur) => ({
-        ...cur,
-        blocks: [
-          ...cur.blocks,
-          {
-            id: `blk-${created.id}`,
-            kind: 'item',
-            itemId: created.id,
-            colSpan: 2,
-            rowSpan: 2,
-            shape: 'circle',
-          },
-        ],
-      }));
-      showToast(`Added "${name}" folder`);
-    },
-    [addItem, mutateLayout, showToast]
-  );
-
-  const handleCreateStickyNoteBlock = useCallback(async () => {
-    const now = Date.now();
-    const created = await addItem({
-      id: `note-${now}`,
-      type: 'widget',
-      name: 'Note',
-      parentId: null,
-      position: { x: 0, y: 0 },
-      isPublic: true,
-      widgetType: 'sticky-note',
-      widgetConfig: { color: '#fff49c', text: 'Tap to edit note…' },
-      createdAt: now,
-      updatedAt: now,
-    });
-    if (!created) return;
-    mutateLayout((cur) => ({
-      ...cur,
-      blocks: [
-        ...cur.blocks,
-        {
-          id: `blk-${created.id}`,
-          kind: 'item',
-          itemId: created.id,
-          colSpan: 2,
-          rowSpan: 2,
-          shape: 'rect',
-          tilt: -1,
-        },
-      ],
-    }));
-    openDesktopItem(created);
-  }, [addItem, mutateLayout, openDesktopItem]);
-
-  const handleCreateLinkBlock = useCallback(
-    async (title: string, url: string) => {
-      const now = Date.now();
-      const created = await addItem({
-        id: `link-${now}`,
-        type: 'link',
-        name: title,
-        url,
-        parentId: null,
-        position: { x: 0, y: 0 },
-        isPublic: true,
-        createdAt: now,
-        updatedAt: now,
-      });
-      if (!created) return;
-      mutateLayout((cur) => ({
-        ...cur,
-        blocks: [
-          ...cur.blocks,
-          {
-            id: `blk-${created.id}`,
-            kind: 'item',
-            itemId: created.id,
-            colSpan: 2,
-            rowSpan: 1,
-            shape: 'rounded',
-          },
-        ],
-      }));
-      showToast('Link added');
-    },
-    [addItem, mutateLayout, showToast]
-  );
-
-  const handleCreateWidgetBlock = useCallback(
-    async (widgetType: 'guestbook' | 'holiday-tree') => {
-      const now = Date.now();
-      const isTree = widgetType === 'holiday-tree';
-      const created = await addItem({
-        id: `widget-${widgetType}-${now}`,
-        type: 'widget',
-        name: isTree ? 'Holiday Tree' : 'Guestbook',
-        parentId: null,
-        position: { x: 0, y: 0 },
-        isPublic: true,
-        widgetType,
-        widgetConfig: isTree
-          ? { treeStyle: 'classic', unlockAt: defaultNextNewYearMs(), ornaments: [] }
-          : { entries: [] },
-        createdAt: now,
-        updatedAt: now,
-      });
-      if (!created) return;
-      mutateLayout((cur) => ({
-        ...cur,
-        blocks: [
-          ...cur.blocks,
-          {
-            id: `blk-${created.id}`,
-            kind: 'item',
-            itemId: created.id,
-            colSpan: isTree ? 2 : 4,
-            rowSpan: 2,
-            shape: 'window',
-          },
-        ],
-      }));
-      showToast(isTree ? 'Holiday Tree added' : 'Guestbook added');
-    },
-    [addItem, mutateLayout, showToast]
-  );
+  const handleNativeDrop = (e: React.DragEvent) => {
+    if (isVisitorMode) return;
+    setNativeDropCell(null);
+    if (!e.dataTransfer.files || e.dataTransfer.files.length === 0) return;
+    e.preventDefault();
+    const gridEl = gridRef.current;
+    const cell = gridEl
+      ? pointerToGridCell(e.clientX, e.clientY, gridEl.getBoundingClientRect(), gapPx, 2, 2, totalRows)
+      : undefined;
+    void handleUploadFilesToBoard(e.dataTransfer.files, cell);
+  };
 
   const handleApplyThemePreset = useCallback(
     async (preset: ThemePreset) => {
@@ -614,15 +1068,61 @@ export function MobileBoard({
     }
   }, [visitorProfile, stealingVibe, username, navigate, user, showToast]);
 
-  const selectedBlockIdx = selectedBlockId
-    ? layout.blocks.findIndex((b) => b.id === selectedBlockId)
-    : -1;
-  const selectedBlock = selectedBlockIdx >= 0 ? layout.blocks[selectedBlockIdx] : undefined;
+  const selectedBlock = selectedBlockId
+    ? placedBlocks.find((b) => b.id === selectedBlockId)
+    : undefined;
   const selectedSticker = selectedStickerId
     ? (layout.stickers ?? []).find((s) => s.id === selectedStickerId)
     : undefined;
 
   const boardThemeStyle = layout.themeStyle || 'inherit';
+
+  // Background snap cells shown only in Edit Mode
+  const editGridCells = useMemo(() => {
+    if (!editMode) return [];
+    const cells: Array<{ col: number; row: number }> = [];
+    for (let r = 1; r <= totalRows; r++) {
+      for (let c = 1; c <= MOBILE_GRID_COLS; c++) {
+        cells.push({ col: c, row: r });
+      }
+    }
+    return cells;
+  }, [editMode, totalRows]);
+
+  // Active snapped ghost highlight (from block drag, resize, palette drag, or native file drop)
+  const ghostRect = blockDrag
+    ? {
+        col: blockDrag.targetCol,
+        row: blockDrag.targetRow,
+        colSpan: blockDrag.colSpan,
+        rowSpan: blockDrag.rowSpan,
+        label: `${blockDrag.colSpan}×${blockDrag.rowSpan}`,
+      }
+    : blockResize
+      ? {
+          col: blockResize.col,
+          row: blockResize.row,
+          colSpan: blockResize.colSpan,
+          rowSpan: blockResize.rowSpan,
+          label: `${blockResize.colSpan}×${blockResize.rowSpan}`,
+        }
+      : paletteDropPreview?.kind === 'block'
+        ? {
+            col: paletteDropPreview.col,
+            row: paletteDropPreview.row,
+            colSpan: paletteDropPreview.colSpan,
+            rowSpan: paletteDropPreview.rowSpan,
+            label: paletteDropPreview.label,
+          }
+        : nativeDropCell
+          ? {
+              col: nativeDropCell.col,
+              row: nativeDropCell.row,
+              colSpan: 2,
+              rowSpan: 2,
+              label: 'Drop file here',
+            }
+          : null;
 
   return (
     <div
@@ -635,62 +1135,46 @@ export function MobileBoard({
         .filter(Boolean)
         .join(' ')}
       style={wallpaperStyle}
+      onDragOver={handleNativeDragOver}
+      onDragLeave={handleNativeDragLeave}
+      onDrop={handleNativeDrop}
     >
       <EffectsOverlay />
 
-      {/* Top Bar */}
-      <header className={`${styles.topBar} ${styles[`bar_${boardThemeStyle}`]}`} data-theme-immune="true">
-        <div className={styles.topLeft}>
-          <span className={styles.handleBadge}>@{displayUsername}</span>
+      {/* Full-bleed scrollable canvas — zero opaque header or footer bars */}
+      <main
+        className={`${styles.scrollArea} ${editMode && showFilesTray ? styles.scrollAreaWithTray : ''}`}
+        onClick={() => {
+          if (showMenu) setShowMenu(false);
+        }}
+      >
+        {/* Minimal floating top-left identity tag (scrolls naturally with page) */}
+        <div className={styles.canvasTopRow} data-theme-immune="true">
+          <span className={styles.handlePill}>@{displayUsername}</span>
           <RoomSoundtrackPill visitorItems={isVisitorMode ? items : undefined} />
         </div>
 
-        <div className={styles.topRight}>
-          <button
-            type="button"
-            className={styles.topBtn}
-            onClick={() => setShowAllFiles(true)}
-            title="Browse all files & folders"
-          >
-            Files
-          </button>
-
-          {!isVisitorMode && !embeddedPreview && (
-            <button type="button" className={styles.topBtn} onClick={() => logout()}>
-              Log out
-            </button>
+        {/* Profile Bio & Links Ribbon (only if user set bio/links) */}
+        {activeProfile &&
+          (activeProfile.bio || (activeProfile.profileLinks && activeProfile.profileLinks.length > 0)) && (
+            <section className={`${styles.profileCard} ${styles[`card_${boardThemeStyle}`]}`}>
+              {activeProfile.bio && <p className={styles.bio}>{activeProfile.bio}</p>}
+              {activeProfile.profileLinks && activeProfile.profileLinks.length > 0 && (
+                <div className={styles.profileLinks}>
+                  {activeProfile.profileLinks.slice(0, 5).map((link) => (
+                    <button
+                      key={`${link.title}-${link.url}`}
+                      type="button"
+                      className={styles.profileChip}
+                      onClick={() => openExternalUrl(link.url)}
+                    >
+                      ↗ {link.title}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
           )}
-        </div>
-      </header>
-
-      {/* Main Scrollable Modular Board */}
-      <main className={styles.scrollArea}>
-        {/* Profile Bio & Links Ribbon */}
-        {activeProfile && (activeProfile.bio || (activeProfile.profileLinks && activeProfile.profileLinks.length > 0)) && (
-          <section className={`${styles.profileCard} ${styles[`card_${boardThemeStyle}`]}`}>
-            {activeProfile.bio && <p className={styles.bio}>{activeProfile.bio}</p>}
-            {activeProfile.profileLinks && activeProfile.profileLinks.length > 0 && (
-              <div className={styles.profileLinks}>
-                {activeProfile.profileLinks.slice(0, 5).map((link) => (
-                  <button
-                    key={`${link.title}-${link.url}`}
-                    type="button"
-                    className={styles.profileChip}
-                    onClick={() => openExternalUrl(link.url)}
-                  >
-                    ↗ {link.title}
-                  </button>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
-
-        {editMode && (
-          <div className={styles.editBanner} data-theme-immune="true">
-            <span>Tap any block to resize, reshape, or move · Drag stickers anywhere</span>
-          </div>
-        )}
 
         {error ? (
           <div className={styles.stateCard} role="alert">
@@ -706,26 +1190,90 @@ export function MobileBoard({
           <div className={styles.stateCard} role="status">
             <strong>Loading…</strong>
           </div>
-        ) : layout.blocks.length === 0 ? (
+        ) : placedBlocks.length === 0 && !editMode ? (
           <div className={styles.stateCard}>
-            <strong>{isVisitorMode ? `@${displayUsername}'s board is empty` : 'Your mobile board is ready'}</strong>
+            <strong>{isVisitorMode ? `@${displayUsername}'s board is empty` : 'Blank canvas'}</strong>
             <p>
               {isVisitorMode
-                ? 'Nothing public has been pinned here yet.'
-                : 'Tap + Add below to drop photos, a live music deck, circular folders, notes, and stickers!'}
+                ? 'Nothing public has been placed here yet.'
+                : 'Tap ✎ below to drag files, photos, music, and stickers anywhere on your grid.'}
             </p>
             {!isVisitorMode && (
-              <button type="button" className={styles.retryBtn} onClick={() => setShowAddSheet(true)}>
-                + Add First Block
+              <button
+                type="button"
+                className={styles.retryBtn}
+                onClick={() => {
+                  setEditMode(true);
+                  if (!embeddedPreview) setShowFilesTray(true);
+                }}
+              >
+                Start Building
               </button>
             )}
           </div>
         ) : (
           <div className={styles.boardStage} ref={boardRef}>
-            {/* 4-Column Dense Modular Grid */}
-            <div className={`${styles.grid} ${styles[`gap_${layout.gap || 'normal'}`]}`}>
-              {layout.blocks.map((block) => {
-                const linkedItem = block.kind === 'item' && block.itemId ? itemById.get(block.itemId) : undefined;
+            {/* 4-Column Explicit-Coordinate Snap Grid */}
+            <div
+              ref={gridRef}
+              className={`${styles.grid} ${styles[`gap_${gapMode}`]}`}
+              style={
+                {
+                  '--mobile-cell-size': `${cellSizePx}px`,
+                  gridTemplateRows: `repeat(${totalRows}, ${cellSizePx}px)`,
+                } as React.CSSProperties
+              }
+            >
+              {/* Subtle dotted target cells in Edit Mode — tap any cell to drop right there */}
+              {editGridCells.map((cell) => {
+                const isTargeted =
+                  targetCell?.col === cell.col && targetCell?.row === cell.row;
+                return (
+                  <div
+                    key={`cell-${cell.col}-${cell.row}`}
+                    role="button"
+                    tabIndex={0}
+                    className={`${styles.gridSlot} ${isTargeted ? styles.gridSlotTargeted : ''}`}
+                    style={{ gridColumn: cell.col, gridRow: cell.row }}
+                    aria-label={`Place item at column ${cell.col}, row ${cell.row}`}
+                    onClick={() => {
+                      setTargetCell(cell);
+                      if (!embeddedPreview) {
+                        setShowFilesTray(true);
+                      } else {
+                        showToast(`Selected slot (${cell.col}, ${cell.row}) — drag or click any file on the left`);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setTargetCell(cell);
+                        if (!embeddedPreview) setShowFilesTray(true);
+                      }
+                    }}
+                  />
+                );
+              })}
+
+              {/* Snapped Drop / Resize Outline Ghost */}
+              {ghostRect && (
+                <div
+                  className={styles.dropGhost}
+                  style={{
+                    gridColumn: `${ghostRect.col} / span ${ghostRect.colSpan}`,
+                    gridRow: `${ghostRect.row} / span ${ghostRect.rowSpan}`,
+                  }}
+                  aria-hidden="true"
+                >
+                  <span className={styles.dropGhostLabel}>{ghostRect.label}</span>
+                </div>
+              )}
+
+              {/* Placed Modular Blocks */}
+              {placedBlocks.map((block) => {
+                const linkedItem =
+                  block.kind === 'item' && block.itemId ? itemById.get(block.itemId) : undefined;
+                const isDraggingThis = blockDrag?.blockId === block.id;
                 return (
                   <MobileBoardBlock
                     key={block.id}
@@ -736,19 +1284,19 @@ export function MobileBoard({
                     globalStyle={boardThemeStyle}
                     editMode={editMode}
                     selected={selectedBlockId === block.id}
+                    dragging={isDraggingThis}
+                    dragOffset={isDraggingThis ? { x: blockDrag.dx, y: blockDrag.dy } : null}
                     isVisitorMode={isVisitorMode}
+                    onDragPointerDown={(e) => handleBlockDragPointerDown(e, block)}
+                    onResizePointerDown={(e) => handleBlockResizePointerDown(e, block)}
                     onActivate={() => {
-                      if (editMode) {
-                        setSelectedStickerId(null);
-                        setSelectedBlockId(block.id);
-                        return;
-                      }
+                      if (editMode) return;
                       if (block.kind === 'item' && linkedItem) {
                         if (
                           linkedItem.type === 'audio' ||
                           (linkedItem.type === 'widget' && linkedItem.widgetType === 'music-player')
                         ) {
-                          return; // Plays inline
+                          return;
                         }
                         openDesktopItem(linkedItem);
                       } else if (block.kind === 'status' && !isVisitorMode) {
@@ -762,7 +1310,7 @@ export function MobileBoard({
             </div>
 
             {/* Freeform Sticker Overlay Layer */}
-            {(layout.stickers ?? []).length > 0 && (
+            {((layout.stickers ?? []).length > 0 || paletteDropPreview?.kind === 'sticker') && (
               <div
                 className={`${styles.stickerLayer} ${editMode ? styles.stickerLayerEditable : ''}`}
                 aria-hidden={!editMode}
@@ -789,82 +1337,254 @@ export function MobileBoard({
                     </div>
                   );
                 })}
+                {paletteDropPreview?.kind === 'sticker' && (
+                  <div
+                    className={styles.stickerPreviewGhost}
+                    style={{
+                      left: `${paletteDropPreview.x}%`,
+                      top: `${paletteDropPreview.y}%`,
+                    }}
+                  >
+                    <img src={paletteDropPreview.previewUrl} alt="" className={styles.stickerImg} />
+                  </div>
+                )}
               </div>
             )}
           </div>
         )}
       </main>
 
-      {/* Bottom Action Bar */}
+      {/* Floating Minimal Controls — ZERO clunky white bars */}
       {isVisitorMode ? (
-        <footer className={styles.bottomBar} data-theme-immune="true">
-          <span className={styles.visitorTag}>@{displayUsername}</span>
-          <div className={styles.visitorBtns}>
-            {visitorProfile && profileHasAppearance(visitorProfile as unknown as Record<string, unknown>) && (
+        <div className={styles.cornerControls} data-theme-immune="true">
+          {showMenu && (
+            <div className={styles.floatingMenu} role="menu">
               <button
                 type="button"
-                className={styles.dockBtn}
-                disabled={stealingVibe}
-                onClick={() => void handleTryVibe()}
+                role="menuitem"
+                className={styles.menuItem}
+                onClick={() => {
+                  setShowMenu(false);
+                  setShowAllFiles(true);
+                }}
               >
-                {stealingVibe ? '…' : '✦ Try Vibe'}
+                <span>Browse Files</span>
               </button>
-            )}
-            <Link to="/signup" className={styles.ctaLink}>
-              Create yours
-            </Link>
-          </div>
-        </footer>
-      ) : (
-        <footer className={styles.bottomBar} data-theme-immune="true">
-          <button type="button" className={styles.dockBtnPrimary} onClick={() => setShowAddSheet(true)}>
-            + Add
-          </button>
+              {visitorProfile &&
+                profileHasAppearance(visitorProfile as unknown as Record<string, unknown>) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.menuItem}
+                    disabled={stealingVibe}
+                    onClick={() => {
+                      setShowMenu(false);
+                      void handleTryVibe();
+                    }}
+                  >
+                    <span>{stealingVibe ? 'Copying…' : '✦ Try Vibe'}</span>
+                  </button>
+                )}
+              <Link to="/signup" className={styles.menuItemLink} onClick={() => setShowMenu(false)}>
+                Create yours ↗
+              </Link>
+            </div>
+          )}
           <button
             type="button"
-            className={`${styles.dockBtn} ${editMode ? styles.dockBtnActive : ''}`}
-            onClick={() => {
-              setEditMode((v) => !v);
-              setSelectedBlockId(null);
-              setSelectedStickerId(null);
+            className={styles.fabBtn}
+            aria-label="Page options"
+            aria-expanded={showMenu}
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowMenu((v) => !v);
             }}
           >
-            {editMode ? '✓ Done' : '✎ Edit'}
+            ✦
           </button>
-          {!embeddedPreview && (
+        </div>
+      ) : editMode ? (
+        /* Compact floating Edit Mode pill */
+        !showFilesTray && (
+          <div className={styles.editFloatingPill} data-theme-immune="true">
+            {!embeddedPreview && (
+              <button
+                type="button"
+                className={styles.pillActionPrimary}
+                onClick={() => setShowFilesTray(true)}
+              >
+                + Files
+              </button>
+            )}
             <button
               type="button"
-              className={styles.dockBtn}
-              onClick={() =>
-                setViewerSheet({
-                  windowId: 'mobile-messenger',
-                  title: 'Messages',
-                  contentType: 'messenger',
-                })
-              }
+              className={styles.pillAction}
+              onClick={() => setShowStyleSheet(true)}
             >
-              Chat{socialUnread > 0 ? ` (${socialUnread > 99 ? '99+' : socialUnread})` : ''}
+              Style
             </button>
-          )}
-          <button type="button" className={styles.dockBtn} onClick={() => setShowStyleSheet(true)}>
-            Style
-          </button>
-          {!embeddedPreview && (
             <button
               type="button"
-              className={styles.dockBtn}
-              onClick={() =>
-                setViewerSheet({
-                  windowId: 'mobile-share',
-                  title: 'Share',
-                  contentType: 'share-dialog',
-                })
-              }
+              className={styles.pillDone}
+              onClick={() => {
+                setEditMode(false);
+                setShowFilesTray(false);
+                setSelectedBlockId(null);
+                setSelectedStickerId(null);
+                setTargetCell(null);
+              }}
             >
-              Share
+              Done
             </button>
+          </div>
+        )
+      ) : (
+        /* Owner View Mode: tiny unobtrusive corner pill */
+        <div className={styles.cornerControls} data-theme-immune="true">
+          {showMenu && (
+            <div className={styles.floatingMenu} role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                className={styles.menuItem}
+                onClick={() => {
+                  setShowMenu(false);
+                  setShowAllFiles(true);
+                }}
+              >
+                <span>All Files</span>
+                <span className={styles.menuBadge}>{items.filter((i) => !i.isTrashed).length}</span>
+              </button>
+              {!embeddedPreview && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={styles.menuItem}
+                  onClick={() => {
+                    setShowMenu(false);
+                    setViewerSheet({
+                      windowId: 'mobile-messenger',
+                      title: 'Messages',
+                      contentType: 'messenger',
+                    });
+                  }}
+                >
+                  <span>Messages</span>
+                  {socialUnread > 0 && (
+                    <span className={styles.menuBadgeAlert}>
+                      {socialUnread > 99 ? '99+' : socialUnread}
+                    </span>
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                role="menuitem"
+                className={styles.menuItem}
+                onClick={() => {
+                  setShowMenu(false);
+                  setShowStyleSheet(true);
+                }}
+              >
+                <span>Style &amp; Theme</span>
+              </button>
+              {!embeddedPreview && (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.menuItem}
+                    onClick={() => {
+                      setShowMenu(false);
+                      setViewerSheet({
+                        windowId: 'mobile-share',
+                        title: 'Share Desktop',
+                        contentType: 'share-dialog',
+                      });
+                    }}
+                  >
+                    <span>Share Link</span>
+                  </button>
+                  <div className={styles.menuDivider} />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={`${styles.menuItem} ${styles.menuItemDanger}`}
+                    onClick={() => {
+                      setShowMenu(false);
+                      logout();
+                    }}
+                  >
+                    <span>Log out</span>
+                  </button>
+                </>
+              )}
+            </div>
           )}
-        </footer>
+
+          <div className={styles.cornerPill}>
+            <button
+              type="button"
+              className={styles.cornerBtn}
+              aria-label="Edit mobile layout"
+              title="Edit layout"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowMenu(false);
+                setEditMode(true);
+              }}
+            >
+              ✎
+            </button>
+            <button
+              type="button"
+              className={styles.cornerBtn}
+              aria-label="Menu"
+              aria-expanded={showMenu}
+              title="Menu"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowMenu((v) => !v);
+              }}
+            >
+              ···
+              {!embeddedPreview && socialUnread > 0 && <span className={styles.unreadDot} />}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Compact Draggable Files/Modules/Stickers Tray (real phone Edit Mode) */}
+      {!embeddedPreview && !isVisitorMode && editMode && showFilesTray && (
+        <MobileFilesPalette
+          mode="tray"
+          items={items}
+          pinnedItemIds={pinnedItemIds}
+          targetCellLabel={targetCell ? `col ${targetCell.col}, row ${targetCell.row}` : undefined}
+          onQuickAddPayload={(payload) => {
+            void placePayloadAt(payload);
+          }}
+          onUploadFiles={(files) => handleUploadFilesToBoard(files, targetCell ?? undefined)}
+          onClose={() => {
+            setShowFilesTray(false);
+            setTargetCell(null);
+          }}
+        />
+      )}
+
+      {/* Floating pointer drag ghost (when dragging from phone tray) */}
+      {!embeddedPreview && paletteDrag && (
+        <div
+          className={styles.paletteGhost}
+          style={{ left: paletteDrag.clientX, top: paletteDrag.clientY }}
+          aria-hidden="true"
+        >
+          {paletteDrag.payload.kind === 'sticker' ? (
+            <img src={paletteDrag.payload.previewUrl} alt="" className={styles.paletteGhostImg} />
+          ) : (
+            <span>{paletteDrag.payload.label}</span>
+          )}
+        </div>
       )}
 
       {toast && (
@@ -909,7 +1629,7 @@ export function MobileBoard({
         />
       )}
 
-      {/* Touch-First Full-Height Viewer Sheet (Holiday Tree, Guestbook, Notes, Video, Messenger, etc.) */}
+      {/* Touch-First Full-Height Viewer Sheet */}
       {viewerSheet && (
         <MobileViewerSheet
           target={viewerSheet}
@@ -946,7 +1666,7 @@ export function MobileBoard({
                       ...cur,
                       blocks: exists
                         ? cur.blocks.filter((b) => !(b.kind === 'item' && b.itemId === item.id))
-                        : [...cur.blocks, defaultBlockForItem(item, cur.blocks.length)],
+                        : insertBlockAt(cur.blocks, defaultBlockForItem(item, cur.blocks.length)),
                     };
                   });
                 }
@@ -963,34 +1683,49 @@ export function MobileBoard({
         />
       )}
 
-      {/* One-Thumb Block / Sticker Editor Sheet */}
+      {/* Block / Sticker Inspector Sheet (tap a block or sticker in Edit Mode) */}
       {editMode && (selectedBlock || selectedSticker) && (
         <MobileBlockEditorSheet
           block={selectedBlock}
-          blockIndex={selectedBlockIdx}
-          totalBlocks={layout.blocks.length}
           linkedItem={selectedBlock?.itemId ? itemById.get(selectedBlock.itemId) : undefined}
           sticker={selectedSticker}
           onUpdateBlock={
             selectedBlock
               ? (patch) =>
-                  mutateLayout((cur) => ({
-                    ...cur,
-                    blocks: cur.blocks.map((b) => (b.id === selectedBlock.id ? { ...b, ...patch } : b)),
-                  }))
-              : undefined
-          }
-          onMoveBlock={
-            selectedBlock
-              ? (delta) =>
                   mutateLayout((cur) => {
-                    const idx = cur.blocks.findIndex((b) => b.id === selectedBlock.id);
-                    const target = idx + delta;
-                    if (idx < 0 || target < 0 || target >= cur.blocks.length) return cur;
-                    const copy = [...cur.blocks];
-                    const [moved] = copy.splice(idx, 1);
-                    copy.splice(target, 0, moved);
-                    return { ...cur, blocks: copy };
+                    if (
+                      patch.colSpan !== undefined ||
+                      patch.rowSpan !== undefined ||
+                      patch.col !== undefined ||
+                      patch.row !== undefined
+                    ) {
+                      const nextRect = clampBlockRect(
+                        patch.col ?? selectedBlock.col,
+                        patch.row ?? selectedBlock.row,
+                        patch.colSpan ?? selectedBlock.colSpan,
+                        patch.rowSpan ?? selectedBlock.rowSpan
+                      );
+                      const withMeta = cur.blocks.map((b) =>
+                        b.id === selectedBlock.id ? { ...b, ...patch } : b
+                      );
+                      return {
+                        ...cur,
+                        blocks: placeBlockAt(
+                          withMeta,
+                          selectedBlock.id,
+                          nextRect.col,
+                          nextRect.row,
+                          nextRect.colSpan,
+                          nextRect.rowSpan
+                        ),
+                      };
+                    }
+                    return {
+                      ...cur,
+                      blocks: cur.blocks.map((b) =>
+                        b.id === selectedBlock.id ? { ...b, ...patch } : b
+                      ),
+                    };
                   })
               : undefined
           }
@@ -1035,71 +1770,6 @@ export function MobileBoard({
         />
       )}
 
-      {/* + Add Block / Upload / Sticker Sheet */}
-      {showAddSheet && !isVisitorMode && (
-        <MobileAddBlockSheet
-          allItems={items}
-          pinnedItemIds={pinnedItemIds}
-          onUploadPhoto={handleUploadPhotoBlock}
-          onUploadAudio={handleUploadAudioBlock}
-          onAddMusicModule={() => {
-            const newId = `music-${Date.now()}`;
-            mutateLayout((cur) => ({
-              ...cur,
-              blocks: [
-                ...cur.blocks,
-                { id: newId, kind: 'music-deck', colSpan: 3, rowSpan: 2, shape: 'window' },
-              ],
-            }));
-            showToast('Music module added');
-          }}
-          onAddStatusCard={() => {
-            const newId = `status-${Date.now()}`;
-            mutateLayout((cur) => ({
-              ...cur,
-              blocks: [
-                ...cur.blocks,
-                {
-                  id: newId,
-                  kind: 'status',
-                  colSpan: 1,
-                  rowSpan: 2,
-                  shape: 'rect',
-                  caption: `@${displayUsername}\n✦`,
-                },
-              ],
-            }));
-            setEditMode(true);
-            setSelectedBlockId(newId);
-          }}
-          onCreateFolder={handleCreateFolderBlock}
-          onCreateStickyNote={handleCreateStickyNoteBlock}
-          onCreateLink={handleCreateLinkBlock}
-          onCreateWidget={handleCreateWidgetBlock}
-          onPinExistingItem={(item) => {
-            mutateLayout((cur) => ({
-              ...cur,
-              blocks: [...cur.blocks, defaultBlockForItem(item, cur.blocks.length)],
-            }));
-            showToast(`Pinned "${item.name}"`);
-          }}
-          onAddStickerOverlay={(src) => {
-            const newId = `st-${Date.now()}`;
-            mutateLayout((cur) => ({
-              ...cur,
-              stickers: [
-                ...(cur.stickers ?? []),
-                { id: newId, src, x: 50, y: 35, size: 64, rotation: -6 },
-              ],
-            }));
-            setEditMode(true);
-            setSelectedStickerId(newId);
-            showToast('Sticker placed — drag anywhere!');
-          }}
-          onClose={() => setShowAddSheet(false)}
-        />
-      )}
-
       {/* Mobile Style & Theme Sheet */}
       {showStyleSheet && !isVisitorMode && (
         <MobileStyleSheet
@@ -1109,7 +1779,7 @@ export function MobileBoard({
           onUploadWallpaper={handleUploadWallpaper}
           onResetAutoLayout={() => {
             commitMobileLayout(null);
-            showToast('Reset to smart auto-layout');
+            showToast('Reset to auto-layout');
           }}
           onOpenFullAppearance={() => {
             setShowStyleSheet(false);
