@@ -131,6 +131,8 @@ function createFakeDesktop({ items = [], profile = null } = {}) {
     items: new Map(items.map((item) => [item.id, { ...item }])),
     profile,
     fail: { get: null, post: null, patch: null },
+    semantic: null,
+    semanticQueries: [],
   };
   const requests = [];
 
@@ -152,6 +154,12 @@ function createFakeDesktop({ items = [], profile = null } = {}) {
         }
       }
 
+      if (url.pathname === '/semantic/search' && method === 'POST') {
+        // `state.semantic` fakes the Vectorize-backed answer; unset = not configured.
+        const { query } = await request.json();
+        state.semanticQueries.push(query);
+        return Response.json(state.semantic ?? { available: false, matches: [], pending: 0 });
+      }
       if (url.pathname === '/items' && method === 'GET') {
         return Response.json({ items: [...state.items.values()], profile: state.profile, windows: [] });
       }
@@ -675,6 +683,54 @@ describe('desktopTools', () => {
     const none = await tools.searchDesktop.execute({ query: 'zebra' }, { toolCallId: 'tc', messages: [] });
     assert.equal(none.totalMatches, 0);
     assert.deepEqual(state.lastMatchedItemIds, []);
+  });
+
+  it('searchDesktop fuses semantic matches with keyword hits and shows the matching passage', async () => {
+    const longNote = `${'Intro paragraph about the trip. '.repeat(40)}\n\nTaxi from the airport cost 42 euros, hotel two nights 180.`;
+    const desktop = createFakeDesktop({
+      items: [
+        { id: 'expenses', type: 'text', name: 'Expenses March', parentId: null, isPublic: false, textContent: longNote, updatedAt: 1 },
+        { id: 'receipt', type: 'image', name: 'receipt-scan.png', parentId: null, isPublic: false, userTags: ['receipts'], updatedAt: 2 },
+        { id: 'poem', type: 'text', name: 'poem.txt', parentId: null, isPublic: false, textContent: 'roses are red', updatedAt: 3 },
+        { id: 'gone', type: 'text', name: 'old.txt', parentId: null, isPublic: false, isTrashed: true, textContent: 'receipts', updatedAt: 4 },
+      ],
+    });
+    desktop.state.semantic = {
+      available: true,
+      pending: 0,
+      matches: [
+        { itemId: 'expenses', chunk: 2, score: 0.71 },
+        { itemId: 'expenses', chunk: 0, score: 0.52 },
+        { itemId: 'receipt', chunk: 0, score: 0.6 },
+        { itemId: 'poem', chunk: 0, score: 0.21 }, // below the relatedness floor
+      ],
+    };
+    const state = { lastMatchedItemIds: [], lastQuery: null, memories: [] };
+    const tools = createDesktopTools({
+      getUserDesktopStub: () => desktop.stub,
+      setState: (next) => Object.assign(state, next),
+      getState: () => state,
+    });
+
+    const result = await tools.searchDesktop.execute({ query: 'receipts' }, { toolCallId: 'tc', messages: [] });
+    assert.deepEqual(desktop.state.semanticQueries, ['receipts']);
+    assert.equal(result.searchMode, 'meaning + keywords');
+    // Keyword + meaning ranks first; the meaning-only note follows; the poem and trash don't appear.
+    assert.deepEqual(result.items.map((i) => i.id), ['receipt', 'expenses']);
+    assert.deepEqual(result.items[0].matchedIn, ['tags', 'meaning']);
+    assert.deepEqual(result.items[1].matchedIn, ['meaning']);
+    assert.match(result.items[1].excerpt, /Taxi from the airport/);
+    assert.deepEqual(state.lastMatchedItemIds, ['receipt', 'expenses']);
+
+    desktop.state.semantic = { available: true, pending: 3, matches: [] };
+    const indexing = await tools.searchDesktop.execute({ query: 'receipts' }, { toolCallId: 'tc', messages: [] });
+    assert.deepEqual(indexing.items.map((i) => i.id), ['receipt']);
+    assert.match(indexing.note, /3 recently changed item/);
+
+    desktop.state.semantic = null;
+    const keywordOnly = await tools.searchDesktop.execute({ query: 'receipts' }, { toolCallId: 'tc', messages: [] });
+    assert.equal(keywordOnly.searchMode, 'keywords only');
+    assert.deepEqual(keywordOnly.items.map((i) => i.id), ['receipt']);
   });
 
   it('readTextFile reads by id and by unique name', async () => {

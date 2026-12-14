@@ -46,6 +46,8 @@ export interface Env {
 
   // Workers AI
   AI: Ai;
+  // Vectorize index for semantic desktop search (optional: keyword-only without it)
+  VECTORIZE?: VectorizeIndex;
 
   // Secrets
   JWT_SECRET: string;

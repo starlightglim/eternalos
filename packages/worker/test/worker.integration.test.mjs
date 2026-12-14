@@ -3869,17 +3869,19 @@ describe('worker integration', () => {
   it('ignores X-Forwarded-For when picking the per-IP bucket', async () => {
     // A fresh X-Forwarded-For per request must not buy a fresh bucket: with
     // the same CF-Connecting-IP every request shares one 60/min auth bucket.
+    // 135 requests (> 2 x 60): even if the fixed window rolls over mid-test,
+    // one of the two windows still goes over the limit.
     const cfIp = `xff-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const statuses = [];
-    for (let batch = 0; batch < 2; batch++) {
-      const requests = Array.from({ length: 40 }, (_, i) => worker.fetch(`${BASE_URL}/api/auth/login`, {
+    for (let batch = 0; batch < 3; batch++) {
+      const requests = Array.from({ length: 45 }, (_, i) => worker.fetch(`${BASE_URL}/api/auth/login`, {
         method: 'POST',
-        headers: { ...JSON_HEADERS, 'CF-Connecting-IP': cfIp, 'X-Forwarded-For': `198.51.100.${batch * 40 + i}` },
+        headers: { ...JSON_HEADERS, 'CF-Connecting-IP': cfIp, 'X-Forwarded-For': `198.51.100.${batch * 45 + i}` },
         body: JSON.stringify({ email: 'xff@example.com', password: 'WrongPassword123' }),
       }));
       for (const response of await Promise.all(requests)) statuses.push(response.status);
     }
-    assert.ok(statuses.filter((s) => s === 429).length >= 20, 'rotating X-Forwarded-For must not evade the limit');
+    assert.ok(statuses.filter((s) => s === 429).length >= 10, 'rotating X-Forwarded-For must not evade the limit');
   });
 
   it('rate limits app dev-deploy per user, not per IP', async () => {
